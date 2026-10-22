@@ -24,6 +24,8 @@ type programMerger struct {
 	app      *program.Program
 	physical []*program.PRGBank
 	views    map[mapper.ViewKey]*program.PRGBank
+	known    map[mapper.ViewKey]int // explored instructions of each view in a known bank
+	vectors  int                    // ROM offset of the interrupt vectors at power-on, or -1
 	labels   map[mapper.ViewKey][]bankLabel
 	origins  map[int][]uint16 // origins of each physical bank in order of discovery
 
@@ -34,6 +36,8 @@ type programMerger struct {
 func newProgramMerger() *programMerger {
 	return &programMerger{
 		views:     make(map[mapper.ViewKey]*program.PRGBank),
+		known:     make(map[mapper.ViewKey]int),
+		vectors:   -1,
 		labels:    make(map[mapper.ViewKey][]bankLabel),
 		origins:   make(map[int][]uint16),
 		constants: make(map[int]map[string]uint16),
@@ -41,8 +45,11 @@ func newProgramMerger() *programMerger {
 	}
 }
 
-// add merges the analysis of a view into the result.
-func (pm *programMerger) add(next *program.Program, owned mapper.ViewKey) {
+// add merges the analysis of a view into the result. Known is the number of
+// explored instructions of the view in states that select the bank without
+// a guess.
+func (pm *programMerger) add(next *program.Program, owned mapper.ViewKey, known int) {
+	pm.known[owned] = known
 	if pm.app == nil || holdsVectors(next, owned) {
 		pm.setBase(next)
 	} else {
@@ -138,31 +145,54 @@ func (pm *programMerger) result(prg []byte) *program.Program {
 	return pm.app
 }
 
-// baseView returns the analyzed view of a physical bank at the CPU origin
-// with the most code, or nil if no analysis owns a view of the bank. Ties keep
-// the canonical origin.
+// baseView returns the analyzed view of a physical bank at its output
+// origin, or nil if no analysis owns a view of the bank. The view that holds
+// the interrupt vectors at power-on is at the origin of the vectors. Other
+// banks are at the origin with the highest score. Ties keep the canonical
+// origin.
 func (pm *programMerger) baseView(canonical *program.PRGBank) *program.PRGBank {
-	base := pm.views[mapper.ViewKey{
+	key := mapper.ViewKey{
 		Bank:   canonical.ID,
 		Origin: canonical.BaseAddress,
-	}]
-	code := -1
+	}
+	base := pm.views[key]
+	score := -1
 	if base != nil {
-		code = codeBytes(base)
+		score = pm.viewScore(key, base)
 	}
 	for _, origin := range pm.origins[canonical.ID] {
-		view := pm.views[mapper.ViewKey{
+		key := mapper.ViewKey{
 			Bank:   canonical.ID,
 			Origin: origin,
-		}]
+		}
+		view := pm.views[key]
 		if view == nil {
 			continue
 		}
-		if count := codeBytes(view); count > code {
-			base, code = view, count
+		if pm.holdsPowerOnVectors(canonical) && bankHoldsVectors(view) {
+			return view
+		}
+		if next := pm.viewScore(key, view); next > score {
+			base, score = view, next
 		}
 	}
 	return base
+}
+
+// viewScore returns the score of a view for the choice of the output origin.
+// The score is the number of code bytes, plus two for each instruction that
+// the exploration reached in a known bank. An instruction has approximately
+// two bytes. Code in a guessed bank can be data that decodes as code at the
+// wrong origin.
+func (pm *programMerger) viewScore(key mapper.ViewKey, view *program.PRGBank) int {
+	return codeBytes(view) + 2*pm.known[key]
+}
+
+// holdsPowerOnVectors reports whether the physical bank holds the interrupt
+// vectors at power-on. A program can select the bank in other windows also,
+// but the code of the bank runs at the origin of the vectors.
+func (pm *programMerger) holdsPowerOnVectors(canonical *program.PRGBank) bool {
+	return pm.vectors >= canonical.ROMOffset && pm.vectors < canonical.ROMOffset+len(canonical.Offsets)
 }
 
 // holdsVectors reports whether the view that the program owns holds the
@@ -170,10 +200,16 @@ func (pm *programMerger) baseView(canonical *program.PRGBank) *program.PRGBank {
 func holdsVectors(app *program.Program, owned mapper.ViewKey) bool {
 	for _, bank := range app.PRG {
 		if bank.ID == owned.Bank && bank.BaseAddress == owned.Origin {
-			return bank.HasVectors && int(bank.BaseAddress)+len(bank.Offsets) == 0x10000
+			return bankHoldsVectors(bank)
 		}
 	}
 	return false
+}
+
+// bankHoldsVectors reports whether the bank holds the interrupt vectors at
+// the end of the address space.
+func bankHoldsVectors(bank *program.PRGBank) bool {
+	return bank.HasVectors && int(bank.BaseAddress)+len(bank.Offsets) == 0x10000
 }
 
 // collectLabels returns the labels and aliases of a bank.

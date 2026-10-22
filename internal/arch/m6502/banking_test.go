@@ -316,3 +316,18 @@ func TestExploreUnknownBankSkipsData(t *testing.T) {
 		return view.Bank == 2 && view.Origin == 0x8000 && slices.Contains(view.Entries, 0x8000)
 	}))
 }
+
+func TestExploreUnknownBankSkipsKIL(t *testing.T) {
+	// The opcode metadata does not flag KIL as unofficial. A bank that starts
+	// with KIL at the jump target holds data, not code.
+	cart := mmc3TestCart([]byte{
+		0xa9, 0, 0x8d, 0, 0x80, // lda #0, sta $8000: target R0, swap mode 0
+		0x4c, 0, 0x80, // jmp $8000
+	})
+	copy(cart.PRG[2*0x2000:], []byte{0xa9, 1, 0x60}) // lda #1, rts
+	copy(cart.PRG[3*0x2000:], []byte{0x02, 0x60})    // kil, rts
+
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+	assert.True(t, markedEntry(mem, ex, lowerBank(2*0x2000), 0x8000))
+	assert.False(t, markedEntry(mem, ex, lowerBank(3*0x2000), 0x8000))
+}

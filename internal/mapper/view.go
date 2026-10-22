@@ -23,6 +23,10 @@ type View struct {
 	Calls   []uint16 // addresses of called functions
 	Hints   []uint16 // addresses of code that an emulator executed
 	Code    []uint16 // addresses of all explored instructions
+
+	// Known is the number of explored instructions in states that select
+	// the bank of the view without a guess. A guessed bank can be data.
+	Known int
 }
 
 // ViewKey identifies a bank view.
@@ -65,6 +69,7 @@ type viewData struct {
 	calls   set.Set[uint16]
 	hints   set.Set[uint16]
 	code    set.Set[uint16]
+	known   set.Set[uint16] // code in states that select the bank without a guess
 }
 
 // ViewBuilder groups the explored locations of a program by bank view. The
@@ -123,6 +128,7 @@ func (b *ViewBuilder) Views() []View {
 		view.Calls = slices.Sorted(maps.Keys(data.calls))
 		view.Hints = slices.Sorted(maps.Keys(data.hints))
 		view.Code = slices.Sorted(maps.Keys(data.code))
+		view.Known = data.known.Size()
 		views = append(views, view)
 	}
 	slices.SortFunc(views, func(a, b View) int {
@@ -270,6 +276,17 @@ func (s Snapshot) WithoutInherited() Snapshot {
 	return s
 }
 
+// WithoutGuesses returns the state with unknown values in place of the
+// guessed registers.
+func (s Snapshot) WithoutGuesses() Snapshot {
+	for register := range len(s.registers) {
+		if s.guessed&(1<<register) != 0 {
+			s = s.withUnknown(register)
+		}
+	}
+	return s
+}
+
 // share returns the state with the registers that have the same known value
 // in both states. Other registers are unknown.
 func (s Snapshot) share(other Snapshot) Snapshot {
@@ -307,6 +324,7 @@ func (b *ViewBuilder) add(state Snapshot, address uint16, kind LocationKind) {
 			calls:   set.New[uint16](),
 			hints:   set.New[uint16](),
 			code:    set.New[uint16](),
+			known:   set.New[uint16](),
 		}
 		b.views[key] = data
 	} else {
@@ -314,6 +332,9 @@ func (b *ViewBuilder) add(state Snapshot, address uint16, kind LocationKind) {
 		data.view.State = data.view.State.share(shared)
 	}
 
+	if _, mapped := b.mem.ReadSnapshot(state.WithoutGuesses(), address); mapped {
+		data.known.Add(address)
+	}
 	switch kind {
 	case EntryLocation:
 		data.entries.Add(address)

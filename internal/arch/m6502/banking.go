@@ -458,7 +458,7 @@ func (ex *mappingExplorer) plausibleCode(state mapper.Snapshot, pc uint16) bool 
 			return true // The next window has an unknown bank.
 		}
 		ins, ok := readFlowInstruction(ex.mem, state, pc)
-		if !ok || ins.op.Instruction.Unofficial || ins.op.Instruction.Name == cpu6502.BrkName ||
+		if !ok || isUnofficialInstruction(ins.op.Instruction) || ins.op.Instruction.Name == cpu6502.BrkName ||
 			!plausibleOperand(ins) {
 
 			return false

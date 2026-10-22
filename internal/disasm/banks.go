@@ -234,6 +234,10 @@ func (dis *Disasm) mergeViews(ctx context.Context, exploration mapper.Exploratio
 	}
 
 	merger := newProgramMerger()
+	// The interrupt vectors end at the last CPU address.
+	if physical, ok := dis.mapper.Mapping(dis.mapper.PowerOn()).Physical(0xffff); ok {
+		merger.vectors = physical
+	}
 	for _, view := range exploration.Views {
 		next, err := dis.newViewAnalysis(view, index, index.viewStops(view.Mapping))
 		if err != nil {
@@ -246,7 +250,7 @@ func (dis *Disasm) mergeViews(ctx context.Context, exploration mapper.Exploratio
 		if err := qualifyBankSymbols(app); err != nil {
 			return nil, err
 		}
-		merger.add(app, view.Key())
+		merger.add(app, view.Key(), view.Known)
 	}
 
 	app := merger.result(dis.cart.PRG)

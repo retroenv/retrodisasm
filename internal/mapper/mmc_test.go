@@ -278,3 +278,35 @@ func TestViewBuilderHintKeepsMapping(t *testing.T) {
 	assert.Equal(t, 5, views[1].Bank)
 	assert.Equal(t, []uint16{0xa000}, views[1].Hints)
 }
+
+func TestViewBuilderCountsKnownCode(t *testing.T) {
+	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
+		Mapper: 4,
+		PRG:    make([]byte, 0x10000),
+	})
+	assert.NoError(t, err)
+	known := mem.PowerOn()
+	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 3}} {
+		known, _ = mem.Write(known, write[0], byte(write[1]))
+	}
+	other, _ := mem.Write(known, 0x8001, 4)
+
+	// The joined state has an unknown bank at $8000. A guess selects bank 3
+	// again, but its code is no evidence that the program selects the bank.
+	guesses := mem.ResolveGuess(mem.Widen(known, other), 0x8000)
+	index := slices.IndexFunc(guesses, func(state Snapshot) bool {
+		physical, ok := mem.Mapping(state).Physical(0x8000)
+		return ok && physical == 3*0x2000
+	})
+	assert.True(t, index >= 0)
+
+	builder := mem.NewViewBuilder()
+	builder.Add(guesses[index], 0x8000, EntryLocation)
+	builder.Add(guesses[index], 0x8002, CodeLocation)
+	builder.Add(known, 0x8000, CodeLocation)
+
+	views := builder.Views()
+	assert.Len(t, views, 1)
+	assert.Equal(t, []uint16{0x8000, 0x8002}, views[0].Code)
+	assert.Equal(t, 1, views[0].Known)
+}
