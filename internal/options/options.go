@@ -36,6 +36,8 @@ type Flags struct {
 	Binary       bool   `flag:"binary" usage:"treat input as raw binary without header"`
 	BaseAddress  string `flag:"base" usage:"base address for -binary mode in hex (e.g. 0200, 8000)"`
 	AssembleTest bool   `flag:"verify" usage:"verify output by reassembling and comparing to input"`
+	Emulate      uint64 `flag:"emulate" usage:"emulate the NES program for this number of frames and use the executed banks as hints (0: off)"`
+	Quality      bool   `flag:"quality" usage:"print heuristic quality signals of the NES output to stderr"`
 	Debug        bool   `flag:"debug" usage:"enable debug logging"`
 	Quiet        bool   `flag:"q" usage:"quiet mode"`
 }
@@ -67,6 +69,7 @@ type Disassembler struct {
 
 	AssemblerSupportsUnofficial bool   // assembler can output unofficial opcodes (false for nesasm)
 	BaseAddress                 uint16 // base address for code (0 = auto/default)
+	EmulateFrames               uint64 // frames to emulate for bank hints (0 = off)
 	Binary                      bool
 	CodeOnly                    bool
 	HexComments                 bool

@@ -14,14 +14,27 @@ type window struct {
 
 // model separates hardware register behavior from storage and trace scheduling.
 // Seeds are representative static mappings, not hardware power-on guarantees.
+// Windows returns only the windows that known registers select.
+// BankRegisters returns the registers that only select windows.
+// InheritRegisters returns the registers that a called function can inherit
+// from its caller: the bank numbers and the latches that only change the
+// effect of later register writes. Registers that select a mode are not
+// inherited, because programs keep them constant. WriteReads returns the
+// latch registers that a write of a value with the known bits in mask uses.
 type model interface {
+	BankRegisters() uint8
+	InheritRegisters() uint8
+	WriteReads(address uint16, value, mask byte) uint8
 	BankSize() int
 	BusConflicts() bool
 	Origin(bank int) uint16
+	PowerOn() Snapshot
+	Resolve(Snapshot, uint16) []Snapshot
 	Seed(index int) Snapshot
 	SeedCount() int
 	Windows(Snapshot) []window
 	Write(Snapshot, uint16, byte) (Snapshot, bool)
+	WritePartial(state Snapshot, address uint16, value, mask byte) (Snapshot, bool)
 }
 
 func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn

@@ -35,7 +35,16 @@ func (ar *Arch6502) initializeOffsetInfo(offsetInfo *offset.DisasmOffset) (bool,
 	offsetInfo.Data[0] = b
 
 	if offsetInfo.IsType(program.DataOffset) {
-		return false, nil // was set by CDL
+		// An indexed load marks its base address as data. A branch or jump
+		// to the address shows that it is code, for example a return before
+		// a table that the program reads with an index of 1 or more. A CDL
+		// or a configured data range sets the code hint and stays data.
+		if offsetInfo.CodeHint == program.DataOffset || offsetInfo.IsType(program.CodeAsData) ||
+			!ar.dis.IsBranchDestination(pc) {
+
+			return false, nil
+		}
+		offsetInfo.ClearType(program.DataOffset)
 	}
 
 	opcode := cpu6502.Opcodes[b]

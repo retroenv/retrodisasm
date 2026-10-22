@@ -45,6 +45,10 @@ func (m *mockMapper) MappedBankIndex(address uint16) uint16 {
 	return 0
 }
 
+func (m *mockMapper) IsMapped(address uint16) bool {
+	return true
+}
+
 func (m *mockMapper) OffsetInfo(address uint16) *offset.DisasmOffset {
 	if off, ok := m.offsets[address]; ok {
 		return off

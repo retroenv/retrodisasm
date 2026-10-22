@@ -9,10 +9,7 @@ import (
 )
 
 func knownValue(value byte) knownByte {
-	return knownByte{
-		value: value,
-		known: true,
-	}
+	return fullyKnown(value)
 }
 
 type applyTest struct {
@@ -34,6 +31,8 @@ func runApplyTests(t *testing.T, tests []applyTest) {
 			}
 
 			got := ins.apply(nil, mapper.Snapshot{}, tt.regs)
+			// TestFlowInstructionFlags tests the flag value.
+			got.nz = knownByte{}
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -72,7 +71,23 @@ func TestFlowInstructionApplyAccumulator(t *testing.T) {
 			name:    "and with unknown accumulator",
 			opcode:  0x29,
 			operand: 0x0f,
-			want:    registers{},
+			// The cleared high bits are known.
+			want: registers{a: knownByte{mask: 0xf0}},
+		},
+		{
+			name:    "ora with unknown accumulator",
+			opcode:  0x09,
+			operand: 0x06,
+			// The set bits are known, so a bank select keeps its target.
+			want: registers{a: knownByte{
+				value: 0x06,
+				mask:  0x06,
+			}},
+		},
+		{
+			name:   "lsr unknown accumulator",
+			opcode: 0x4a,
+			want:   registers{a: knownByte{mask: 0x80}},
 		},
 		{
 			name:   "lsr accumulator",
@@ -152,5 +167,68 @@ func TestJoinRegisters(t *testing.T) {
 	}
 
 	got := joinRegisters(left, right)
-	assert.Equal(t, registers{a: knownValue(1)}, got)
+	// The bits that are equal in 2 and 9 stay known.
+	assert.Equal(t, registers{
+		a: knownValue(1),
+		x: knownByte{mask: 0xf4},
+	}, got)
+}
+
+func TestFlowInstructionFlags(t *testing.T) {
+	tests := []struct {
+		name    string
+		opcode  byte
+		operand uint16
+		regs    registers
+		want    knownByte
+	}{
+		{name: "lda sets the flags", opcode: 0xa9, operand: 0x80, want: knownValue(0x80)},
+		{name: "dex sets the flags", opcode: 0xca, regs: registers{x: knownValue(1)}, want: knownValue(0)},
+		{name: "cmp with known operands", opcode: 0xc9, operand: 0x05, regs: registers{a: knownValue(0x05)}, want: knownValue(0)},
+		{name: "cmp with unknown accumulator", opcode: 0xc9, operand: 0x05, want: knownByte{}},
+		{name: "clc keeps the flags", opcode: 0x18, regs: registers{nz: knownValue(3)}, want: knownValue(3)},
+		{name: "adc makes the flags unknown", opcode: 0x69, operand: 1, regs: registers{nz: knownValue(3)}, want: knownByte{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ins := flowInstruction{
+				op:      cpu6502.Opcodes[tt.opcode],
+				operand: tt.operand,
+			}
+			got := ins.apply(nil, mapper.Snapshot{}, tt.regs)
+			assert.Equal(t, tt.want, got.nz)
+		})
+	}
+}
+
+// knownLowBit returns a value with only the lowest bit known, and set.
+func knownLowBit() knownByte {
+	return knownByte{
+		value: 0x01,
+		mask:  0x01,
+	}
+}
+
+func TestBranchTaken(t *testing.T) {
+	tests := []struct {
+		name  string
+		nz    knownByte
+		taken bool
+		known bool
+	}{
+		{name: cpu6502.BeqName, nz: knownValue(0), taken: true, known: true},
+		{name: cpu6502.BneName, nz: knownValue(0), taken: false, known: true},
+		// One known set bit tells that the value is not zero.
+		{name: cpu6502.BneName, nz: knownLowBit(), taken: true, known: true},
+		{name: cpu6502.BeqName, nz: knownByte{mask: 0x01}, known: false},
+		{name: cpu6502.BmiName, nz: knownValue(0x80), taken: true, known: true},
+		{name: cpu6502.BplName, nz: knownByte{mask: 0x80}, taken: true, known: true},
+		{name: cpu6502.BplName, nz: knownByte{mask: 0x7f}, known: false},
+		{name: cpu6502.BccName, nz: knownValue(0), known: false},
+	}
+	for _, tt := range tests {
+		taken, known := branchTaken(tt.name, tt.nz)
+		assert.Equal(t, tt.known, known, tt.name)
+		assert.Equal(t, tt.taken, taken, tt.name)
+	}
 }

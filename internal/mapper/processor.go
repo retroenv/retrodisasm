@@ -98,7 +98,13 @@ func (m *Mapper) getProgramOffset(address uint16, offsetInfo *offset.DisasmOffse
 		}
 
 		if offsetInfo.IsType(program.FunctionReference) {
-			programOffset.Code = ".word " + offsetInfo.BranchingTo
+			target := offsetInfo.BranchingTo
+			if target == "" && len(programOffset.Data) == 2 {
+				// The destination is in a window that no known bank
+				// register maps, so it has no label.
+				target = fmt.Sprintf("$%04X", uint16(programOffset.Data[0])|uint16(programOffset.Data[1])<<8)
+			}
+			programOffset.Code = ".word " + target
 		}
 
 		if err := m.setComment(address, &programOffset); err != nil {

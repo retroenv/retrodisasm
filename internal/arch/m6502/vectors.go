@@ -128,6 +128,9 @@ func (ar *Arch6502) resolveSharedHandlers(handlers *program.Handlers, nmi, reset
 }
 
 func (ar *Arch6502) queueHandlersToParse(nmi, reset, irq uint16) {
+	if ar.exploredEntries {
+		return
+	}
 	if nmi != 0 {
 		ar.dis.AddAddressToParse(nmi, nmi, 0, nil, false)
 	}

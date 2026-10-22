@@ -109,6 +109,16 @@ type Disasm struct {
 	newArchitecture func() architecture
 	mappingStops    set.Set[uint16]
 	cdlFlags        []codedatalog.PrgFlag
+	// explored holds the instructions that the mapping exploration decoded,
+	// by ROM offset and CPU address. It is nil if no exploration ran.
+	explored set.Set[uint64]
+	// explorationEntries are branch destinations that the mapping explorer
+	// did not reach, for example through jump tables. The explorer explores
+	// them in the next round.
+	explorationEntries set.Set[explorationEntry]
+	// emulated are the code starts that an emulator executed. The analysis
+	// follows them after the code that it reaches from the other entries.
+	emulated []uint16
 }
 
 // New creates a new disassembler that uses the passed architecture to implement system
@@ -326,6 +336,7 @@ func newWithMapper(logger *log.Logger, ar architecture, cart *cartridge.Cartridg
 		offsetsToParseAdded:         set.New[uint16](),
 		offsetsParsed:               set.New[uint16](),
 		functionReturnsToParseAdded: set.New[uint16](),
+		explorationEntries:          set.New[explorationEntry](),
 	}
 
 	var err error

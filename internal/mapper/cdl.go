@@ -11,9 +11,21 @@ import (
 // It processes the CDL file data and marks bytes as code or data, and identifies
 // subroutine entry points.
 func (m *Mapper) ApplyCodeDataLog(prgFlags []codedatalog.PrgFlag) {
+	m.applyCodeDataLog(prgFlags, func(*bank) bool { return true })
+}
+
+// ApplyViewCodeDataLog applies code data log flags only to the bank view with
+// the physical bank number and CPU origin.
+func (m *Mapper) ApplyViewCodeDataLog(prgFlags []codedatalog.PrgFlag, key ViewKey) {
+	m.applyCodeDataLog(prgFlags, func(bnk *bank) bool {
+		return bnk.id == key.Bank && bnk.baseAddress == key.Origin
+	})
+}
+
+func (m *Mapper) applyCodeDataLog(prgFlags []codedatalog.PrgFlag, include func(*bank) bool) {
 	for _, bnk := range slices.Concat(m.banks, m.views) {
 		end := min(bnk.romOffset+len(bnk.prg), len(prgFlags))
-		if !bnk.mapped {
+		if !bnk.mapped || !include(bnk) {
 			continue
 		}
 		for prgIndex := bnk.romOffset; prgIndex < end; prgIndex++ {

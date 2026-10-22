@@ -4,18 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
+	"time"
 
+	"github.com/retroenv/retrodisasm/internal/emulation"
 	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/log"
 	"github.com/retroenv/retrogolib/set"
 )
 
 // analyze runs the full analysis for the mapping state of this disassembler.
 func (dis *Disasm) analyze(ctx context.Context) (*program.Program, error) {
-	if err := dis.followExecutionFlow(ctx); err != nil {
+	if err := dis.followCode(ctx); err != nil {
 		return nil, err
 	}
 
@@ -61,9 +63,17 @@ func (dis *Disasm) analyze(ctx context.Context) (*program.Program, error) {
 	return app, nil
 }
 
-// analyzeMappings traces every explored mapping and merges the results into one program.
+// analyzeMappings explores the bank mappings, analyzes each bank view, and
+// merges the results into one program.
 func (dis *Disasm) analyzeMappings(ctx context.Context) (*program.Program, error) {
 	if dis.mapper.StateCount() == 1 {
+		entries, err := dis.emulationHints(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, entry := range entries {
+			dis.emulated = append(dis.emulated, entry.Address)
+		}
 		return dis.analyze(ctx)
 	}
 	explorer, ok := dis.arch.(mappingExplorer)
@@ -71,6 +81,78 @@ func (dis *Disasm) analyzeMappings(ctx context.Context) (*program.Program, error
 		return nil, errors.New("architecture does not support mapping exploration")
 	}
 
+	hints, err := dis.explorationHints(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	// The static analysis of a view follows jump tables, which the
+	// exploration does not decode. These destinations are explored in a new
+	// round, until no round finds new destinations. A round only analyzes the
+	// views that changed since the previous round.
+	rounds := &mappingRounds{
+		seeded:     set.New[explorationKey](),
+		discovered: make(map[mapper.ViewKey]viewDiscovery),
+	}
+	for round := 1; ; round++ {
+		exploration, err := explorer.ExploreMappings(ctx, dis.mapper, hints)
+		if err != nil {
+			return nil, fmt.Errorf("exploring mappings: %w", err)
+		}
+		index := newExplorationIndex(exploration)
+		entries, analyzed, err := dis.discoverViews(ctx, exploration, index, rounds)
+		if err != nil {
+			return nil, err
+		}
+
+		dis.logger.Debug("Mapping exploration round",
+			log.Int("views", len(exploration.Views)),
+			log.Int("analyzed", analyzed),
+			log.Int("entries", len(entries)),
+			log.Bool("limited", exploration.Limited))
+
+		if len(entries) == 0 || exploration.Limited || round == mappingRoundLimit {
+			if exploration.Limited {
+				dis.logger.Warn("Mapper exploration limit reached; some bank code can be missing")
+			}
+			return dis.mergeViews(ctx, exploration, index)
+		}
+		hints.Entries = append(hints.Entries, entries...)
+	}
+}
+
+// discoverViews analyzes the views that changed since the previous round. It
+// returns the static destinations that the exploration does not know and the
+// number of analyzed views.
+func (dis *Disasm) discoverViews(ctx context.Context, exploration mapper.Exploration, index *explorationIndex,
+	rounds *mappingRounds) ([]mapper.Entry, int, error) {
+
+	var entries []mapper.Entry
+	analyzed := 0
+	for _, view := range exploration.Views {
+		stops := index.viewStops(view.Mapping)
+		result, ok := rounds.discovered[view.Key()]
+		if !ok || !result.matches(view, stops) {
+			destinations, err := dis.discoverView(ctx, view, index, stops)
+			if err != nil {
+				return nil, 0, err
+			}
+			result = viewDiscovery{
+				view:         view,
+				stops:        stops,
+				destinations: destinations,
+			}
+			rounds.discovered[view.Key()] = result
+			analyzed++
+		}
+		entries = append(entries, index.newEntries(dis.mapper, view, result.destinations, rounds.seeded)...)
+	}
+	return entries, analyzed, nil
+}
+
+// explorationHints returns the hints of the exploration. With emulation
+// enabled, the code that the emulator executes is part of the hints.
+func (dis *Disasm) explorationHints(ctx context.Context) (mapper.ExplorationHints, error) {
 	hints := mapper.ExplorationHints{
 		CodeDataLog: dis.cdlFlags,
 	}
@@ -78,75 +160,189 @@ func (dis *Disasm) analyzeMappings(ctx context.Context) (*program.Program, error
 		hints.CodeHint = dis.mappingCodeHint
 	}
 
-	exploration, err := explorer.ExploreMappings(ctx, dis.mapper, hints)
+	entries, err := dis.emulationHints(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("exploring mappings: %w", err)
+		return hints, err
 	}
-	if exploration.Limited {
-		dis.logger.Warn("Mapper exploration limit reached; retaining static bank traces")
+	hints.Emulated = entries
+	return hints, nil
+}
+
+// emulationHints returns the code starts of the emulation. It returns no
+// entries when the emulation is disabled or fails.
+func (dis *Disasm) emulationHints(ctx context.Context) ([]mapper.Entry, error) {
+	if dis.options.EmulateFrames == 0 {
+		return nil, nil
 	}
 
-	var app *program.Program
-	for index, trace := range exploration.Traces {
-		next, err := dis.analyzeTrace(ctx, trace, index == 0)
+	entries, err := dis.emulationEntries(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, err
+		}
+		// The emulation only adds hints. The static analysis does not need it.
+		dis.logger.Warn("Emulation failed, continuing without emulation hints", log.Err(err))
+		return nil, nil
+	}
+	return entries, nil
+}
+
+// emulationEntries runs the program in an emulator and returns the executed
+// code starts as exploration entries. Starts in a mapping that the mapper
+// model cannot select are ignored.
+func (dis *Disasm) emulationEntries(ctx context.Context) ([]mapper.Entry, error) {
+	result, err := emulation.Run(ctx, dis.cart, emulation.Options{
+		Frames:  dis.options.EmulateFrames,
+		Timeout: emulationTimeout,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("emulating program: %w", err)
+	}
+
+	states := make(map[mapper.Mapping]mapper.Snapshot)
+	var entries []mapper.Entry
+	ignored := 0
+	for _, start := range result.Starts {
+		state, ok := states[start.Mapping]
+		if !ok {
+			if state, ok = dis.mapper.MappingState(start.Mapping); !ok {
+				ignored++
+				continue
+			}
+			states[start.Mapping] = state
+		}
+		entries = append(entries, mapper.Entry{
+			State:   state,
+			Address: start.Address,
+		})
+	}
+
+	dis.logger.Debug("Emulated program",
+		log.Uint64("frames", result.Frames),
+		log.Int("starts", len(result.Starts)),
+		log.Int("ignored", ignored),
+		log.Int("mappings", len(states)))
+	return entries, nil
+}
+
+// mergeViews analyzes every view and merges the results into one program.
+func (dis *Disasm) mergeViews(ctx context.Context, exploration mapper.Exploration,
+	index *explorationIndex) (*program.Program, error) {
+
+	if len(exploration.Views) == 0 {
+		return dis.analyze(ctx)
+	}
+
+	merger := newProgramMerger()
+	for _, view := range exploration.Views {
+		next, err := dis.newViewAnalysis(view, index, index.viewStops(view.Mapping))
 		if err != nil {
-			return nil, fmt.Errorf("analyzing mapping %d: %w", index, err)
+			return nil, err
 		}
-
-		if app == nil {
-			app = next
-			continue
+		app, err := next.analyze(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("analyzing bank %d at $%04X: %w", view.Bank, view.Origin, err)
 		}
-		for i, bank := range next.PRG {
-			mergeBankAnalysis(app.PRG[i], bank)
+		if err := qualifyBankSymbols(app); err != nil {
+			return nil, err
 		}
-		maps.Copy(app.Constants, next.Constants)
-		maps.Copy(app.Variables, next.Variables)
+		merger.add(app, view.Key())
 	}
 
+	app := merger.result(dis.cart.PRG)
 	if err := validateConfiguredSymbols(app); err != nil {
 		return nil, err
 	}
 	return app, nil
 }
 
-// analyzeTrace analyzes one mapping. The first trace reuses the receiver, later
-// traces use a new disassembler with an independent mapper state.
-func (dis *Disasm) analyzeTrace(ctx context.Context, trace mapper.Trace, first bool) (*program.Program, error) {
-	next := dis
-	if !first {
-		opts := dis.options
-		opts.CodeDataLog = nil
-		var err error
-		next, err = newWithMapper(dis.logger, dis.newArchitecture(), dis.cart, opts,
-			dis.fileWriterConstructor, dis.mapper.NewTrace(trace.State))
-		if err != nil {
-			return nil, err
-		}
+// discoverView follows the code of a view and returns the code addresses that
+// the exploration did not reach.
+func (dis *Disasm) discoverView(ctx context.Context, view mapper.View, index *explorationIndex,
+	stops []uint16) ([]uint16, error) {
 
-		next.mapper.ApplyCodeDataLog(dis.cdlFlags)
-		if dis.annotationsFilename != "" {
-			if err := next.ApplyAnnotations(dis.annotationsFilename); err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	next.mappingStops = set.NewFromSlice(trace.Stops)
-	for _, address := range trace.Entries {
-		next.AddAddressToParse(address, address, 0, nil, false)
-	}
-
-	app, err := next.analyze(ctx)
+	next, err := dis.newViewAnalysis(view, index, stops)
 	if err != nil {
 		return nil, err
 	}
-	if err := qualifyBankSymbols(app); err != nil {
+	if err := next.discover(ctx); err != nil {
+		return nil, fmt.Errorf("analyzing bank %d at $%04X: %w", view.Bank, view.Origin, err)
+	}
+	return next.unexploredEntries(), nil
+}
+
+// newViewAnalysis returns a disassembler for one view. Its mapper maps the
+// windows that all states of the view map equally. Its entry points are the
+// entries of the exploration in the view.
+func (dis *Disasm) newViewAnalysis(view mapper.View, index *explorationIndex, stops []uint16) (*Disasm, error) {
+	opts := dis.options
+	opts.CodeDataLog = nil
+	next, err := newWithMapper(dis.logger, dis.newArchitecture(), dis.cart, opts,
+		dis.fileWriterConstructor, dis.mapper.NewView(view.State, view.Mapping))
+	if err != nil {
 		return nil, err
 	}
 
-	mergeAlternateViews(app)
-	return app, nil
+	next.mapper.ApplyViewCodeDataLog(dis.cdlFlags, view.Key())
+	if dis.annotationsFilename != "" {
+		if err := next.ApplyAnnotations(dis.annotationsFilename); err != nil {
+			return nil, err
+		}
+	}
+
+	next.explored = index.code
+	next.mappingStops = set.NewFromSlice(stops)
+	for _, address := range view.Calls {
+		if offsetInfo := next.mapper.OffsetInfo(address); offsetInfo != nil {
+			offsetInfo.SetType(program.CallDestination)
+			// The caller can be in another view. The function gets its
+			// label in this view.
+			next.branchDestinations.Add(address)
+		}
+		next.AddAddressToParse(address, address, 0, nil, false)
+	}
+	for _, address := range view.Entries {
+		next.AddAddressToParse(address, address, 0, nil, false)
+	}
+	next.emulated = view.Hints
+	return next, nil
+}
+
+// discover follows the execution flow without converting the result.
+func (dis *Disasm) discover(ctx context.Context) error {
+	if err := dis.followCode(ctx); err != nil {
+		return err
+	}
+	return dis.traceConfiguredCode(ctx)
+}
+
+// followCode follows the execution flow from the entries, and then from the
+// emulated code starts that the flow did not reach. The order keeps the
+// function contexts of the reached code, which for example identify jump
+// engines.
+func (dis *Disasm) followCode(ctx context.Context) error {
+	if err := dis.followExecutionFlow(ctx); err != nil {
+		return err
+	}
+	if len(dis.emulated) == 0 {
+		return nil
+	}
+
+	for _, address := range dis.emulated {
+		info := dis.mapper.OffsetInfo(address)
+		if info == nil || info.CodeHint == program.DataOffset ||
+			info.IsType(program.CodeOffset|program.CodeAsData|program.FunctionReference|program.JumpTable) {
+
+			continue
+		}
+		// The emulator executed the instruction, so a data reference to its
+		// bytes does not make them data. Function references own two bytes
+		// and keep their type.
+		info.ClearType(program.DataOffset)
+		dis.offsetsParsed.Remove(address)
+		dis.AddAddressToParse(address, address, 0, nil, false)
+	}
+	return dis.followExecutionFlow(ctx)
 }
 
 func (dis *Disasm) mappingCodeHint(address uint16) program.OffsetType {
@@ -165,9 +361,134 @@ func (dis *Disasm) mappingCodeHint(address uint16) program.OffsetType {
 	return program.UnknownOffset
 }
 
+const (
+	// mappingRoundLimit bounds the number of exploration rounds.
+	mappingRoundLimit = 8
+
+	// emulationTimeout bounds the wall-clock time of the emulation.
+	emulationTimeout = 5 * time.Minute
+)
+
+// mappingRounds holds the results of the static analysis between the
+// exploration rounds.
+type mappingRounds struct {
+	seeded     set.Set[explorationKey]
+	discovered map[mapper.ViewKey]viewDiscovery
+}
+
 // mappingExplorer is implemented by architectures that find the bank mappings to trace.
 type mappingExplorer interface {
 	ExploreMappings(context.Context, *mapper.Mapper, mapper.ExplorationHints) (mapper.Exploration, error)
+}
+
+// viewDiscovery holds the code addresses that the analysis of a view found
+// and the exploration did not reach.
+type viewDiscovery struct {
+	view         mapper.View
+	stops        []uint16
+	destinations []uint16
+}
+
+// explorationKey identifies an exploration entry by its ROM offset and CPU
+// address. An entry in a window that the view does not map is identified by
+// the view.
+type explorationKey struct {
+	physical int
+	view     mapper.ViewKey
+	address  uint16
+}
+
+// explorationIndex holds the instructions that the exploration decoded, by
+// ROM offset and CPU address, and the mapper writes.
+type explorationIndex struct {
+	code  set.Set[uint64]
+	stops []mapper.Stop
+}
+
+func newExplorationIndex(exploration mapper.Exploration) *explorationIndex {
+	index := &explorationIndex{
+		code:  set.New[uint64](),
+		stops: exploration.Stops,
+	}
+	for _, view := range exploration.Views {
+		for _, address := range view.Code {
+			if physical, ok := view.Mapping.Physical(address); ok {
+				index.code.Add(codeKey(physical, address))
+			}
+		}
+	}
+	return index
+}
+
+// matches reports whether the analysis of the view gives the same result.
+// The destinations do not depend on the explored code of other views, because
+// the explored code only grows and newEntries filters it again.
+func (vd viewDiscovery) matches(view mapper.View, stops []uint16) bool {
+	return vd.view.Mapping == view.Mapping && vd.view.State == view.State &&
+		slices.Equal(vd.view.Entries, view.Entries) && slices.Equal(vd.view.Calls, view.Calls) &&
+		slices.Equal(vd.view.Hints, view.Hints) && slices.Equal(vd.stops, stops)
+}
+
+// viewStops returns the CPU addresses of the mapper writes that change a
+// window that the mapping maps.
+func (ei *explorationIndex) viewStops(mapping mapper.Mapping) []uint16 {
+	var stops []uint16
+	mapped := mapping.Mapped()
+	for _, stop := range ei.stops {
+		if stop.Windows&mapped == 0 {
+			continue
+		}
+		if physical, ok := mapping.Physical(stop.Address); ok && physical == stop.Physical {
+			stops = append(stops, stop.Address)
+		}
+	}
+	slices.Sort(stops)
+	return slices.Compact(stops)
+}
+
+// newEntries returns the destinations of a view that the exploration did not
+// reach and that are not in seeded, and adds them to seeded. A destination
+// that the view maps starts in the states that map the same ROM offset, so
+// that the exploration does not guess registers that the view state does not
+// hold.
+func (ei *explorationIndex) newEntries(mem *mapper.Mapper, view mapper.View, destinations []uint16,
+	seeded set.Set[explorationKey]) []mapper.Entry {
+
+	var entries []mapper.Entry
+	for _, address := range destinations {
+		key := explorationKey{
+			physical: -1,
+			view:     view.Key(),
+			address:  address,
+		}
+		states := []mapper.Snapshot{view.State}
+		if physical, ok := view.Mapping.Physical(address); ok {
+			if ei.code.Contains(codeKey(physical, address)) {
+				continue
+			}
+			key = explorationKey{
+				physical: physical,
+				address:  address,
+			}
+			states = mem.ResolveROM(view.State, address, physical)
+		}
+		if seeded.Contains(key) {
+			continue
+		}
+		seeded.Add(key)
+		for _, state := range states {
+			entries = append(entries, mapper.Entry{
+				State:   state,
+				Address: address,
+			})
+		}
+	}
+	return entries
+}
+
+// codeKey returns the identity of an instruction by ROM offset and CPU address.
+func codeKey(physical int, address uint16) uint64 {
+	return uint64(physical)<<16 | uint64(address)
 }
 
 // qualifyBankSymbols adds the physical bank and CPU address to every label, so
@@ -239,96 +560,6 @@ func rewriteSymbols(expression string, names map[string]string) string {
 	return out.String()
 }
 
-// mergeBankAnalysis merges the analysis of src into dst. Both banks hold the same
-// physical ROM bytes, seen through different mappings.
-func mergeBankAnalysis(dst, src *program.PRGBank) {
-	if src.BaseAddress != dst.BaseAddress {
-		convertOriginLabels(src)
-	}
-
-	maps.Copy(dst.Constants, src.Constants)
-	maps.Copy(dst.Variables, src.Variables)
-
-	if len(src.Offsets) == 0 {
-		return
-	}
-	if len(dst.Offsets) == 0 {
-		if src.BaseAddress == dst.BaseAddress {
-			dst.Offsets = src.Offsets
-			return
-		}
-
-		dst.Offsets = rawBankOffsets(src)
-		for i := range dst.Offsets {
-			dst.Offsets[i].Address = dst.BaseAddress + uint16(i)
-		}
-	}
-
-	conflicts := mappingConflicts(dst, src)
-	merged := rawBankOffsets(dst)
-	overlayRecords(merged, dst, conflicts)
-	overlayRecords(merged, src, conflicts)
-
-	for i := range merged {
-		mergeOffsetLabels(&merged[i], dst.Offsets[i], src.Offsets[i])
-
-		if conflicts[i] {
-			merged[i].SetType(program.CodeAsData)
-
-			if !strings.Contains(merged[i].Comment, "mapping-dependent interpretation") {
-				if merged[i].Comment != "" {
-					merged[i].Comment += " | "
-				}
-				merged[i].Comment += "mapping-dependent interpretation"
-			}
-		}
-	}
-
-	dst.Offsets = merged
-	splitLabeledRecords(dst)
-}
-
-// mappingConflicts reports for each offset if the two banks interpret it differently.
-func mappingConflicts(dst, src *program.PRGBank) []bool {
-	left, right := recordOwners(dst), recordOwners(src)
-	conflicts := make([]bool, len(dst.Offsets))
-
-	for i, owner := range left {
-		other := right[i]
-		if src.BaseAddress != dst.BaseAddress && other >= 0 {
-			conflicts[i] = true
-		}
-		if owner < 0 || other < 0 {
-			continue
-		}
-
-		a, b := dst.Offsets[owner], src.Offsets[other]
-		if owner != other || len(a.Data) != len(b.Data) || a.Code != b.Code {
-			for j := min(owner, other); j < max(owner+len(a.Data), other+len(b.Data)); j++ {
-				conflicts[j] = true
-			}
-		}
-	}
-
-	return conflicts
-}
-
-// mergeAlternateViews merges banks that are alternate CPU views of a physical bank
-// into that bank.
-func mergeAlternateViews(app *program.Program) {
-	count := 0
-
-	for i, bank := range app.PRG {
-		if i == bank.ID {
-			count++
-			continue
-		}
-		mergeBankAnalysis(app.PRG[bank.ID], bank)
-	}
-
-	app.PRG = app.PRG[:count]
-}
-
 // convertOriginLabels turns the labels of a bank into address constants.
 func convertOriginLabels(bank *program.PRGBank) {
 	// A label at an alternate CPU origin cannot be defined at the canonical
@@ -342,103 +573,6 @@ func convertOriginLabels(bank *program.PRGBank) {
 		}
 		info.Label = ""
 		info.Aliases = nil
-	}
-}
-
-// recordOwners returns the index of the record that covers each offset, or -1.
-func recordOwners(bank *program.PRGBank) []int {
-	owners := make([]int, len(bank.Offsets))
-	for i := range owners {
-		owners[i] = -1
-	}
-
-	for i, info := range bank.Offsets {
-		if !info.IsType(program.CodeOffset | program.CodeAsData | program.FunctionReference | program.ExpressionData) {
-			continue
-		}
-		for j := i; j < min(i+len(info.Data), len(owners)); j++ {
-			owners[j] = i
-		}
-	}
-
-	return owners
-}
-
-// rawBankOffsets returns the bank as one data record per byte.
-func rawBankOffsets(bank *program.PRGBank) []program.Offset {
-	result := make([]program.Offset, len(bank.Offsets))
-	data := make([]byte, len(bank.Offsets))
-
-	for i, info := range bank.Offsets {
-		for j, value := range info.Data {
-			index := i + j
-			data[index] = value
-			result[index] = bank.Offsets[index]
-			result[index].Data = data[index : index+1]
-			result[index].Type = program.DataOffset
-			result[index].Code = ""
-		}
-	}
-
-	return result
-}
-
-// overlayRecords copies the records of bank that have no conflict into result.
-func overlayRecords(result []program.Offset, bank *program.PRGBank, conflicts []bool) {
-	for i, info := range bank.Offsets {
-		if len(info.Data) == 0 || !info.IsType(program.CodeOffset|program.CodeAsData|program.FunctionReference|program.ExpressionData) {
-			continue
-		}
-
-		end := i + len(info.Data)
-		if slices.Contains(conflicts[i:end], true) {
-			continue
-		}
-
-		result[i] = info
-		for j := i + 1; j < end; j++ {
-			result[j].Data = nil
-			result[j].Type = info.Type
-		}
-	}
-}
-
-// mergeOffsetLabels combines comments and labels of both offsets into dst.
-func mergeOffsetLabels(dst *program.Offset, left, right program.Offset) {
-	if dst.Comment == "" {
-		dst.Comment = left.Comment
-		dst.HasAddressComment = left.HasAddressComment
-		if dst.Comment == "" {
-			dst.Comment = right.Comment
-			dst.HasAddressComment = right.HasAddressComment
-		}
-	}
-
-	if dst.CommentBefore == "" {
-		dst.CommentBefore = left.CommentBefore
-		if dst.CommentBefore == "" {
-			dst.CommentBefore = right.CommentBefore
-		}
-	}
-
-	if dst.BlankLines == nil {
-		dst.BlankLines = left.BlankLines
-		if dst.BlankLines == nil {
-			dst.BlankLines = right.BlankLines
-		}
-	}
-
-	for _, info := range []program.Offset{left, right} {
-		for _, name := range append(slices.Clone(info.Aliases), info.Label) {
-			if name == "" || name == dst.Label || slices.Contains(dst.Aliases, name) {
-				continue
-			}
-			if dst.Label == "" {
-				dst.Label = name
-			} else {
-				dst.Aliases = append(dst.Aliases, name)
-			}
-		}
 	}
 }
 

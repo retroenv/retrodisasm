@@ -1,13 +1,30 @@
 package mapper
 
+// The bank select register is split into the register that the next bank data
+// write targets and the PRG swap mode, so that each part can be unknown.
 const (
-	mmc3Select = iota
+	mmc3Target = iota
 	mmc3R6
 	mmc3R7
+	mmc3Swap
 )
+
+const mmc3SwapMode = 0x40
 
 type mmc3 struct {
 	size int
+}
+
+func (mm mmc3) BankRegisters() uint8 { return 1<<mmc3R6 | 1<<mmc3R7 | 1<<mmc3Swap }
+
+func (mm mmc3) InheritRegisters() uint8 { return 1<<mmc3Target | 1<<mmc3R6 | 1<<mmc3R7 }
+
+// WriteReads returns the bank select target for bank data writes.
+func (mm mmc3) WriteReads(address uint16, _, _ byte) uint8 {
+	if address&0xe001 == 0x8001 {
+		return 1 << mmc3Target
+	}
+	return 0
 }
 
 func (mm mmc3) BankSize() int { return 0x2000 }
@@ -23,6 +40,53 @@ func (mm mmc3) Origin(bank int) uint16 {
 	default:
 		return 0x8000
 	}
+}
+
+// PowerOn returns unknown bank registers. Only the last bank at $E000 is
+// fixed by the hardware.
+func (mm mmc3) PowerOn() Snapshot {
+	var state Snapshot
+	for _, register := range []int{mmc3Target, mmc3R6, mmc3R7, mmc3Swap} {
+		state = state.withUnknown(register)
+	}
+	return state
+}
+
+func (mm mmc3) Resolve(state Snapshot, address uint16) []Snapshot {
+	count := mm.size / 0x2000
+
+	if address >= 0xa000 && address < 0xc000 {
+		return mm.resolveRegister(state, mmc3R7, count)
+	}
+
+	modes := []byte{0, mmc3SwapMode}
+	if state.known(mmc3Swap) {
+		modes = []byte{state.registers[mmc3Swap]}
+	}
+
+	var states []Snapshot
+	for _, mode := range modes {
+		candidate := state.with(mmc3Swap, mode)
+		// The swap mode selects whether the window holds R6 or the
+		// second-last bank.
+		if (address < 0xa000) == (mode == 0) {
+			states = append(states, mm.resolveRegister(candidate, mmc3R6, count)...)
+		} else {
+			states = append(states, candidate)
+		}
+	}
+	return states
+}
+
+func (mm mmc3) resolveRegister(state Snapshot, register, count int) []Snapshot {
+	if state.known(register) {
+		return []Snapshot{state}
+	}
+	states := make([]Snapshot, 0, count)
+	for bank := range count {
+		states = append(states, state.with(register, byte(bank)))
+	}
+	return states
 }
 
 func (mm mmc3) Seed(index int) Snapshot {
@@ -41,35 +105,88 @@ func (mm mmc3) Seed(index int) Snapshot {
 func (mm mmc3) SeedCount() int { return 2 * (mm.size / 0x2000) }
 
 func (mm mmc3) Windows(state Snapshot) []window {
-	first := int(state.registers[mmc3R6]) * 0x2000
-	third := mm.size - 0x4000
-	if state.registers[mmc3Select]&0x40 != 0 {
-		first, third = third, first
+	windows := []window{{0xe000, 0x2000, mm.size - 0x2000}}
+	if state.known(mmc3R7) {
+		windows = append(windows, window{0xa000, 0x2000, int(state.registers[mmc3R7]) * 0x2000})
 	}
-	return []window{
-		{0x8000, 0x2000, first},
-		{0xa000, 0x2000, int(state.registers[mmc3R7]) * 0x2000},
-		{0xc000, 0x2000, third},
-		{0xe000, 0x2000, mm.size - 0x2000},
+	if !state.known(mmc3Swap) {
+		return windows
 	}
+
+	switchable, fixedAddress := uint16(0x8000), uint16(0xc000)
+	if state.registers[mmc3Swap] != 0 {
+		switchable, fixedAddress = fixedAddress, switchable
+	}
+	windows = append(windows, window{fixedAddress, 0x2000, mm.size - 0x4000})
+	if state.known(mmc3R6) {
+		windows = append(windows, window{switchable, 0x2000, int(state.registers[mmc3R6]) * 0x2000})
+	}
+	return windows
 }
 
 func (mm mmc3) Write(state Snapshot, address uint16, value byte) (Snapshot, bool) {
 	switch address & 0xe001 {
 	case 0x8000:
-		state.registers[mmc3Select] = value & 0x47
+		state = state.with(mmc3Target, value&7)
+		state = state.with(mmc3Swap, value&mmc3SwapMode)
 
 	case 0x8001:
 		value &= byte(mm.size/0x2000 - 1)
-		switch state.registers[mmc3Select] & 7 {
-		case 6:
-			state.registers[mmc3R6] = value
-		case 7:
-			state.registers[mmc3R7] = value
+		if register, ok := mm.dataTarget(state); ok {
+			state = state.with(register, value)
 		}
 
 	default:
 		return state, false
 	}
 	return state, true
+}
+
+// WritePartial writes a value with unknown bits.
+//
+// Programs keep the PRG swap mode constant, and they restore the bank select
+// register from RAM before CHR bank writes. Thus a bank select write keeps a
+// known swap mode if the mode bit is unknown, and a bank data write with an
+// unknown target does not change the PRG banks. Without these assumptions,
+// each such write would select all banks of the ROM.
+func (mm mmc3) WritePartial(state Snapshot, address uint16, value, mask byte) (Snapshot, bool) {
+	switch address & 0xe001 {
+	case 0x8000:
+		if mask&7 == 7 {
+			state = state.with(mmc3Target, value&7)
+		} else {
+			state = state.withUnknown(mmc3Target)
+		}
+		if mask&mmc3SwapMode != 0 {
+			state = state.with(mmc3Swap, value&mmc3SwapMode)
+		}
+
+	case 0x8001:
+		bits := byte(mm.size/0x2000 - 1)
+		if mask&bits == bits {
+			return mm.Write(state, address, value)
+		}
+		if register, ok := mm.dataTarget(state); ok {
+			state = state.withUnknown(register)
+		}
+
+	default:
+		return state, false
+	}
+	return state, true
+}
+
+// dataTarget returns the PRG register that a bank data write changes.
+func (mm mmc3) dataTarget(state Snapshot) (int, bool) {
+	if !state.known(mmc3Target) {
+		return 0, false
+	}
+	switch state.registers[mmc3Target] {
+	case 6:
+		return mmc3R6, true
+	case 7:
+		return mmc3R7, true
+	default:
+		return 0, false
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/retroenv/retrodisasm/internal/instruction"
 	"github.com/retroenv/retrodisasm/internal/offset"
 	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/set"
 )
 
 // AddAddressToParse adds an address to the list to be processed if the address has not been processed yet.
@@ -16,19 +17,16 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 	if currentInstruction != nil && !isABranchDestination && dis.mappingStops.Contains(from) {
 		return
 	}
+	if isABranchDestination {
+		dis.addExplorationEntry(address, from, currentInstruction == nil)
+	}
 	if !dis.isValidCodeAddress(address) {
 		return
 	}
 
 	offsetInfo := dis.mapper.OffsetInfo(address)
-	if isABranchDestination && currentInstruction != nil && currentInstruction.IsCall() {
-		offsetInfo.SetType(program.CallDestination)
-		if offsetInfo.Context == 0 {
-			offsetInfo.Context = address // begin a new context
-		}
-	} else if offsetInfo.Context == 0 {
-		offsetInfo.Context = context // continue current context
-	}
+	isCall := isABranchDestination && currentInstruction != nil && currentInstruction.IsCall()
+	setOffsetContext(offsetInfo, address, context, isCall)
 
 	if isABranchDestination {
 		// Always add BranchFrom references when isABranchDestination is true.
@@ -64,6 +62,48 @@ func (dis *Disasm) DeleteFunctionReturnToParse(address uint16) {
 	dis.functionReturnsToParseAdded.Remove(address)
 }
 
+// addExplorationEntry records a branch destination for the mapping explorer
+// if the explorer did not reach it. The explorer follows every direct branch
+// of the instructions that it decoded, so only destinations of jump tables
+// and of instructions that it did not decode are recorded.
+func (dis *Disasm) addExplorationEntry(address, from uint16, table bool) {
+	if dis.explored == nil || address < dis.codeBaseAddress || address >= dis.arch.LastCodeAddress() {
+		return
+	}
+	if dis.isExplored(address) || !table && dis.isExplored(from) {
+		return
+	}
+	dis.explorationEntries.Add(explorationEntry{
+		address: address,
+		from:    from,
+		table:   table,
+	})
+}
+
+// isExplored reports whether the mapping exploration decoded an instruction
+// at the address in the mapped bank.
+func (dis *Disasm) isExplored(address uint16) bool {
+	physical, ok := dis.mapper.Resolve(address)
+	return ok && dis.explored.Contains(codeKey(physical, address))
+}
+
+// unexploredEntries returns the recorded destinations, without destinations
+// of instructions that the analysis later changed to data, for example the
+// bytes of a jump table after a call.
+func (dis *Disasm) unexploredEntries() []uint16 {
+	addresses := set.New[uint16]()
+	for entry := range dis.explorationEntries {
+		if !entry.table {
+			source := dis.mapper.OffsetInfo(entry.from)
+			if source == nil || !source.IsType(program.CodeOffset) || source.IsType(program.CodeAsData) {
+				continue
+			}
+		}
+		addresses.Add(entry.address)
+	}
+	return set.Sorted(addresses)
+}
+
 // isValidCodeAddress checks if an address is within valid code bounds.
 func (dis *Disasm) isValidCodeAddress(address uint16) bool {
 	// Ignore branching into addresses before the code base address, for example when generating code in
@@ -85,7 +125,9 @@ func (dis *Disasm) isValidCodeAddress(address uint16) bool {
 		return false
 	}
 
-	return true
+	// An unknown bank register selects the window. The mapping explorer
+	// traces the address in each bank that the register can select.
+	return dis.mapper.IsMapped(address)
 }
 
 // followExecutionFlow parses opcodes and follows the execution flow to parse all code.
@@ -260,5 +302,26 @@ func (dis *Disasm) addressToDisassemble() (int, error) {
 		if !isEntry {
 			return -1, nil
 		}
+	}
+}
+
+// explorationEntry is a branch destination and the address of the
+// instruction or table entry that refers to it.
+type explorationEntry struct {
+	address uint16
+	from    uint16
+	table   bool
+}
+
+// setOffsetContext sets the function context of an offset. A call begins a
+// new context, other branches continue the current context.
+func setOffsetContext(offsetInfo *offset.DisasmOffset, address, context uint16, isCall bool) {
+	if isCall {
+		offsetInfo.SetType(program.CallDestination)
+		if offsetInfo.Context == 0 {
+			offsetInfo.Context = address // begin a new context
+		}
+	} else if offsetInfo.Context == 0 {
+		offsetInfo.Context = context // continue current context
 	}
 }

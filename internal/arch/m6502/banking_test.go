@@ -29,21 +29,12 @@ func TestExploreMMC3RequestedCombination(t *testing.T) {
 		0xa9, 7, 0x8d, 0, 0x80, 0xa9, 3, 0x8d, 1, 0x80, 0x60,
 	})
 	copy(cart.PRG[len(cart.PRG)-4:], []byte{0, 0xe0, 0, 0})
-	ar := &Arch6502{}
-	mem, err := mapper.New(ar, cart)
-	assert.NoError(t, err)
-	result, err := ar.ExploreMappings(t.Context(), mem, mapper.ExplorationHints{})
-	assert.NoError(t, err)
-	found := false
-	for _, trace := range result.Traces {
-		key := mem.Mapping(trace.State)
-		if key[4] == 2*0x2000 && key[5] == 3*0x2000 {
-			found = true
-			assert.True(t, slices.Contains(trace.Entries, 0xe003))
-			assert.True(t, slices.Contains(trace.Entries, 0xe024))
-		}
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+	combination := func(key mapper.Mapping) bool {
+		return key[4] == 2*0x2000 && key[5] == 3*0x2000
 	}
-	assert.True(t, found)
+	assert.True(t, markedEntry(mem, ex, combination, 0xe003))
+	assert.True(t, markedEntry(mem, ex, combination, 0xe024))
 }
 
 func TestExploreMMC1SerialWrites(t *testing.T) {
@@ -57,20 +48,50 @@ func TestExploreMMC1SerialWrites(t *testing.T) {
 		0x4a, 0x8d, 0, 0xe0, 0x4c, 0, 0x80,
 	})
 	copy(cart.PRG[len(cart.PRG)-4:], []byte{0, 0xc0, 0, 0})
-	ar := &Arch6502{}
-	mem, err := mapper.New(ar, cart)
-	assert.NoError(t, err)
-	result, err := ar.ExploreMappings(t.Context(), mem, mapper.ExplorationHints{})
-	assert.NoError(t, err)
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 	// Serial latch states with unchanged windows must not duplicate traces.
-	assert.Len(t, result.Traces, 4)
-	found := false
-	for _, trace := range result.Traces {
-		if mem.Mapping(trace.State)[4] == 2*0x4000 {
-			found = slices.Contains(trace.Entries, 0xc015)
-		}
+	// The power-on mapping and the mapping of bank 2 are the mappings of the
+	// program. The jump target $8000 is also a bank entry, and bank 3 holds
+	// plausible code at $8000, so the exploration also tries bank 3.
+	assert.Len(t, ex.traces, 3)
+	assert.True(t, markedEntry(mem, ex, lowerBank(2*0x4000), 0xc015))
+
+	// Only the fifth serial write changes a window.
+	stops := make(map[uint16]uint8)
+	for _, stop := range ex.results().Stops {
+		stops[stop.Address] |= stop.Windows
 	}
-	assert.True(t, found)
+	assert.Equal(t, uint8(0x30), stops[0xc012])
+	for _, address := range []uint16{0xc002, 0xc006, 0xc00a, 0xc00e} {
+		_, ok := stops[address]
+		assert.False(t, ok, "serial write without a window change")
+	}
+}
+
+func TestExploreSharedJumpTarget(t *testing.T) {
+	// Two functions jump to the same routine in another window. The routine
+	// is analyzed once, and its return continues after both calls.
+	cart := &cartridge.Cartridge{
+		Mapper: 4,
+		PRG:    make([]byte, 8*0x2000),
+	}
+	fixed := 7 * 0x2000
+	copy(cart.PRG[fixed:], []byte{
+		0xa9, 0x06, 0x8d, 0x00, 0x80, // select swap mode 0
+		0x20, 0x10, 0xe0, // jsr $e010
+		0x20, 0x20, 0xe0, // jsr $e020
+		0x4c, 0x0b, 0xe0, // jmp $e00b
+	})
+	copy(cart.PRG[fixed+0x10:], []byte{0xa9, 1, 0x4c, 0x00, 0xc1}) // lda #1, jmp $c100
+	copy(cart.PRG[fixed+0x20:], []byte{0xa9, 2, 0x4c, 0x00, 0xc1}) // lda #2, jmp $c100
+	cart.PRG[6*0x2000+0x100] = 0x60                                // rts in the fixed bank at $C000
+	copy(cart.PRG[len(cart.PRG)-4:], []byte{0, 0xe0, 0, 0})
+
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+	assert.Len(t, ex.functions[0xc100], 1)
+	anyMapping := func(mapper.Mapping) bool { return true }
+	assert.True(t, markedEntry(mem, ex, anyMapping, 0xe008))
+	assert.True(t, markedEntry(mem, ex, anyMapping, 0xe00b))
 }
 
 func TestExploreCDLRootsKeepKnownRegisters(t *testing.T) {
@@ -91,22 +112,12 @@ func TestExploreCDLRootsKeepKnownRegisters(t *testing.T) {
 	for i := range code {
 		flags[0xe100+i] = codedatalog.Code
 	}
-	ar := &Arch6502{}
-	mem, err := mapper.New(ar, cart)
-	assert.NoError(t, err)
-	result, err := ar.ExploreMappings(t.Context(), mem, mapper.ExplorationHints{
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{
 		CodeDataLog: flags,
 	})
-	assert.NoError(t, err)
-	assert.False(t, result.Limited)
-	found := false
-	for _, trace := range result.Traces {
-		key := mem.Mapping(trace.State)
-		if key[4] == 2*0x2000 && key[5] == 3*0x2000 {
-			found = slices.Contains(trace.Entries, 0xe114)
-		}
-	}
-	assert.True(t, found)
+	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[4] == 2*0x2000 && key[5] == 3*0x2000
+	}, 0xe114))
 }
 
 func TestExploreUnknownBankWrite(t *testing.T) {
@@ -118,18 +129,17 @@ func TestExploreUnknownBankWrite(t *testing.T) {
 	copy(cart.PRG[3*0x4000:], []byte{0xa5, 0, 0x8d, 0, 0x80, 0x60})
 	copy(cart.PRG[len(cart.PRG)-4:], []byte{0, 0xc0, 0, 0})
 
-	ar := &Arch6502{}
-	mem, err := mapper.New(ar, cart)
-	assert.NoError(t, err)
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+	// An unknown value keeps the bank register unknown. The write must not
+	// enumerate the banks, and the continuation must remain an entry.
+	assert.Len(t, ex.traces, 1)
+	assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool { return true }, 0xc005))
 
-	result, err := ar.ExploreMappings(t.Context(), mem, mapper.ExplorationHints{})
-	assert.NoError(t, err)
-	assert.Len(t, result.Traces, 4)
-
-	for _, trace := range result.Traces {
-		assert.True(t, slices.Contains(trace.Entries, 0xc005))
-		assert.True(t, slices.Contains(trace.Stops, 0xc002))
-	}
+	// The write does not change a window, so the static analysis continues.
+	result := ex.results()
+	assert.Len(t, result.Views, 1)
+	assert.True(t, slices.Contains(result.Views[0].Entries, 0xc005))
+	assert.Empty(t, result.Stops)
 }
 
 func TestExploreMappingsCancellation(t *testing.T) {
@@ -148,46 +158,6 @@ func TestExploreMappingsCancellation(t *testing.T) {
 
 	_, err = ar.ExploreMappings(ctx, mem, mapper.ExplorationHints{})
 	assert.ErrorIs(t, err, context.Canceled)
-}
-
-func TestMappingLimitPreservesStaticContinuations(t *testing.T) {
-	// Exhausting discovery must not leave a stop at a write whose successor
-	// could not be explored. The ordinary static trace can still follow it.
-	cart := &cartridge.Cartridge{
-		Mapper: 2,
-		PRG:    make([]byte, 0x8000),
-	}
-
-	ar := &Arch6502{}
-	mem, err := mapper.New(ar, cart)
-	assert.NoError(t, err)
-
-	ex := &mappingExplorer{
-		mem:          mem,
-		seen:         make(map[flowLocation]registers),
-		traces:       make(map[mapper.Mapping]*mappingTrace),
-		mappingLimit: 1,
-	}
-	state := mem.Snapshot()
-	ex.trace(state)
-
-	loc := flowLocation{
-		state: state,
-		pc:    0xc000,
-	}
-	next := loc
-	next.pc += 3
-
-	value := knownByte{
-		value: 1,
-		known: true,
-	}
-	ex.followWrite(loc, next, registers{}, 0x8000, value)
-
-	result := ex.results()
-	assert.True(t, result.Limited)
-	assert.Len(t, result.Traces, 1)
-	assert.Empty(t, result.Traces[0].Stops)
 }
 
 func TestPhysicalOffset(t *testing.T) {
@@ -224,4 +194,125 @@ func TestStopAtUnofficialInstruction(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
+}
+
+// mmc3TestCart returns an MMC3 cartridge with 8 banks of 8 KiB. The code
+// starts the fixed last bank at $E000, which is the reset handler.
+func mmc3TestCart(code []byte) *cartridge.Cartridge {
+	cart := &cartridge.Cartridge{
+		Mapper: 4,
+		PRG:    make([]byte, 8*0x2000),
+	}
+	copy(cart.PRG[7*0x2000:], code)
+	copy(cart.PRG[len(cart.PRG)-4:], []byte{0, 0xe0, 0, 0})
+	return cart
+}
+
+func exploreTestCart(t *testing.T, cart *cartridge.Cartridge,
+	hints mapper.ExplorationHints) (*mapper.Mapper, *mappingExplorer) {
+
+	t.Helper()
+
+	ar := &Arch6502{}
+	mem, err := mapper.New(ar, cart)
+	assert.NoError(t, err)
+	ex, err := ar.explore(t.Context(), mem, hints)
+	assert.NoError(t, err)
+	assert.False(t, ex.limited)
+	return mem, ex
+}
+
+// markedEntry reports whether the exploration marked the address as an entry
+// in a state with a mapping that matches.
+func markedEntry(mem *mapper.Mapper, ex *mappingExplorer, matches func(mapper.Mapping) bool, entry uint16) bool {
+	for mark := range ex.marks {
+		if mark.pc == entry && matches(mem.Mapping(mark.state)) {
+			return true
+		}
+	}
+	return false
+}
+
+// lowerBank returns a matcher for the mappings with the ROM offset at $8000.
+func lowerBank(romOffset int) func(mapper.Mapping) bool {
+	return func(key mapper.Mapping) bool {
+		return key[4] == romOffset
+	}
+}
+
+func TestExploreSharesFixedBankFunction(t *testing.T) {
+	// A fixed-bank function that does not use the bank registers is analyzed
+	// once for all callers. Each return continues in the bank of its caller.
+	code := make([]byte, 0, 4*13+1)
+	for bank := range byte(4) {
+		code = append(code, 0xa9, 6, 0x8d, 0, 0x80, 0xa9, bank, 0x8d, 1, 0x80, 0x20, 0, 0xe1)
+	}
+	code = append(code, 0x40) // rti
+	cart := mmc3TestCart(code)
+	copy(cart.PRG[7*0x2000+0x100:], []byte{0xa2, 1, 0x60}) // ldx #1, rts
+
+	ar := &Arch6502{}
+	mem, err := mapper.New(ar, cart)
+	assert.NoError(t, err)
+	ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
+	start := mem.PowerOn()
+	ex.trace(start)
+	ex.seedVectors(start, cpu6502.ResetAddress)
+	assert.NoError(t, ex.explore(t.Context()))
+
+	assert.Len(t, ex.functions[0xe100], 1)
+	for bank := range 4 {
+		assert.True(t, markedEntry(mem, ex, lowerBank(bank*0x2000), 0xe00d+uint16(13*bank)))
+	}
+}
+
+func TestExploreInheritedBankValue(t *testing.T) {
+	// The function writes the bank number of its caller. The callers supply
+	// the value, so each call selects its own bank.
+	cart := mmc3TestCart([]byte{
+		0xa9, 2, 0x20, 0, 0xe1, // lda #2, jsr $e100
+		0xa9, 3, 0x20, 0, 0xe1, // lda #3, jsr $e100
+		0x40, // rti
+	})
+	copy(cart.PRG[7*0x2000+0x100:], []byte{
+		0xa2, 6, 0x8e, 0, 0x80, // ldx #6, stx $8000
+		0x8d, 1, 0x80, 0x60, // sta $8001, rts
+	})
+
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+	assert.True(t, markedEntry(mem, ex, lowerBank(2*0x2000), 0xe005))
+	assert.True(t, markedEntry(mem, ex, lowerBank(3*0x2000), 0xe00a))
+}
+
+func TestExplorePartialBankSelect(t *testing.T) {
+	// The bank select value has unknown CHR mode bits and known target bits.
+	cart := mmc3TestCart([]byte{
+		0xa5, 0, 0x29, 0x80, 0x09, 6, 0x8d, 0, 0x80, // lda $00, and #$80, ora #6, sta $8000
+		0xa9, 5, 0x8d, 1, 0x80, 0x40, // lda #5, sta $8001, rti
+	})
+
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+	assert.True(t, markedEntry(mem, ex, lowerBank(5*0x2000), 0xe00e))
+}
+
+func TestExploreUnknownBankSkipsData(t *testing.T) {
+	// The program jumps to $8000 without a known bank. Only banks that hold
+	// plausible code at the address are explored, not zero-filled data.
+	cart := mmc3TestCart([]byte{
+		0xa9, 0, 0x8d, 0, 0x80, // lda #0, sta $8000: target R0, swap mode 0
+		0x4c, 0, 0x80, // jmp $8000
+	})
+	copy(cart.PRG[2*0x2000:], []byte{0xa9, 1, 0x60}) // lda #1, rts
+
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+	assert.True(t, markedEntry(mem, ex, lowerBank(2*0x2000), 0x8000))
+	for _, bank := range []int{0, 1, 3, 4, 5} {
+		assert.False(t, markedEntry(mem, ex, lowerBank(bank*0x2000), 0x8000))
+	}
+
+	// Each explored bank is a view with its own entries.
+	result := ex.results()
+	assert.True(t, slices.ContainsFunc(result.Views, func(view mapper.View) bool {
+		return view.Bank == 2 && view.Origin == 0x8000 && slices.Contains(view.Entries, 0x8000)
+	}))
 }

@@ -162,6 +162,7 @@ func createDisasmOptions(opts options.Program) options.Disassembler {
 
 	// Apply output flag settings
 	disasmOptions.Binary = opts.Binary
+	disasmOptions.EmulateFrames = opts.Emulate
 	disasmOptions.HexComments = !opts.NoHexComments
 	disasmOptions.OffsetComments = !opts.NoOffsets
 	disasmOptions.OutputUnofficialAsMnemonics = opts.OutputUnofficial

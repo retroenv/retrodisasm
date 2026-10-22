@@ -1,8 +1,10 @@
 package mapper
 
 import (
+	"cmp"
 	"fmt"
 	"iter"
+	"slices"
 )
 
 // StateID identifies a seed mapping used for static analysis.
@@ -10,8 +12,24 @@ type StateID int
 
 // Snapshot is a comparable register state owned by a cartridge's mapping model.
 // It includes latches that affect future writes even if the CPU windows agree.
+// A register with a set bit in unknown has an undefined value. The model does
+// not map the windows that the register selects. A register with a set bit in
+// inherited is also unknown, but its value is the value of the caller of the
+// analyzed function. A register with a set bit in bound has a known value that
+// one caller of the analyzed function supplied. The value is not the value of
+// all callers. A register with a set bit in guessed has a value that the
+// analysis selected for an unknown register, to read code in its window.
 type Snapshot struct {
 	registers [8]byte
+	unknown   uint8
+	inherited uint8
+	bound     uint8
+	guessed   uint8
+}
+
+// Inherited returns the registers that hold the value of the caller.
+func (s Snapshot) Inherited() uint8 {
+	return s.inherited
 }
 
 // StateCount returns the number of seed mappings, without materializing them.
@@ -51,6 +69,203 @@ func (m *Mapper) Seeds() iter.Seq[Snapshot] {
 			}
 		}
 	}
+}
+
+// PowerOn returns the register state after power-on. Registers that the
+// hardware does not initialize are unknown.
+func (m *Mapper) PowerOn() Snapshot {
+	if m.layout == nil {
+		return Snapshot{}
+	}
+	return m.layout.PowerOn()
+}
+
+// ResolveState returns the states that map the address. If an unknown
+// register selects the window of the address, the result contains one state
+// for each value of the register that maps a different bank. If the address
+// is mapped, the result contains only the state.
+func (m *Mapper) ResolveState(state Snapshot, address uint16) []Snapshot {
+	if _, ok := m.ReadSnapshot(state, address); ok || m.layout == nil {
+		return []Snapshot{state}
+	}
+	return m.layout.Resolve(state, address)
+}
+
+// Widen returns the join of two states. A register keeps its value if both
+// states have the same value. Other registers are unknown.
+func (m *Mapper) Widen(a, b Snapshot) Snapshot {
+	for register := range len(a.registers) {
+		bit := uint8(1) << register
+		if a.registers[register] != b.registers[register] || (a.unknown^b.unknown|a.inherited^b.inherited)&bit != 0 {
+			a = a.withUnknown(register)
+			continue
+		}
+		a.bound &= b.bound | ^bit
+		a.guessed |= b.guessed & bit
+	}
+	return a
+}
+
+// ResolveGuess returns the states that map the address, like ResolveState.
+// The registers that get a value are guessed.
+func (m *Mapper) ResolveGuess(state Snapshot, address uint16) []Snapshot {
+	states := m.ResolveState(state, address)
+	for i, candidate := range states {
+		states[i].guessed |= state.unknown &^ candidate.unknown
+	}
+	return states
+}
+
+// ForgetGuesses returns the state with unknown values in place of the
+// guessed registers that do not select the window of the address. A guess
+// only holds the bank of the code that runs in its window.
+func (m *Mapper) ForgetGuesses(state Snapshot, address uint16) Snapshot {
+	for register := range len(state.registers) {
+		if state.guessed&(1<<register) == 0 {
+			continue
+		}
+		if _, mapped := m.ReadSnapshot(state.withUnknown(register), address); mapped {
+			state = state.withUnknown(register)
+		}
+	}
+	return state
+}
+
+// ResolveBound returns the states that map the address, like ResolveState.
+// The registers in mask that get a value are bound, because the value is a
+// guess of the unknown value of the caller.
+func (m *Mapper) ResolveBound(state Snapshot, address uint16, mask uint8) []Snapshot {
+	states := m.ResolveState(state, address)
+	guessed := mask & state.unknown &^ state.inherited
+	for i, candidate := range states {
+		states[i].bound |= guessed &^ candidate.unknown
+	}
+	return states
+}
+
+// CommonState returns the power-on state with the value of each bank register
+// that has exactly one known value in the states. Other bank registers are
+// unknown.
+func (m *Mapper) CommonState(states iter.Seq[Snapshot]) Snapshot {
+	common := m.PowerOn()
+	if m.layout == nil {
+		return common
+	}
+
+	var values [len(common.registers)]byte
+	var found, conflicts uint8
+	for state := range states {
+		known := m.layout.BankRegisters() &^ state.unknown
+		for register := range values {
+			bit := uint8(1) << register
+			switch {
+			case known&bit == 0:
+			case found&bit == 0:
+				found |= bit
+				values[register] = state.registers[register]
+
+			case values[register] != state.registers[register]:
+				conflicts |= bit
+			}
+		}
+	}
+
+	for register, value := range values {
+		bit := uint8(1) << register
+		if found&^conflicts&bit != 0 {
+			common = common.with(register, value)
+		} else if m.layout.BankRegisters()&bit != 0 {
+			common = common.withUnknown(register)
+		}
+	}
+	return common
+}
+
+// Inherit returns the state at the start of a called function. The bank
+// numbers and latches that are not in keep hold the value of the caller, so
+// that callers in different states can share one analysis of the function.
+func (m *Mapper) Inherit(state Snapshot, keep uint8) Snapshot {
+	if m.layout == nil {
+		return state
+	}
+	for register := range len(state.registers) {
+		bit := uint8(1) << register
+		if m.layout.InheritRegisters()&bit == 0 || keep&bit != 0 {
+			continue
+		}
+		state = state.withUnknown(register)
+		state.inherited |= bit
+	}
+	return state
+}
+
+// Compose returns the state after a return to the caller. The registers that
+// the exit state inherits or binds get the value of the caller.
+func (m *Mapper) Compose(caller, exit Snapshot) Snapshot {
+	for register := range len(exit.registers) {
+		bit := uint8(1) << register
+		if (exit.inherited|exit.bound)&bit == 0 {
+			continue
+		}
+		exit.registers[register] = caller.registers[register]
+		exit.unknown = exit.unknown&^bit | caller.unknown&bit
+		exit.inherited = exit.inherited&^bit | caller.inherited&bit
+		exit.bound = exit.bound&^bit | caller.bound&bit
+	}
+	return exit
+}
+
+// Bind returns the state with the values of the caller in place of the
+// inherited registers in mask. A known value of the caller becomes a bound
+// value. The state keeps the registers that the caller also inherits.
+func (m *Mapper) Bind(state, caller Snapshot, mask uint8) Snapshot {
+	for register := range len(state.registers) {
+		bit := uint8(1) << register
+		if mask&state.inherited&bit == 0 || caller.inherited&bit != 0 {
+			continue
+		}
+		if caller.known(register) {
+			state = state.with(register, caller.registers[register])
+			state.bound |= bit
+		} else {
+			state = state.withUnknown(register)
+		}
+	}
+	return state
+}
+
+// Depends returns the inherited registers that select the window of the
+// address. The value of the caller is necessary to read the address.
+func (m *Mapper) Depends(state Snapshot, address uint16) uint8 {
+	if state.inherited == 0 {
+		return 0
+	}
+	var depends uint8
+	for _, candidate := range m.ResolveState(state, address) {
+		depends |= state.inherited &^ candidate.unknown
+	}
+	return depends
+}
+
+// WriteDepends returns the inherited registers that a register write of a
+// value with the known bits in mask uses. The value of the caller is
+// necessary to know the effect of the write.
+func (m *Mapper) WriteDepends(state Snapshot, address uint16, value, mask byte) uint8 {
+	if m.layout == nil || state.inherited == 0 {
+		return 0
+	}
+	return state.inherited & m.layout.WriteReads(address, value&mask, mask)
+}
+
+// WritePartial returns the effect of a CPU write of a value with unknown
+// bits. Only the bits that are set in mask are known. The registers that
+// depend on unknown bits become unknown.
+// The boolean reports whether the address is a modeled mapper register.
+func (m *Mapper) WritePartial(state Snapshot, address uint16, value, mask byte) (Snapshot, bool) {
+	if m.layout == nil {
+		return state, false
+	}
+	return m.layout.WritePartial(state, address, value&mask, mask)
 }
 
 // Write returns the effect of a CPU write without mutating an existing trace.
@@ -144,29 +359,68 @@ func (m *Mapper) Resolve(address uint16) (int, bool) {
 		return index, index >= 0 && index < len(m.banks[0].prg)
 	}
 	mapped := m.mapped[int(address)/m.bankWindowSize]
-	if mapped.bank == nil {
+	if mapped.bank == nil || mapped.bank == m.void {
 		return 0, false
 	}
 	return mapped.bank.romOffset + mapped.dataStart + int(address)%m.bankWindowSize, true
 }
 
+// IsMapped reports whether known bank registers map the address to ROM.
+// Single bank systems map all addresses.
+func (m *Mapper) IsMapped(address uint16) bool {
+	if m.bankWindowSize == 0 {
+		return true
+	}
+	bnk := m.mapped[int(address)/m.bankWindowSize].bank
+	return bnk != nil && bnk != m.void
+}
+
 func (m *Mapper) selectSnapshot(state Snapshot) {
 	m.state = state
+	m.selectMapping(m.Mapping(state))
+}
+
+// selectMapping maps the windows of the mapping. The windows that the
+// mapping does not map are mapped to the void bank.
+func (m *Mapper) selectMapping(mapping Mapping) {
 	clear(m.mapped)
 	m.views = nil
 	for _, bnk := range m.banks {
 		bnk.mapped = false
 	}
-	for _, win := range m.layout.Windows(state) {
-		for off := 0; off < win.size; off += m.bankWindowSize {
-			mapped := m.banksMapped[(win.romOffset+off)/m.bankWindowSize]
-			origin := win.address + uint16(off) - uint16(mapped.dataStart)
-			if len(m.banks) > 1 && origin != mapped.bank.baseAddress {
-				mapped.bank = m.alternateView(mapped.bank, origin)
-			}
-			mapped.bank.initializeOffsets()
-			mapped.bank.mapped = true
-			m.setMappedBank(win.address+uint16(off), mapped)
+	for address := 0; address < 0x10000; address += m.bankWindowSize {
+		romOffset := mapping[address/0x2000]
+		if romOffset < 0 {
+			continue
+		}
+		mapped := m.banksMapped[romOffset/m.bankWindowSize]
+		origin := uint16(address) - uint16(mapped.dataStart)
+		if len(m.banks) > 1 && origin != mapped.bank.baseAddress {
+			mapped.bank = m.alternateView(mapped.bank, origin)
+		}
+		mapped.bank.initializeOffsets()
+		mapped.bank.mapped = true
+		m.setMappedBank(uint16(address), mapped)
+	}
+	m.mapVoid()
+}
+
+// mapVoid maps the PRG windows that unknown registers select to a bank that
+// is not part of the output. The analysis does not trace code in it, and
+// references to it stay numeric.
+func (m *Mapper) mapVoid() {
+	for address := prgStartAddress; address < 0x10000; address += m.bankWindowSize {
+		window := address / m.bankWindowSize
+		if m.mapped[window].bank != nil {
+			continue
+		}
+		if m.void == nil {
+			m.void = newBank(make([]byte, m.bankWindowSize))
+			m.void.initializeOffsets()
+		}
+		m.mapped[window] = mappedBank{
+			bank: m.void,
+			id:   voidBankID,
 		}
 	}
 }
@@ -184,4 +438,41 @@ func (m *Mapper) alternateView(physical *bank, origin uint16) *bank {
 	}
 	m.views = append(m.views, view)
 	return view
+}
+
+// known reports whether the register has a defined value.
+func (s Snapshot) known(register int) bool {
+	return s.unknown&(1<<register) == 0
+}
+
+// with returns the state with a defined value for the register.
+func (s Snapshot) with(register int, value byte) Snapshot {
+	s.registers[register] = value
+	s.unknown &^= 1 << register
+	s.inherited &^= 1 << register
+	s.bound &^= 1 << register
+	s.guessed &^= 1 << register
+	return s
+}
+
+// withUnknown returns the state with an undefined value for the register.
+// The value is cleared, so that equal knowledge gives equal states.
+func (s Snapshot) withUnknown(register int) Snapshot {
+	s.registers[register] = 0
+	s.unknown |= 1 << register
+	s.inherited &^= 1 << register
+	s.bound &^= 1 << register
+	s.guessed &^= 1 << register
+	return s
+}
+
+// CompareSnapshots orders two states by their registers and register flags.
+func CompareSnapshots(a, b Snapshot) int {
+	return cmp.Or(
+		slices.Compare(a.registers[:], b.registers[:]),
+		cmp.Compare(a.unknown, b.unknown),
+		cmp.Compare(a.inherited, b.inherited),
+		cmp.Compare(a.bound, b.bound),
+		cmp.Compare(a.guessed, b.guessed),
+	)
 }

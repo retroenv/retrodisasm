@@ -7,10 +7,27 @@ const (
 	mmc1Count
 )
 
+// mmc1Modes are the control register values with different PRG layouts:
+// one 32 KiB bank, a fixed first bank, and a fixed last bank.
+var mmc1Modes = []byte{0x00, 0x08, 0x0c}
+
 // mmc1 models standard MMC1 PRG wiring up to 256 KiB. Larger boards reuse CHR
 // register bits for PRG address lines and require separate board models.
 type mmc1 struct {
 	size int
+}
+
+func (mm mmc1) BankRegisters() uint8 { return 1<<mmc1Control | 1<<mmc1PRG }
+
+func (mm mmc1) InheritRegisters() uint8 { return 1<<mmc1PRG | 1<<mmc1Shift | 1<<mmc1Count }
+
+// WriteReads returns the serial latch for serial writes. A reset write does
+// not use the latch.
+func (mm mmc1) WriteReads(address uint16, value, mask byte) uint8 {
+	if address < 0x8000 || mask&value&0x80 != 0 {
+		return 0
+	}
+	return 1<<mmc1Shift | 1<<mmc1Count
 }
 
 func (mm mmc1) BankSize() int { return 0x4000 }
@@ -24,6 +41,49 @@ func (mm mmc1) Origin(bank int) uint16 {
 	return 0x8000
 }
 
+// PowerOn returns the fixed last bank mode with an unknown PRG bank. The
+// serial latch is empty, because programs reset it before they use it.
+func (mm mmc1) PowerOn() Snapshot {
+	return Snapshot{registers: [8]byte{0x0c}}.withUnknown(mmc1PRG)
+}
+
+func (mm mmc1) Resolve(state Snapshot, address uint16) []Snapshot {
+	modes := mmc1Modes
+	if state.known(mmc1Control) {
+		modes = []byte{state.registers[mmc1Control]}
+	}
+
+	var states []Snapshot
+	for _, mode := range modes {
+		candidate := state.with(mmc1Control, mode)
+		if mm.maps(candidate, address) {
+			states = append(states, candidate)
+			continue
+		}
+		if candidate.known(mmc1PRG) {
+			continue
+		}
+
+		step := 1
+		if mode < 0x08 {
+			step = 2 // 32 KiB mode ignores the low bank bit
+		}
+		for bank := 0; bank < mm.size/0x4000; bank += step {
+			states = append(states, candidate.with(mmc1PRG, byte(bank)))
+		}
+	}
+	return states
+}
+
+func (mm mmc1) maps(state Snapshot, address uint16) bool {
+	for _, win := range mm.Windows(state) {
+		if address >= win.address && int(address) < int(win.address)+win.size {
+			return true
+		}
+	}
+	return false
+}
+
 func (mm mmc1) Seed(index int) Snapshot {
 	return Snapshot{registers: [8]byte{0x0c, byte(index)}}
 }
@@ -31,14 +91,32 @@ func (mm mmc1) Seed(index int) Snapshot {
 func (mm mmc1) SeedCount() int { return mm.size / 0x4000 }
 
 func (mm mmc1) Windows(state Snapshot) []window {
+	if !state.known(mmc1Control) {
+		return nil
+	}
+
 	bank := int(state.registers[mmc1PRG]&0x0f) % (mm.size / 0x4000)
+	known := state.known(mmc1PRG)
+
 	switch (state.registers[mmc1Control] >> 2) & 3 {
 	case 0, 1:
+		if !known {
+			return nil
+		}
 		return []window{{0x8000, 0x8000, (bank &^ 1) * 0x4000}}
+
 	case 2:
+		if !known {
+			return []window{{0x8000, 0x4000, 0}}
+		}
 		return []window{{0x8000, 0x4000, 0}, {0xc000, 0x4000, bank * 0x4000}}
+
 	default:
-		return []window{{0x8000, 0x4000, bank * 0x4000}, {0xc000, 0x4000, mm.size - 0x4000}}
+		last := window{0xc000, 0x4000, mm.size - 0x4000}
+		if !known {
+			return []window{last}
+		}
+		return []window{{0x8000, 0x4000, bank * 0x4000}, last}
 	}
 }
 
@@ -47,20 +125,60 @@ func (mm mmc1) Write(state Snapshot, address uint16, value byte) (Snapshot, bool
 		return state, false
 	}
 	if value&0x80 != 0 {
-		state.registers[mmc1Shift], state.registers[mmc1Count] = 0, 0
-		state.registers[mmc1Control] |= 0x0c
+		state = state.with(mmc1Shift, 0)
+		state.registers[mmc1Count] = 0
+		if state.known(mmc1Control) {
+			state.registers[mmc1Control] |= 0x0c
+		} else {
+			state = state.with(mmc1Control, 0x0c)
+		}
 		return state, true
 	}
-	state.registers[mmc1Shift] |= (value & 1) << state.registers[mmc1Count]
-	state.registers[mmc1Count]++
-	if state.registers[mmc1Count] == 5 {
-		switch address & 0xe000 {
-		case 0x8000:
-			state.registers[mmc1Control] = state.registers[mmc1Shift] & 0x0c
-		case 0xe000:
-			state.registers[mmc1PRG] = state.registers[mmc1Shift] & byte(mm.size/0x4000-1)
-		}
-		state.registers[mmc1Shift], state.registers[mmc1Count] = 0, 0
+	if state.known(mmc1Shift) {
+		state.registers[mmc1Shift] |= (value & 1) << state.registers[mmc1Count]
 	}
-	return state, true
+	return mm.shift(state, address), true
+}
+
+// WritePartial writes a value with unknown bits. Only bit 0 (the serial bit)
+// and bit 7 (the reset) have an effect. If bit 7 is unknown, the write is a
+// serial write, because programs reset the serial latch with an immediate value.
+func (mm mmc1) WritePartial(state Snapshot, address uint16, value, mask byte) (Snapshot, bool) {
+	if address < 0x8000 {
+		return state, false
+	}
+	if mask&1 != 0 || mask&value&0x80 != 0 {
+		return mm.Write(state, address, value)
+	}
+	return mm.shift(state.withUnknown(mmc1Shift), address), true
+}
+
+// shift counts a serial write. The fifth write copies the latch to the
+// register that the address selects.
+func (mm mmc1) shift(state Snapshot, address uint16) Snapshot {
+	state.registers[mmc1Count]++
+	if state.registers[mmc1Count] < 5 {
+		return state
+	}
+
+	known := state.known(mmc1Shift)
+	value := state.registers[mmc1Shift]
+	register := -1
+	switch address & 0xe000 {
+	case 0x8000:
+		register, value = mmc1Control, value&0x0c
+	case 0xe000:
+		register, value = mmc1PRG, value&byte(mm.size/0x4000-1)
+	}
+	if register >= 0 {
+		if known {
+			state = state.with(register, value)
+		} else {
+			state = state.withUnknown(register)
+		}
+	}
+
+	state = state.with(mmc1Shift, 0)
+	state.registers[mmc1Count] = 0
+	return state
 }

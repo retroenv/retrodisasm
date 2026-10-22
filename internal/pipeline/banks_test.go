@@ -98,8 +98,10 @@ func TestUNROMTracesEveryLowerBank(t *testing.T) {
 		assert.Equal(t, []byte{0xa9, byte(i + 1)}, app.PRG[i].Offsets[0].Data)
 		assert.Contains(t, app.PRG[i].Offsets[0].Label, "_bank")
 	}
-	assert.True(t, app.PRG[7].Offsets[0].IsType(program.CodeAsData))
-	assert.Equal(t, []byte{0x20}, app.PRG[7].Offsets[0].Data)
+	// The fixed-bank call targets a different bank in each mapping. It stays
+	// code with the CPU address as operand.
+	assert.True(t, app.PRG[7].Offsets[0].IsType(program.CodeOffset))
+	assert.Equal(t, "jsr a:$8000", app.PRG[7].Offsets[0].Code)
 }
 
 func TestAxROMMappingOutput(t *testing.T) {
@@ -270,7 +272,16 @@ func boundaryJumpTableCartridge(id uint16) *cartridge.Cartridge {
 	})
 	cart.PRG[bankSize-1], cart.PRG[highByte] = 0, 0x81
 	cart.PRG[0x100] = 0x40
-	copy(cart.PRG[len(cart.PRG)-bankSize+0x10:], []byte{0x20, 0, 0x80, 0x40})
+	call := []byte{0x20, 0, 0x80, 0x40}
+	if id == 4 {
+		// MMC3 bank registers are undefined at power-on. Select bank 0 at
+		// $8000 and bank 1 at $A000 before the call.
+		call = append([]byte{
+			0xa9, 6, 0x8d, 0, 0x80, 0xa9, 0, 0x8d, 1, 0x80,
+			0xa9, 7, 0x8d, 0, 0x80, 0xa9, 1, 0x8d, 1, 0x80,
+		}, call...)
+	}
+	copy(cart.PRG[len(cart.PRG)-bankSize+0x10:], call)
 	copy(cart.PRG[len(cart.PRG)-4:], []byte{0x10, byte(fixedAddress >> 8)})
 	return cart
 }
@@ -337,7 +348,12 @@ func TestMMC1ModeChangeOutput(t *testing.T) {
 					copy(cart.PRG[origin+len(code):], []byte{0xa9, 0x5a, 0x60})
 				}
 				app, opts, _ := disassembleBanked(t, cart, format, false)
-				assert.Equal(t, uint16(0x8000), app.PRG[2].BaseAddress)
+				// The bank keeps the origin where its code runs.
+				origin := uint16(0x8000)
+				if mode == 8 {
+					origin = 0xc000
+				}
+				assert.Equal(t, origin, app.PRG[2].BaseAddress)
 				assert.Equal(t, uint16(0xc000), app.PRG[3].BaseAddress)
 				t.Run("reassembly", func(t *testing.T) {
 					verifyBankedOutput(t, format, opts, cart, app)

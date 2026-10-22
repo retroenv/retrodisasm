@@ -1,0 +1,249 @@
+package disasm
+
+import (
+	"maps"
+	"slices"
+
+	"github.com/retroenv/retrodisasm/internal/mapper"
+	"github.com/retroenv/retrodisasm/internal/program"
+)
+
+// bankLabel holds the names that an analysis set at one offset of a bank.
+type bankLabel struct {
+	index int
+	names []string
+}
+
+// programMerger merges the analyses of all bank views into one program. Each
+// analysis supplies the code of its own view. The other banks that it maps
+// only supply labels, because the analysis does not decode their code in
+// all states that the program runs them in. Each physical bank is written at
+// the CPU origin where most of its code was found. Views of the bank at other
+// origins only add symbols.
+type programMerger struct {
+	app      *program.Program
+	physical []*program.PRGBank
+	views    map[mapper.ViewKey]*program.PRGBank
+	labels   map[mapper.ViewKey][]bankLabel
+	origins  map[int][]uint16 // origins of each physical bank in order of discovery
+
+	constants map[int]map[string]uint16 // bank constants by physical bank
+	variables map[int]map[string]uint16 // bank variables by physical bank
+}
+
+func newProgramMerger() *programMerger {
+	return &programMerger{
+		views:     make(map[mapper.ViewKey]*program.PRGBank),
+		labels:    make(map[mapper.ViewKey][]bankLabel),
+		origins:   make(map[int][]uint16),
+		constants: make(map[int]map[string]uint16),
+		variables: make(map[int]map[string]uint16),
+	}
+}
+
+// add merges the analysis of a view into the result.
+func (pm *programMerger) add(next *program.Program, owned mapper.ViewKey) {
+	if pm.app == nil || holdsVectors(next, owned) {
+		pm.setBase(next)
+	} else {
+		maps.Copy(pm.app.Constants, next.Constants)
+		maps.Copy(pm.app.Variables, next.Variables)
+	}
+
+	for _, bank := range next.PRG {
+		key := mapper.ViewKey{
+			Bank:   bank.ID,
+			Origin: bank.BaseAddress,
+		}
+		copyInto(pm.constants, bank.ID, bank.Constants)
+		copyInto(pm.variables, bank.ID, bank.Variables)
+
+		if key == owned {
+			pm.views[key] = bank
+			pm.addOrigin(key)
+			continue
+		}
+		if labels := collectLabels(bank); len(labels) > 0 {
+			pm.labels[key] = append(pm.labels[key], labels...)
+			pm.addOrigin(key)
+		}
+	}
+}
+
+// setBase makes the program the base of the result. The base supplies the
+// handlers and the list of physical banks.
+func (pm *programMerger) setBase(next *program.Program) {
+	if pm.app != nil {
+		maps.Copy(next.Constants, pm.app.Constants)
+		maps.Copy(next.Variables, pm.app.Variables)
+	}
+	pm.app = next
+	pm.physical = pm.physical[:0]
+	for i, bank := range next.PRG {
+		if i == bank.ID {
+			pm.physical = append(pm.physical, bank)
+		}
+	}
+}
+
+func (pm *programMerger) addOrigin(key mapper.ViewKey) {
+	if !slices.Contains(pm.origins[key.Bank], key.Origin) {
+		pm.origins[key.Bank] = append(pm.origins[key.Bank], key.Origin)
+	}
+}
+
+// result returns the base program with one merged bank for each physical bank.
+func (pm *programMerger) result(prg []byte) *program.Program {
+	merged := make([]*program.PRGBank, 0, len(pm.physical))
+	for i, canonical := range pm.physical {
+		base := pm.baseView(canonical)
+		if base == nil {
+			end := len(prg)
+			if i+1 < len(pm.physical) {
+				end = pm.physical[i+1].ROMOffset
+			}
+			base = canonical
+			fillRawBank(base, prg[base.ROMOffset:end])
+		}
+
+		for _, origin := range pm.origins[canonical.ID] {
+			key := mapper.ViewKey{
+				Bank:   canonical.ID,
+				Origin: origin,
+			}
+			if origin == base.BaseAddress {
+				applyLabels(base, pm.labels[key])
+				continue
+			}
+			// A view at another CPU origin cannot place its code or labels
+			// at the output location. References to its labels stay valid
+			// as constants.
+			if view := pm.views[key]; view != nil {
+				convertOriginLabels(view)
+				maps.Copy(base.Constants, view.Constants)
+			}
+			for _, label := range pm.labels[key] {
+				for _, name := range label.names {
+					base.Constants[name] = origin + uint16(label.index)
+				}
+			}
+		}
+
+		maps.Copy(base.Constants, pm.constants[canonical.ID])
+		maps.Copy(base.Variables, pm.variables[canonical.ID])
+		splitLabeledRecords(base)
+		merged = append(merged, base)
+	}
+	pm.app.PRG = merged
+	return pm.app
+}
+
+// baseView returns the analyzed view of a physical bank at the CPU origin
+// with the most code, or nil if no analysis owns a view of the bank. Ties keep
+// the canonical origin.
+func (pm *programMerger) baseView(canonical *program.PRGBank) *program.PRGBank {
+	base := pm.views[mapper.ViewKey{
+		Bank:   canonical.ID,
+		Origin: canonical.BaseAddress,
+	}]
+	code := -1
+	if base != nil {
+		code = codeBytes(base)
+	}
+	for _, origin := range pm.origins[canonical.ID] {
+		view := pm.views[mapper.ViewKey{
+			Bank:   canonical.ID,
+			Origin: origin,
+		}]
+		if view == nil {
+			continue
+		}
+		if count := codeBytes(view); count > code {
+			base, code = view, count
+		}
+	}
+	return base
+}
+
+// holdsVectors reports whether the view that the program owns holds the
+// interrupt vectors.
+func holdsVectors(app *program.Program, owned mapper.ViewKey) bool {
+	for _, bank := range app.PRG {
+		if bank.ID == owned.Bank && bank.BaseAddress == owned.Origin {
+			return bank.HasVectors && int(bank.BaseAddress)+len(bank.Offsets) == 0x10000
+		}
+	}
+	return false
+}
+
+// collectLabels returns the labels and aliases of a bank.
+func collectLabels(bank *program.PRGBank) []bankLabel {
+	var labels []bankLabel
+	for i, info := range bank.Offsets {
+		if info.Label == "" && len(info.Aliases) == 0 {
+			continue
+		}
+		var names []string
+		if info.Label != "" {
+			names = append(names, info.Label)
+		}
+		names = append(names, info.Aliases...)
+		labels = append(labels, bankLabel{
+			index: i,
+			names: names,
+		})
+	}
+	return labels
+}
+
+// applyLabels adds the names to the offsets of the bank. A name that the
+// offset already has is not added again.
+func applyLabels(bank *program.PRGBank, labels []bankLabel) {
+	for _, label := range labels {
+		if label.index >= len(bank.Offsets) {
+			continue
+		}
+		info := &bank.Offsets[label.index]
+		for _, name := range label.names {
+			if name == info.Label || slices.Contains(info.Aliases, name) {
+				continue
+			}
+			if info.Label == "" {
+				info.Label = name
+			} else {
+				info.Aliases = append(info.Aliases, name)
+			}
+		}
+	}
+}
+
+func copyInto(target map[int]map[string]uint16, id int, values map[string]uint16) {
+	if len(values) == 0 {
+		return
+	}
+	if target[id] == nil {
+		target[id] = make(map[string]uint16)
+	}
+	maps.Copy(target[id], values)
+}
+
+func codeBytes(bank *program.PRGBank) int {
+	count := 0
+	for _, info := range bank.Offsets {
+		if info.IsType(program.CodeOffset) && !info.IsType(program.CodeAsData) {
+			count += len(info.Data)
+		}
+	}
+	return count
+}
+
+// fillRawBank sets the bytes of a bank that no mapping selected as data.
+func fillRawBank(bank *program.PRGBank, data []byte) {
+	bank.Offsets = make([]program.Offset, len(data))
+	for i := range bank.Offsets {
+		info := &bank.Offsets[i]
+		info.Address = bank.BaseAddress + uint16(i)
+		info.Data = data[i : i+1]
+		info.SetType(program.DataOffset)
+	}
+}

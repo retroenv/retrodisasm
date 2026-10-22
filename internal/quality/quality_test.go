@@ -1,0 +1,176 @@
+package quality
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/assert"
+)
+
+// testBank returns a bank at $8000. Each item is an instruction or, with a
+// nil type, one data byte.
+func testBank(items ...testItem) *program.PRGBank {
+	size := 0
+	for _, item := range items {
+		size += len(item.data)
+	}
+	bank := program.NewPRGBank(size)
+	bank.BaseAddress = 0x8000
+	offset := 0
+	for _, item := range items {
+		if item.typ == 0 {
+			for _, b := range item.data {
+				bank.Offsets[offset].Data = []byte{b}
+				bank.Offsets[offset].SetType(program.DataOffset)
+				offset++
+			}
+			continue
+		}
+		bank.Offsets[offset].Data = item.data
+		bank.Offsets[offset].SetType(item.typ)
+		for i := 1; i < len(item.data); i++ {
+			bank.Offsets[offset+i].SetType(program.CodeOffset)
+		}
+		offset += len(item.data)
+	}
+	return bank
+}
+
+type testItem struct {
+	data []byte
+	typ  program.OffsetType
+}
+
+func code(bytes ...byte) testItem {
+	return testItem{
+		data: bytes,
+		typ:  program.CodeOffset,
+	}
+}
+
+func data(bytes ...byte) testItem {
+	return testItem{
+		data: bytes,
+	}
+}
+
+func TestAnalyzeCleanCode(t *testing.T) {
+	bank := testBank(
+		code(0xa9, 0x00),       // $8000 lda #$00
+		code(0x8d, 0x00, 0x20), // $8002 sta $2000
+		code(0xad, 0x02, 0x20), // $8005 lda $2002
+		code(0x10, 0xfb),       // $8008 bpl $8005
+		code(0x2c, 0x00, 0x00), // $800A bit $0000
+		code(0x60),             // $800D rts
+	)
+	bank.Offsets[0x0a].SetType(program.CodeAsData)
+	report := Analyze(&program.Program{
+		PRG: []*program.PRGBank{bank},
+	})
+
+	assert.Equal(t, 6, report.Instructions)
+	assert.Equal(t, 14, report.CodeBytes)
+	assert.Equal(t, 0, report.Suspicious)
+	assert.Len(t, report.Examples, 0)
+}
+
+func TestAnalyzeSuspiciousCode(t *testing.T) {
+	bank := testBank(
+		code(0x00),             // $8000 brk
+		code(0x02),             // $8001 kil
+		code(0xf8),             // $8002 sed
+		code(0xad, 0x00, 0x30), // $8003 lda $3000
+		code(0xad, 0x00, 0x20), // $8006 lda $2000
+		code(0x8d, 0x02, 0x20), // $8009 sta $2002
+		code(0x8d, 0x00, 0x80), // $800C sta $8000
+		code(0x10, 0xf1),       // $800F bpl $8002, a valid start
+		code(0x10, 0xf0),       // $8011 bpl $8003, a valid start
+		code(0x10, 0xf0),       // $8013 bpl $8005, an operand
+		code(0x4c, 0x00, 0x90), // $8015 jmp $9000, outside of the bank
+		code(0xa9, 0x00),       // $8018 lda #$00, written as data
+		data(0x14, 0x14),       // $801A nop $14,X, written as data
+	)
+	bank.Offsets[0x18].SetType(program.CodeAsData)
+	bank.Offsets[0x1a].Data = []byte{0x14, 0x14}
+	bank.Offsets[0x1a].SetType(program.CodeAsData)
+	bank.Offsets[0x1b].Data = nil
+	bank.Offsets[0x1b].SetType(program.CodeAsData)
+	report := Analyze(&program.Program{
+		PRG: []*program.PRGBank{bank},
+	})
+
+	assert.Equal(t, 13, report.Instructions)
+	assert.Equal(t, 0, report.DataBytes)
+	assert.Equal(t, 10, report.Suspicious)
+	assert.Equal(t, 1, report.Reasons[Brk])
+	assert.Equal(t, 2, report.Reasons[Unofficial])
+	assert.Equal(t, 1, report.Reasons[Decimal])
+	assert.Equal(t, 1, report.Reasons[UnusedAddress])
+	assert.Equal(t, 1, report.Reasons[WriteOnlyRead])
+	assert.Equal(t, 1, report.Reasons[ReadOnlyWrite])
+	assert.Equal(t, 1, report.Reasons[ROMWrite])
+	assert.Equal(t, 1, report.Reasons[BadTarget])
+	assert.Equal(t, 1, report.Reasons[CodeAsData])
+	assert.Equal(t, uint16(0x8013), report.Examples[7].Address)
+
+	// A mapper cartridge has registers in the ROM area.
+	report = Analyze(&program.Program{
+		PRG:    []*program.PRGBank{bank},
+		Mapper: 1,
+	})
+	assert.Equal(t, 0, report.Reasons[ROMWrite])
+}
+
+func TestAnalyzeMissedCode(t *testing.T) {
+	bank := testBank(
+		code(0x60), // $8000 rts
+		data(
+			0xa9, 0x80, // lda #$80
+			0x8d, 0x00, 0x20, // sta $2000
+			0x20, 0x00, 0x80, // jsr $8000
+			0xa2, 0x00, // ldx #$00
+			0x60, // rts
+		),
+		code(0x60), // $800C rts
+		data(0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0xff),
+		code(0x60), // $8016 rts
+		data(0xa9, 0x01, 0xa9, 0x02, 0xa9, 0x03, 0xa9, 0x04, 0x60),
+	)
+	report := Analyze(&program.Program{
+		PRG: []*program.PRGBank{bank},
+	})
+
+	// The second data run has no plausible code. The third run has valid
+	// instructions, but no hardware access or call.
+	assert.Equal(t, 1, report.MissedCodeRuns)
+	assert.Equal(t, 11, report.MissedCodeBytes)
+	assert.Equal(t, 29, report.DataBytes)
+}
+
+func TestReportWrite(t *testing.T) {
+	report := Report{
+		Instructions: 200,
+		Suspicious:   3,
+		Reasons: map[Reason]int{
+			BadTarget: 1,
+			Brk:       2,
+		},
+		Examples: []Example{
+			{
+				Bank:    2,
+				Address: 0x8123,
+				Reasons: []Reason{Brk, BadTarget},
+			},
+		},
+	}
+	var b strings.Builder
+	assert.NoError(t, report.Write(&b))
+
+	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+	assert.Len(t, lines, 4)
+	assert.True(t, strings.Contains(lines[0], "suspicious 3 (1.50%)"))
+	assert.True(t, strings.Contains(lines[1], "brk"))
+	assert.True(t, strings.Contains(lines[2], "bad-target"))
+	assert.Equal(t, "quality:   bank 2 $8123: brk, bad-target", lines[3])
+}

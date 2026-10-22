@@ -304,6 +304,32 @@ func TestDisasmIndexedReferenceIntoInstructionOperand(t *testing.T) {
 	runDisasm(t, nil, input, expected)
 }
 
+func TestDisasmBranchToIndexedReference(t *testing.T) {
+	// A branch to the base address of an indexed load is code, also if the
+	// load is parsed first. The program reads the table with an index of 1
+	// or more, and the table starts after the return.
+	input := []byte{
+		0xbd, 0x06, 0x80, // $8000 lda a:$8006,X
+		0xd0, 0x01, // $8003 bne $8006
+		0x40,       // $8005 rti
+		0x60,       // $8006 rts
+		0x01, 0x02, // $8007 table data
+	}
+
+	expected := `Reset:
+        lda a:_data_8006_indexed,X
+        bne _data_8006_indexed
+        rti
+
+        _data_8006_indexed:
+        rts
+
+        .byte $01, $02
+`
+
+	runDisasm(t, nil, input, expected)
+}
+
 // TestDisasmOutputUnofficialAsMnemonics tests that with OutputUnofficialAsMnemonics option,
 // unofficial opcodes are output as actual mnemonics instead of .byte directives.
 func TestDisasmOutputUnofficialAsMnemonics(t *testing.T) {

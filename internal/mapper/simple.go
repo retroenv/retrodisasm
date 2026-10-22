@@ -8,10 +8,26 @@ const (
 	switchWhole
 )
 
+// simpleBank is the register that holds the selected bank. Its value uses the
+// first two register bytes.
+const simpleBank = 0
+
 type simpleModel struct {
 	size int
 	mode banking
 }
+
+// BankRegisters returns both bytes of the bank number.
+func (sm simpleModel) BankRegisters() uint8 {
+	if sm.mode == fixed {
+		return 0
+	}
+	return 3
+}
+
+func (sm simpleModel) InheritRegisters() uint8 { return sm.BankRegisters() }
+
+func (sm simpleModel) WriteReads(uint16, byte, byte) uint8 { return 0 }
 
 func (sm simpleModel) BankSize() int {
 	if sm.mode == fixed {
@@ -32,6 +48,26 @@ func (sm simpleModel) Origin(bank int) uint16 {
 	return 0x8000
 }
 
+// PowerOn returns an unknown bank register, because the hardware does not
+// initialize it. Boards without bank switching have one fixed mapping.
+func (sm simpleModel) PowerOn() Snapshot {
+	if sm.mode == fixed {
+		return sm.Seed(0)
+	}
+	return Snapshot{}.withUnknown(simpleBank)
+}
+
+func (sm simpleModel) Resolve(state Snapshot, _ uint16) []Snapshot {
+	if state.known(simpleBank) {
+		return nil
+	}
+	states := make([]Snapshot, 0, sm.SeedCount())
+	for bank := range sm.SeedCount() {
+		states = append(states, sm.Seed(bank))
+	}
+	return states
+}
+
 func (sm simpleModel) Seed(index int) Snapshot {
 	return Snapshot{registers: [8]byte{byte(index), byte(index >> 8)}}
 }
@@ -44,8 +80,16 @@ func (sm simpleModel) Windows(state Snapshot) []window {
 	off := (int(state.registers[0]) | int(state.registers[1])<<8) * sm.BankSize()
 	switch sm.mode {
 	case switchLower:
-		return []window{{0x8000, 0x4000, off}, {0xc000, 0x4000, sm.size - 0x4000}}
+		fixedBank := window{0xc000, 0x4000, sm.size - 0x4000}
+		if !state.known(simpleBank) {
+			return []window{fixedBank}
+		}
+		return []window{{0x8000, 0x4000, off}, fixedBank}
+
 	case switchWhole:
+		if !state.known(simpleBank) {
+			return nil
+		}
 		return []window{{0x8000, 0x8000, off}}
 
 	default:
@@ -65,4 +109,20 @@ func (sm simpleModel) Write(state Snapshot, address uint16, value byte) (Snapsho
 		value &= 7
 	}
 	return sm.Seed(int(value) % sm.SeedCount()), true
+}
+
+func (sm simpleModel) WritePartial(state Snapshot, address uint16, value, mask byte) (Snapshot, bool) {
+	if sm.mode == fixed || address < 0x8000 {
+		return state, false
+	}
+	// The bank number is known if the write sets all bits that select a bank.
+	count := sm.SeedCount()
+	bits := byte(count - 1)
+	if sm.mode == switchWhole {
+		bits &= 7
+	}
+	if count <= 0x100 && count&(count-1) == 0 && mask&bits == bits {
+		return sm.Write(state, address, value)
+	}
+	return Snapshot{}.withUnknown(simpleBank), true
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/retroenv/retrodisasm/internal/loader"
 	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrodisasm/internal/quality"
 	"github.com/retroenv/retrodisasm/internal/verification"
 	"github.com/retroenv/retrogolib/arch"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
@@ -36,6 +37,7 @@ type Pipeline struct {
 	detector  *detector.Detector
 	loader    *loader.Loader
 	writeFile func(string, []byte, fs.FileMode) error
+	report    io.Writer // receives the quality report
 }
 
 // New creates a new disassembly pipeline.
@@ -45,6 +47,7 @@ func New(logger *log.Logger) *Pipeline {
 		detector:  detector.New(logger),
 		loader:    loader.New(),
 		writeFile: os.WriteFile,
+		report:    os.Stderr,
 	}
 }
 
@@ -114,6 +117,12 @@ func (p *Pipeline) ExecuteWithCartridge(ctx context.Context, cart *cartridge.Car
 	result, err := p.runDisassembly(ctx, dis, writer, disasmOpts, opts.Output)
 	if err != nil {
 		return nil, fmt.Errorf("disassembling: %w", err)
+	}
+
+	if opts.Quality && system == arch.NES {
+		if err := quality.Analyze(result).Write(p.report); err != nil {
+			return nil, fmt.Errorf("writing quality report: %w", err)
+		}
 	}
 
 	// Verify output (if requested)

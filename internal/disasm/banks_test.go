@@ -130,8 +130,12 @@ func TestMappingTraceRetainsRAMStoreContinuation(t *testing.T) {
 			dis := testProgram(t, opts, cart, nil)
 			app, err := dis.analyzeMappings(t.Context())
 			assert.NoError(t, err)
-			assert.Equal(t, "lda #$42", app.PRG[0].Offsets[0].Code)
-			assert.True(t, app.PRG[0].Offsets[0].IsType(program.CodeOffset))
+			// The store at $E00A writes RAM if X is 0. The jump after it
+			// is code. The bank select value sets swap mode 1, so that the
+			// jump target is the fixed bank in the mode of the program.
+			fixed := app.PRG[len(app.PRG)-1]
+			assert.Equal(t, "jmp a:$8000", fixed.Offsets[0x0d].Code)
+			assert.True(t, fixed.Offsets[0x0d].IsType(program.CodeOffset))
 		})
 	}
 }
@@ -154,51 +158,6 @@ func TestTraceInstructionAcrossUNROMBoundary(t *testing.T) {
 	assert.Equal(t, "rts", app.PRG[2].Offsets[3].Code)
 }
 
-func TestMergeMappingDependentReferences(t *testing.T) {
-	// The same fixed-bank JSR can resolve to different physical lower banks.
-	// Its original bytes must survive without choosing either bank's symbol.
-	left := analysisBank([]byte{0x20, 0, 0x80, 0x60})
-	right := analysisBank([]byte{0x20, 0, 0x80, 0x60})
-	left.Offsets[0].Data = []byte{0x20, 0, 0x80}
-	left.Offsets[0].Code = "jsr Entry_bank0"
-	left.Offsets[0].Type = program.CodeOffset
-	right.Offsets[0] = left.Offsets[0]
-	right.Offsets[0].Code = "jsr Entry_bank1"
-	for _, bank := range []*program.PRGBank{left, right} {
-		bank.Offsets[1].Data = nil
-		bank.Offsets[2].Data = nil
-		bank.Offsets[3].Code = "rts"
-		bank.Offsets[3].Type = program.CodeOffset
-	}
-	mergeBankAnalysis(left, right)
-	for i, value := range []byte{0x20, 0, 0x80} {
-		assert.Equal(t, []byte{value}, left.Offsets[i].Data)
-		assert.True(t, left.Offsets[i].IsType(program.CodeAsData))
-		assert.Empty(t, left.Offsets[i].Code)
-	}
-	assert.Equal(t, "rts", left.Offsets[3].Code)
-	mergeBankAnalysis(left, right)
-	assert.Empty(t, left.Offsets[0].Code)
-}
-
-func TestMergeMappingLabelInsideInstruction(t *testing.T) {
-	// A destination found in another mapping must not disappear inside a
-	// multi-byte output record copied from the first mapping.
-	left := analysisBank([]byte{0xa9, 0x60})
-	left.Offsets[0].Data = []byte{0xa9, 0x60}
-	left.Offsets[0].Type = program.CodeOffset
-	left.Offsets[0].Code = "lda #$60"
-	left.Offsets[1].Data = nil
-	right := analysisBank([]byte{0xa9, 0x60})
-	right.Offsets[1].Type = program.CodeOffset
-	right.Offsets[1].Code = "rts"
-	right.Offsets[1].Label = "Entry"
-	mergeBankAnalysis(left, right)
-	assert.Equal(t, []byte{0xa9}, left.Offsets[0].Data)
-	assert.Equal(t, []byte{0x60}, left.Offsets[1].Data)
-	assert.Equal(t, "Entry", left.Offsets[1].Label)
-}
-
 func TestRewriteBankSymbols(t *testing.T) {
 	names := map[string]string{"Entry": "Entry_bank1", "ABCD": "ABCD_bank1"}
 	assert.Equal(t, "lda Entry_bank1+1,X", rewriteSymbols("lda Entry+1,X", names))
@@ -206,38 +165,69 @@ func TestRewriteBankSymbols(t *testing.T) {
 	assert.Equal(t, "EntryExtra", rewriteSymbols("EntryExtra", names))
 }
 
-func TestMergeAlternateCPUOrigin(t *testing.T) {
-	// Alternate-origin code cannot be relocated symbolically into the fixed
-	// bank. Keep its bytes and define its labels at their actual CPU addresses.
-	left := analysisBank([]byte{0xa9, 0x42})
-	right := analysisBank([]byte{0xa9, 0x42})
-	right.BaseAddress = 0x8000
-	right.Offsets[0] = program.Offset{
-		Address: 0x8000,
-		Data:    []byte{0xa9, 0x42},
-		Type:    program.CodeOffset,
-		Code:    "lda #$42",
-		Label:   "Entry_at8000",
+func TestEmulationHintsWithoutBanking(t *testing.T) {
+	// A program without bank switching uses the code that the emulator
+	// executes. The static analysis cannot follow the jump through RAM.
+	code := []byte{
+		0xa9, 0x10, // $8000: lda #$10
+		0x85, 0x00, // $8002: sta $00
+		0xa9, 0x80, // $8004: lda #$80
+		0x85, 0x01, // $8006: sta $01
+		0x6c, 0x00, 0x00, // $8008: jmp ($0000)
+		0, 0, 0, 0, 0,
+		0xe8,             // $8010: inx
+		0x4c, 0x10, 0x80, // $8011: jmp $8010
 	}
-	right.Offsets[1].Data = nil
-	mergeBankAnalysis(left, right)
-	assert.Equal(t, uint16(0x8000), left.Constants["Entry_at8000"])
-	assert.Empty(t, left.Offsets[0].Label)
-	assert.Empty(t, left.Offsets[0].Code)
-	assert.Equal(t, []byte{0xa9}, left.Offsets[0].Data)
-	assert.Equal(t, []byte{0x42}, left.Offsets[1].Data)
-	assert.True(t, left.Offsets[0].IsType(program.CodeAsData))
+	for _, frames := range []uint64{0, 2} {
+		t.Run(strconv.FormatUint(frames, 10), func(t *testing.T) {
+			cart := &cartridge.Cartridge{
+				PRG: make([]byte, 0x8000),
+				CHR: make([]byte, 0x2000),
+			}
+			opts := options.NewDisassembler(assembler.Ca65, "nes")
+			opts.EmulateFrames = frames
+			dis := testProgram(t, opts, cart, code)
+
+			app, err := dis.analyzeMappings(t.Context())
+			assert.NoError(t, err)
+			assert.Equal(t, frames > 0, app.PRG[0].Offsets[0x10].IsType(program.CodeOffset))
+		})
+	}
 }
 
-func analysisBank(data []byte) *program.PRGBank {
-	bank := program.NewPRGBank(len(data))
-	bank.BaseAddress = 0xc000
-	for i := range data {
-		bank.Offsets[i] = program.Offset{
-			Address: 0xc000 + uint16(i),
-			Data:    data[i : i+1],
-			Type:    program.DataOffset,
-		}
+func TestEmulationHintKeepsJumpEngineContext(t *testing.T) {
+	// An emulated start at the jump of a jump engine must not start a new
+	// function. The analysis follows the start after the static code, so
+	// that the jump engine finds its caller and the function table. A start
+	// in the function table does not change the table entry.
+	code := []byte{
+		0x20, 0x05, 0x80, // $8000: jsr $8005
+		0x1a, 0x80, // $8003: .word $801a
+		0x0a,       // $8005: asl a
+		0xa8,       // $8006: tay
+		0x68,       // $8007: pla
+		0x85, 0x04, // $8008: sta $04
+		0x68,       // $800A: pla
+		0x85, 0x05, // $800B: sta $05
+		0xc8,       // $800D: iny
+		0xb1, 0x04, // $800E: lda ($04),Y
+		0x85, 0x06, // $8010: sta $06
+		0xc8,       // $8012: iny
+		0xb1, 0x04, // $8013: lda ($04),Y
+		0x85, 0x07, // $8015: sta $07
+		0x6c, 0x06, 0x00, // $8017: jmp ($0006)
+		0x40, // $801A: rti
 	}
-	return bank
+	cart := &cartridge.Cartridge{
+		PRG: make([]byte, 0x8000),
+		CHR: make([]byte, 0x2000),
+	}
+	opts := options.NewDisassembler(assembler.Ca65, "nes")
+	dis := testProgram(t, opts, cart, code)
+	dis.emulated = []uint16{0x8003, 0x8017}
+
+	app, err := dis.analyzeMappings(t.Context())
+	assert.NoError(t, err)
+	assert.True(t, app.PRG[0].Offsets[0x1a].IsType(program.CodeOffset))
+	assert.True(t, app.PRG[0].Offsets[3].IsType(program.FunctionReference))
 }

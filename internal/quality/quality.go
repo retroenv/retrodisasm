@@ -1,0 +1,386 @@
+// Package quality measures heuristic quality signals of a disassembled NES
+// program. The signals do not prove an error. They show code that is
+// probably data, and data that is probably code, so that two outputs of the
+// same ROM can be compared.
+package quality
+
+import (
+	"cmp"
+	"fmt"
+	"io"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+	"github.com/retroenv/retrogolib/set"
+)
+
+// Reason tells why an instruction looks like data.
+type Reason string
+
+// Reasons for suspicious instructions.
+const (
+	// Brk is a brk instruction. Few programs use it.
+	Brk Reason = "brk"
+	// Unofficial is an undocumented opcode.
+	Unofficial Reason = "unofficial"
+	// Decimal is a sed instruction. The NES CPU has no decimal mode.
+	Decimal Reason = "decimal"
+	// UnusedAddress is an access to an address that has no device: the
+	// mirrors of the PPU registers and the unused CPU test and expansion
+	// area.
+	UnusedAddress Reason = "unused-address"
+	// WriteOnlyRead is a read of a register that only accepts writes.
+	WriteOnlyRead Reason = "write-only-read"
+	// ReadOnlyWrite is a write to the PPU status register.
+	ReadOnlyWrite Reason = "read-only-write"
+	// ROMWrite is a write to ROM on a cartridge without mapper registers.
+	ROMWrite Reason = "rom-write"
+	// BadTarget is a branch or jump in the bank to an address that is not
+	// the start of an instruction.
+	BadTarget Reason = "bad-target"
+	// CodeAsData is an official instruction that the output writes as data
+	// bytes, for example because a branch goes into its operand. A bit
+	// instruction is not part of this reason, because programs use its
+	// operand to skip an instruction.
+	CodeAsData Reason = "code-as-data"
+)
+
+const (
+	// minMissedCodeRun is the smallest data run that the report checks for
+	// missed code.
+	minMissedCodeRun = 8
+	// minMissedCodeInstructions is the smallest number of instructions that
+	// a data run must decode to before it counts as possible missed code.
+	minMissedCodeInstructions = 4
+	// maxExamples is the number of suspicious locations in the report.
+	maxExamples = 20
+)
+
+// Report contains the quality signals of a program.
+type Report struct {
+	CodeBytes    int
+	DataBytes    int
+	Instructions int
+
+	// Instructions and CodeBytes include the traced instructions that the
+	// output writes as data bytes. Suspicious is the number of instructions
+	// that have one or more reasons. Reasons counts each reason.
+	Suspicious int
+	Reasons    map[Reason]int
+
+	// MissedCodeBytes is the size of the data runs that decode to plausible
+	// code: valid instructions that access hardware registers or call code,
+	// and that end with a return or jump.
+	MissedCodeBytes int
+	MissedCodeRuns  int
+
+	// Examples are the first suspicious instructions, ordered by bank and
+	// address.
+	Examples []Example
+}
+
+// Example is a suspicious instruction.
+type Example struct {
+	Bank    int
+	Address uint16
+	Reasons []Reason
+}
+
+// SuspiciousPercent returns the percentage of suspicious instructions.
+func (r Report) SuspiciousPercent() float64 {
+	if r.Instructions == 0 {
+		return 0
+	}
+	return 100 * float64(r.Suspicious) / float64(r.Instructions)
+}
+
+// SortedReasons returns the reasons ordered by count, the most frequent first.
+func (r Report) SortedReasons() []Reason {
+	return slices.SortedFunc(maps.Keys(r.Reasons), func(a, b Reason) int {
+		return cmp.Or(cmp.Compare(r.Reasons[b], r.Reasons[a]), cmp.Compare(a, b))
+	})
+}
+
+// Write writes the report as text. The first line has all counts.
+func (r Report) Write(w io.Writer) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "quality: code %d bytes, data %d bytes, instructions %d, suspicious %d (%.2f%%), "+
+		"missed code %d bytes in %d runs\n",
+		r.CodeBytes, r.DataBytes, r.Instructions, r.Suspicious, r.SuspiciousPercent(),
+		r.MissedCodeBytes, r.MissedCodeRuns)
+	for _, reason := range r.SortedReasons() {
+		fmt.Fprintf(&b, "quality:   %-16s %d\n", reason, r.Reasons[reason])
+	}
+	for _, example := range r.Examples {
+		reasons := make([]string, len(example.Reasons))
+		for i, reason := range example.Reasons {
+			reasons[i] = string(reason)
+		}
+		fmt.Fprintf(&b, "quality:   bank %d $%04X: %s\n", example.Bank, example.Address, strings.Join(reasons, ", "))
+	}
+	if _, err := io.WriteString(w, b.String()); err != nil {
+		return fmt.Errorf("writing report: %w", err)
+	}
+	return nil
+}
+
+// Analyze returns the quality signals of a NES program.
+func Analyze(app *program.Program) Report {
+	report := Report{
+		Reasons: make(map[Reason]int),
+	}
+	for _, bank := range app.PRG {
+		analyzeBank(&report, bank, app.Mapper)
+	}
+	return report
+}
+
+// instruction is a decoded instruction of a bank.
+type instruction struct {
+	address    uint16
+	opcode     cpu6502.Opcode
+	data       []byte
+	codeAsData bool // the output writes the instruction as data bytes
+}
+
+func analyzeBank(report *Report, bank *program.PRGBank, mapperID uint16) {
+	starts := set.New[uint16]()
+	var instructions []instruction
+	for i, info := range bank.Offsets {
+		if len(info.Data) == 0 {
+			continue
+		}
+		// The analysis traced code as data offsets that it writes as data
+		// bytes, for example unofficial instructions.
+		if !info.IsType(program.CodeOffset | program.CodeAsData) {
+			report.DataBytes += len(info.Data)
+			continue
+		}
+		report.CodeBytes += len(info.Data)
+		address := bank.BaseAddress + uint16(i)
+		starts.Add(address)
+		instructions = append(instructions, instruction{
+			address:    address,
+			opcode:     cpu6502.Opcodes[info.Data[0]],
+			data:       info.Data,
+			codeAsData: info.IsType(program.CodeAsData),
+		})
+	}
+
+	end := int(bank.BaseAddress) + len(bank.Offsets)
+	for _, ins := range instructions {
+		report.Instructions++
+		reasons := instructionReasons(ins, mapperID)
+		if target, ok := transferTarget(ins); ok && int(target) >= int(bank.BaseAddress) && int(target) < end {
+			if !starts.Contains(target) {
+				reasons = append(reasons, BadTarget)
+			}
+		}
+		if len(reasons) == 0 {
+			continue
+		}
+		report.Suspicious++
+		for _, reason := range reasons {
+			report.Reasons[reason]++
+		}
+		if len(report.Examples) < maxExamples {
+			report.Examples = append(report.Examples, Example{
+				Bank:    bank.ID,
+				Address: ins.address,
+				Reasons: reasons,
+			})
+		}
+	}
+
+	findMissedCode(report, bank, mapperID)
+}
+
+// instructionReasons returns the reasons that the instruction looks like
+// data. It does not check the transfer target.
+func instructionReasons(ins instruction, mapperID uint16) []Reason {
+	var reasons []Reason
+	name := ins.opcode.Instruction.Name
+	switch {
+	case ins.opcode.Instruction.Unofficial || name == cpu6502.KilName:
+		// The opcode data of KIL does not have the unofficial flag.
+		reasons = append(reasons, Unofficial)
+	case name == cpu6502.BrkName:
+		reasons = append(reasons, Brk)
+	case name == cpu6502.SedName:
+		reasons = append(reasons, Decimal)
+	case ins.codeAsData && name != cpu6502.BitName:
+		reasons = append(reasons, CodeAsData)
+	}
+
+	address, ok := dataAddress(ins)
+	if !ok {
+		return reasons
+	}
+	if reason, ok := accessReason(name, address, mapperID); ok {
+		reasons = append(reasons, reason)
+	}
+	return reasons
+}
+
+// accessReason returns the reason that a data access of the instruction looks
+// like data.
+func accessReason(name string, address, mapperID uint16) (Reason, bool) {
+	switch {
+	case unusedAddress(address, mapperID):
+		return UnusedAddress, true
+	case reads(name) && writeOnlyRegister(address):
+		return WriteOnlyRead, true
+	case writes(name) && address == 0x2002:
+		return ReadOnlyWrite, true
+	case writes(name) && address >= 0x8000 && mapperID == 0:
+		return ROMWrite, true
+	}
+	return "", false
+}
+
+// findMissedCode adds the data runs of the bank that decode to plausible code.
+func findMissedCode(report *Report, bank *program.PRGBank, mapperID uint16) {
+	start := -1
+	for i := 0; i <= len(bank.Offsets); i++ {
+		isData := i < len(bank.Offsets) && len(bank.Offsets[i].Data) > 0 &&
+			!bank.Offsets[i].IsType(program.CodeOffset|program.CodeAsData)
+		if isData {
+			if start < 0 {
+				start = i
+			}
+			continue
+		}
+		if start >= 0 && i-start >= minMissedCodeRun {
+			if size := plausibleCode(bank, start, i, mapperID); size > 0 {
+				report.MissedCodeBytes += size
+				report.MissedCodeRuns++
+			}
+		}
+		start = -1
+	}
+}
+
+// plausibleCode decodes the data bytes from start to end as instructions. It
+// returns the size of the decoded code if the code is plausible, or 0.
+func plausibleCode(bank *program.PRGBank, start, end int, mapperID uint16) int {
+	data := make([]byte, 0, end-start)
+	for _, info := range bank.Offsets[start:end] {
+		data = append(data, info.Data...)
+	}
+
+	count := 0
+	hardware := false
+	for i := 0; i < len(data); {
+		opcode := cpu6502.Opcodes[data[i]]
+		if opcode.Instruction == nil {
+			return 0
+		}
+		size := int(opcode.Instruction.Addressing[opcode.Addressing].Size)
+		if size == 0 || i+size > len(data) {
+			return 0
+		}
+		ins := instruction{
+			address: bank.BaseAddress + uint16(start+i),
+			opcode:  opcode,
+			data:    data[i : i+size],
+		}
+		if len(instructionReasons(ins, mapperID)) > 0 {
+			return 0
+		}
+		count++
+		if address, ok := dataAddress(ins); ok && address >= 0x2000 && address < 0x4018 {
+			hardware = true
+		}
+		if opcode.Instruction.Name == cpu6502.JsrName {
+			hardware = true
+		}
+		i += size
+		if endsFlow(opcode) {
+			if count >= minMissedCodeInstructions && hardware {
+				return i
+			}
+			return 0
+		}
+	}
+	return 0
+}
+
+// dataAddress returns the absolute data address of the instruction. Zero page
+// and indirect addresses are not part of the result.
+func dataAddress(ins instruction) (uint16, bool) {
+	switch ins.opcode.Addressing {
+	case cpu6502.AbsoluteAddressing, cpu6502.AbsoluteXAddressing, cpu6502.AbsoluteYAddressing:
+	default:
+		return 0, false
+	}
+	name := ins.opcode.Instruction.Name
+	if name == cpu6502.JmpName || name == cpu6502.JsrName || len(ins.data) < 3 {
+		return 0, false
+	}
+	return uint16(ins.data[1]) | uint16(ins.data[2])<<8, true
+}
+
+// transferTarget returns the destination of a branch, jmp, or jsr.
+func transferTarget(ins instruction) (uint16, bool) {
+	switch {
+	case ins.opcode.Addressing == cpu6502.RelativeAddressing && len(ins.data) == 2:
+		return ins.address + 2 + uint16(int8(ins.data[1])), true
+	case ins.opcode.Addressing == cpu6502.AbsoluteAddressing && len(ins.data) == 3 &&
+		(ins.opcode.Instruction.Name == cpu6502.JmpName || ins.opcode.Instruction.Name == cpu6502.JsrName):
+		return uint16(ins.data[1]) | uint16(ins.data[2])<<8, true
+	}
+	return 0, false
+}
+
+func unusedAddress(address, mapperID uint16) bool {
+	switch {
+	case address >= 0x2008 && address < 0x4000:
+		return true
+	case address >= 0x4018 && address < 0x4020:
+		return true
+	case address >= 0x4020 && address < 0x6000:
+		// MMC5 and Namco 163 have registers in this area.
+		return mapperID != 5 && mapperID != 19
+	}
+	return false
+}
+
+func writeOnlyRegister(address uint16) bool {
+	switch address {
+	case 0x2000, 0x2001, 0x2003, 0x2005, 0x2006, 0x4014:
+		return true
+	}
+	return address >= 0x4000 && address < 0x4014
+}
+
+func reads(name string) bool {
+	switch name {
+	case cpu6502.LdaName, cpu6502.LdxName, cpu6502.LdyName, cpu6502.AdcName, cpu6502.SbcName,
+		cpu6502.AndName, cpu6502.OraName, cpu6502.EorName, cpu6502.CmpName, cpu6502.CpxName,
+		cpu6502.CpyName, cpu6502.BitName:
+		return true
+	}
+	return false
+}
+
+func writes(name string) bool {
+	switch name {
+	case cpu6502.StaName, cpu6502.StxName, cpu6502.StyName, cpu6502.IncName, cpu6502.DecName,
+		cpu6502.AslName, cpu6502.LsrName, cpu6502.RolName, cpu6502.RorName:
+		return true
+	}
+	return false
+}
+
+func endsFlow(opcode cpu6502.Opcode) bool {
+	switch opcode.Instruction.Name {
+	case cpu6502.RtsName, cpu6502.RtiName:
+		return true
+	case cpu6502.JmpName:
+		return opcode.Addressing == cpu6502.AbsoluteAddressing
+	}
+	return false
+}

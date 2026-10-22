@@ -10,25 +10,40 @@ import (
 // traces with identical address translation can share decoded instructions.
 type Mapping [8]int
 
-// Exploration contains discovered mappings and reports bounded analysis.
-// Limited exploration retains static fallthrough to avoid dropping continuations.
+// Exploration contains the code that the exploration found, grouped by bank
+// view, and reports bounded analysis.
+// Limited exploration has no stops, because some successors are not explored.
 type Exploration struct {
-	Traces  []Trace
+	Views   []View
+	Stops   []Stop
 	Limited bool
 }
 
 // ExplorationHints supplies CPU annotations and physical CDL flags to exploration.
+// Entries are code addresses that the static analysis found and the
+// exploration did not reach, for example through jump tables.
 type ExplorationHints struct {
 	CodeHint    func(uint16) program.OffsetType
 	CodeDataLog []codedatalog.PrgFlag
+	Entries     []Entry
+	// Emulated are the code starts that an emulator executed. The analysis of
+	// a view follows them after the code that it reaches from the entries.
+	Emulated []Entry
 }
 
-// Trace describes entry points discovered for one CPU mapping. Stops prevent
-// static fallthrough past register writes; their successors have their own entries.
-type Trace struct {
+// Entry is a code address in one mapper state.
+type Entry struct {
 	State   Snapshot
-	Entries []uint16
-	Stops   []uint16
+	Address uint16
+}
+
+// Stop is a mapper register write. The static analysis must not continue
+// after it if the write changes a window that the analysis maps. Windows has
+// bit n set for the 8 KiB CPU window at n*$2000.
+type Stop struct {
+	Physical int
+	Address  uint16
+	Windows  uint8
 }
 
 // Mapping returns the address-translation identity independently of register latches.
@@ -46,4 +61,36 @@ func (m *Mapper) Mapping(state Snapshot) Mapping {
 		}
 	}
 	return key
+}
+
+// Physical returns the ROM offset that the mapping shows at the address.
+func (key Mapping) Physical(address uint16) (int, bool) {
+	base := key[address/0x2000]
+	if base < 0 {
+		return 0, false
+	}
+	return base + int(address%0x2000), true
+}
+
+// Mapped returns the CPU windows that the mapping maps, with bit n set for
+// the window at n*$2000.
+func (key Mapping) Mapped() uint8 {
+	var windows uint8
+	for i, base := range key {
+		if base >= 0 {
+			windows |= 1 << i
+		}
+	}
+	return windows
+}
+
+// Changed returns the CPU windows that map different bytes in the two mappings.
+func (key Mapping) Changed(other Mapping) uint8 {
+	var windows uint8
+	for i := range key {
+		if key[i] != other[i] {
+			windows |= 1 << i
+		}
+	}
+	return windows
 }

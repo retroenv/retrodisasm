@@ -82,6 +82,10 @@ type Arch6502 struct {
 	complementaryBranchPairs       []ComplementaryBranchPair
 	complementaryBranchSecondAddrs set.Set[uint16]      // addresses of second branches in complementary pairs
 	options                        options.Disassembler // Stored options for early access (before dependency injection)
+
+	// exploredEntries is set for the analysis of a bank view. The mapping
+	// exploration supplies its entry points, also the interrupt handlers.
+	exploredEntries bool
 }
 
 // New returns a new 6502 architecture configuration.
@@ -93,10 +97,12 @@ func New(logger *log.Logger, converter parameter.Converter) *Arch6502 {
 	}
 }
 
-// NewTrace creates an independent analysis with the same architecture settings.
+// NewTrace creates an independent analysis of a bank view with the same
+// architecture settings.
 func (ar *Arch6502) NewTrace() *Arch6502 {
 	next := New(ar.logger, ar.converter)
 	next.options = ar.options
+	next.exploredEntries = true
 	return next
 }
 
@@ -212,35 +218,65 @@ func (ar *Arch6502) BankWindowSize(_ *cartridge.Cartridge) int {
 	return 0x2000 // Multi-bank mode for NES ROMs
 }
 
-// ExploreMappings follows register writes on direct control-flow paths. Mapping
-// combinations are discovered on demand, and equal CPU views share one trace.
+// ExploreMappings follows register writes on direct control-flow paths from
+// the power-on state. The interrupt handlers start in the state that the
+// program sets up. Mapping combinations are discovered on demand. The result
+// groups the explored code by bank view.
 func (ar *Arch6502) ExploreMappings(ctx context.Context, mem *mapper.Mapper,
 	hints mapper.ExplorationHints) (mapper.Exploration, error) {
 
-	ex := &mappingExplorer{
-		mem:              mem,
-		hints:            hints,
-		stopAtUnofficial: ar.options.StopAtUnofficial,
-		seen:             make(map[flowLocation]registers),
-		traces:           make(map[mapper.Mapping]*mappingTrace),
-	}
-
-	for state := range mem.Seeds() {
-		ex.trace(state)
-	}
-
-	// Seed mappings always get a trace, only discovered mappings count toward the limit.
-	ex.mappingLimit = len(ex.traces) + mappingDiscoveryLimit
-
-	for state := range mem.Seeds() {
-		ex.seedInterruptVectors(state)
-	}
-
-	if err := ex.explore(ctx); err != nil {
+	ex, err := ar.explore(ctx, mem, hints)
+	if err != nil {
 		return mapper.Exploration{}, err
 	}
-
 	return ex.results(), nil
+}
+
+func (ar *Arch6502) explore(ctx context.Context, mem *mapper.Mapper,
+	hints mapper.ExplorationHints) (*mappingExplorer, error) {
+
+	ex := newMappingExplorer(mem, hints, ar.options.StopAtUnofficial)
+
+	start := mem.PowerOn()
+	ex.trace(start)
+
+	// Hints can mark code that no followed write selects. The seeds map each
+	// bank, so that the hinted code of every bank is explored.
+	if ex.hasHints() {
+		for state := range mem.Seeds() {
+			ex.trace(state)
+		}
+	}
+
+	for _, state := range mem.ResolveState(start, cpu6502.InterruptVectorStartAddress) {
+		ex.seedVectors(state, cpu6502.ResetAddress)
+	}
+	ex.seedEntries(hints.Entries)
+
+	if err := ex.explore(ctx); err != nil {
+		return nil, err
+	}
+	if err := ex.exploreInterrupts(ctx); err != nil {
+		return nil, err
+	}
+	// The bank entries can change the states that the interrupt handlers
+	// start in.
+	if err := ex.exploreBankEntries(ctx); err != nil {
+		return nil, err
+	}
+	if err := ex.exploreInterrupts(ctx); err != nil {
+		return nil, err
+	}
+
+	// The emulated code starts are only marked, so that the analysis of their
+	// views follows them. The exploration does not follow them: their
+	// registers are unknown, and bank guesses would add false entries. The
+	// emulator records a start at each transfer to another window, so the
+	// views reach the executed code without the exploration.
+	for _, entry := range ex.unexplored(hints.Emulated) {
+		ex.mark(entry.State, entry.Address, mapper.HintLocation)
+	}
+	return ex, nil
 }
 
 func (ar *Arch6502) truncateInstructionAtMappedBankBoundary(address uint16, offsetInfo *offset.DisasmOffset) {

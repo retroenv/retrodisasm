@@ -8,12 +8,20 @@ import (
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 )
 
+const (
+	prgStartAddress = 0x8000
+
+	// voidBankID identifies the bank of windows that unknown registers select.
+	voidBankID = -1
+)
+
 // Mapper manages memory banking and address mapping for ROM disassembly.
 type Mapper struct {
 	banks  []*bank
 	layout model
 	state  Snapshot
 	views  []*bank
+	void   *bank // PRG windows that unknown registers select
 
 	addressShifts   int
 	bankWindowSize  int

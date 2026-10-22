@@ -27,6 +27,8 @@ type mapper interface {
 	MappedBankIndex(address uint16) uint16
 	// OffsetInfo returns the offset info for the given address.
 	OffsetInfo(address uint16) *offset.DisasmOffset
+	// IsMapped reports whether known bank registers map the address to ROM.
+	IsMapped(address uint16) bool
 }
 
 // Dependencies contains the dependencies needed by Vars.
@@ -141,7 +143,7 @@ func (v *Vars) Process(codeBaseAddress uint16) error {
 		var dataOffsetInfo *offset.DisasmOffset
 		labelAddress := varInfo.address
 		var addressAdjustment uint16
-		if varInfo.address >= codeBaseAddress {
+		if varInfo.address >= codeBaseAddress && v.mapper.IsMapped(varInfo.address) {
 			// if the referenced address is inside the code, a label will be created for it
 			dataOffsetInfo, labelAddress, addressAdjustment = v.getOpcodeStart(varInfo.address)
 		} else {

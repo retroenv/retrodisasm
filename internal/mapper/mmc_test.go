@@ -1,6 +1,7 @@
 package mapper
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
@@ -140,4 +141,140 @@ func TestLegacyBusConflictCandidates(t *testing.T) {
 		offsets = append(offsets, mem.Mapping(state)[4])
 	}
 	assert.Equal(t, []int{3 * 0x4000, 0x4000}, offsets)
+}
+
+func TestMMC3PartialWrites(t *testing.T) {
+	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
+		Mapper: 4,
+		PRG:    make([]byte, 0x10000),
+	})
+	assert.NoError(t, err)
+	state, _ := mem.Write(mem.PowerOn(), 0x8000, 6)
+
+	// An unknown swap mode bit keeps the known swap mode.
+	state, handled := mem.WritePartial(state, 0x8000, 6, 0x07)
+	assert.True(t, handled)
+	assert.True(t, state.known(mmc3Swap))
+	assert.Equal(t, byte(6), state.registers[mmc3Target])
+
+	state, _ = mem.Write(state, 0x8001, 3)
+	assert.Equal(t, byte(3), state.registers[mmc3R6])
+
+	// A data write with an unknown target does not change the PRG banks.
+	unknown, _ := mem.WritePartial(state, 0x8000, 0, 0)
+	assert.False(t, unknown.known(mmc3Target))
+	unknown, _ = mem.Write(unknown, 0x8001, 5)
+	assert.Equal(t, mem.Mapping(state), mem.Mapping(unknown))
+
+	// A data write with unknown bank bits makes the target register unknown.
+	state, _ = mem.WritePartial(state, 0x8001, 0, 0)
+	assert.False(t, state.known(mmc3R6))
+}
+
+func TestInheritAndCompose(t *testing.T) {
+	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
+		Mapper: 4,
+		PRG:    make([]byte, 0x10000),
+	})
+	assert.NoError(t, err)
+	caller := mem.PowerOn()
+	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 3}, {0x8000, 7}, {0x8001, 4}} {
+		caller, _ = mem.Write(caller, write[0], byte(write[1]))
+	}
+
+	// The function keeps the swap mode and inherits the bank select target,
+	// R6, and R7.
+	entry := mem.Inherit(caller, 1<<mmc3Swap)
+	assert.Equal(t, uint8(1<<mmc3Target|1<<mmc3R6|1<<mmc3R7), entry.Inherited())
+	assert.Equal(t, uint8(1<<mmc3R6), mem.Depends(entry, 0x8000))
+	assert.Equal(t, uint8(0), mem.Depends(entry, 0xe000))
+
+	// A data write uses the target of the caller. A bank select write does not.
+	assert.Equal(t, uint8(1<<mmc3Target), mem.WriteDepends(entry, 0x8001, 5, 0xff))
+	assert.Equal(t, uint8(0), mem.WriteDepends(entry, 0x8000, 7, 0xff))
+
+	// The function selects and writes R7. The return keeps that write and
+	// gets R6 from the caller.
+	exit, _ := mem.Write(entry, 0x8000, 7)
+	exit, _ = mem.Write(exit, 0x8001, 5)
+	returned := mem.Compose(caller, exit)
+	assert.Equal(t, byte(3), returned.registers[mmc3R6])
+	assert.Equal(t, byte(5), returned.registers[mmc3R7])
+	assert.Equal(t, uint8(0), returned.Inherited())
+}
+
+func TestCommonState(t *testing.T) {
+	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
+		Mapper: 4,
+		PRG:    make([]byte, 0x10000),
+	})
+	assert.NoError(t, err)
+	first, _ := mem.Write(mem.PowerOn(), 0x8000, 6)
+	first, _ = mem.Write(first, 0x8001, 1)
+	second, _ := mem.Write(first, 0x8001, 2)
+	states := []Snapshot{mem.PowerOn(), first, second}
+
+	// The power-on state has no known value. The swap mode has one value,
+	// R6 has two values.
+	common := mem.CommonState(slices.Values(states))
+	assert.True(t, common.known(mmc3Swap))
+	assert.False(t, common.known(mmc3R6))
+	assert.False(t, common.known(mmc3Target))
+}
+
+func TestWidenKeepsEqualRegisters(t *testing.T) {
+	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
+		Mapper: 4,
+		PRG:    make([]byte, 0x10000),
+	})
+	assert.NoError(t, err)
+	left, right := mem.PowerOn(), mem.PowerOn()
+	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 3}, {0x8000, 7}, {0x8001, 4}} {
+		left, _ = mem.Write(left, write[0], byte(write[1]))
+	}
+	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 5}, {0x8000, 7}, {0x8001, 4}} {
+		right, _ = mem.Write(right, write[0], byte(write[1]))
+	}
+
+	// R6 differs and becomes unknown. R7 and the swap mode keep their values.
+	joined := mem.Widen(left, right)
+	assert.False(t, joined.known(mmc3R6))
+	assert.Equal(t, byte(4), joined.registers[mmc3R7])
+	assert.True(t, joined.known(mmc3Swap))
+	_, mapped := mem.ReadSnapshot(joined, 0x8000)
+	assert.False(t, mapped)
+	_, mapped = mem.ReadSnapshot(joined, 0xa000)
+	assert.True(t, mapped)
+	assert.Equal(t, left, mem.Widen(left, left))
+}
+
+func TestViewBuilderHintKeepsMapping(t *testing.T) {
+	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
+		Mapper: 4,
+		PRG:    make([]byte, 0x10000),
+	})
+	assert.NoError(t, err)
+	explored, emulated := mem.PowerOn(), mem.PowerOn()
+	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 3}, {0x8000, 7}, {0x8001, 4}} {
+		explored, _ = mem.Write(explored, write[0], byte(write[1]))
+	}
+	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 3}, {0x8000, 7}, {0x8001, 5}} {
+		emulated, _ = mem.Write(emulated, write[0], byte(write[1]))
+	}
+
+	// The hint is added first. It joins the view of bank 3 without making
+	// the different bank at $A000 unmapped, and it creates the view of bank 5.
+	builder := mem.NewViewBuilder()
+	builder.Add(emulated, 0x8010, HintLocation)
+	builder.Add(emulated, 0xa000, HintLocation)
+	builder.Add(explored, 0x8000, EntryLocation)
+
+	views := builder.Views()
+	assert.Len(t, views, 2)
+	assert.Equal(t, 3, views[0].Bank)
+	assert.Equal(t, mem.Mapping(explored), views[0].Mapping)
+	assert.Equal(t, []uint16{0x8000}, views[0].Entries)
+	assert.Equal(t, []uint16{0x8010}, views[0].Hints)
+	assert.Equal(t, 5, views[1].Bank)
+	assert.Equal(t, []uint16{0xa000}, views[1].Hints)
 }

@@ -107,6 +107,22 @@ Code/Data Log file (.cdl) from emulators like FCEUX or Mesen.
 retrodisasm -cdl game.cdl -o output.asm input.nes
 ```
 
+#### `-emulate uint`
+
+Run the NES program in an emulator for this number of frames before the
+analysis. The code that the emulator executes, and the banks that it executes
+in, are hints for the analysis. Use this option for programs that jump through
+addresses in RAM or select banks with values from RAM, which the static
+analysis cannot know. The emulator supports mappers 0, 1, 2, 3, 4, 7, 30, 94,
+111, 180, 682, and 800. For other mappers, the analysis continues without
+hints. The
+emulator presses Start and other buttons at regular intervals. 3600 frames
+(one minute of play time) take approximately 25 seconds. The default is 0, which
+disables the emulation.
+```bash
+retrodisasm -emulate 3600 -o output.asm input.nes
+```
+
 #### `-split-banks`
 
 Write each PRG bank to a separate assembly file and include those files from
@@ -135,6 +151,40 @@ retrodisasm -verify -o output.asm input.nes
 Verification uses the assembler specified with `-a` flag (default: ca65).
 
 Note: Not compatible with `-output-unofficial`. Retroasm is not supported for verification.
+
+#### `-quality`
+
+Write heuristic quality signals of the NES output to stderr, also in quiet
+mode. Use the signals to compare two outputs of the same ROM. A signal does
+not prove an error.
+
+The report counts the code bytes, the data bytes, and the instructions. It
+counts the suspicious instructions, which often are data that the analysis
+decoded as code:
+
+* `brk`, `decimal` (`sed`), and `unofficial` instructions.
+* `unused-address`: an access to an address with no device, for example a
+  mirror of a PPU register.
+* `write-only-read` and `read-only-write`: a read of a write-only register,
+  or a write to the PPU status register.
+* `rom-write`: a write to ROM on a cartridge with mapper 0.
+* `bad-target`: a branch or jump in the bank to an address that is not the
+  start of an instruction.
+* `code-as-data`: an official instruction that the output writes as data
+  bytes. `bit` instructions are not part of this count.
+
+The report also counts the missed code: data runs that decode to plausible
+code. Plausible code has valid instructions, accesses a hardware register or
+calls a subroutine, and ends with a return or jump.
+
+```bash
+retrodisasm -quality -o output.asm input.nes
+# quality: code 22798 bytes, data 9970 bytes, instructions 10703, suspicious 7 (0.07%), missed code 0 bytes in 0 runs
+# quality:   unofficial       6
+# quality:   code-as-data     1
+# quality:   bank 0 $F349: code-as-data
+# quality:   bank 0 $F34A: unofficial
+```
 
 ### Output Formatting
 
