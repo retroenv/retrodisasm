@@ -11,10 +11,10 @@ import (
 func TestRAMConstantsKeepFullZeroPage(t *testing.T) {
 	var ram ramConstants
 	for address := range 256 {
-		ram.write(byte(address), fullyKnown(byte(address)))
+		ram.write(uint16(address), fullyKnown(byte(address)))
 	}
 	for address := range 256 {
-		assert.Equal(t, fullyKnown(byte(address)), ram.read(byte(address)))
+		assert.Equal(t, fullyKnown(byte(address)), ram.read(uint16(address)))
 	}
 	copyRAM := ram
 	copyRAM.write(0xff, knownByte{})
@@ -27,18 +27,18 @@ func TestRAMConstantsKeepFullZeroPage(t *testing.T) {
 func TestRAMValuesHaveCanonicalIdentity(t *testing.T) {
 	var first, second ramConstants
 	for address := range 256 {
-		first.write(byte(address), fullyKnown(byte(address)))
-		second.write(byte(255-address), fullyKnown(byte(255-address)))
+		first.write(uint16(address), fullyKnown(byte(address)))
+		second.write(uint16(255-address), fullyKnown(byte(255-address)))
 	}
 	assert.Equal(t, first, second)
 	count := 0
 	for address, value := range first.values.entries() {
-		assert.Equal(t, fullyKnown(address), value)
+		assert.Equal(t, fullyKnown(byte(address)), value)
 		count++
 	}
 	assert.Equal(t, 256, count)
 	for address := range 256 {
-		first.write(byte(address), knownByte{})
+		first.write(uint16(address), knownByte{})
 	}
 	assert.Equal(t, ramValues{}, first.values)
 }
@@ -46,29 +46,29 @@ func TestRAMValuesHaveCanonicalIdentity(t *testing.T) {
 func TestRAMValuesSelectOnlyRequestedInputs(t *testing.T) {
 	var ram ramConstants
 	for address := range 256 {
-		ram.write(byte(address), fullyKnown(byte(address)))
+		ram.write(uint16(address), fullyKnown(byte(address)))
 	}
-	inputs := ramInputs{0, ^uint64(0), 1, 1 << 63}
+	inputs := ramInputs{zero: [4]uint64{0, ^uint64(0), 1, 1 << 63}}
 	selected := ram.values.selectInputs(inputs)
 	for address := range 256 {
 		want := knownByte{}
-		if inputs[address/64]&(uint64(1)<<(address%64)) != 0 {
+		if inputs.zero[address/64]&(uint64(1)<<(address%64)) != 0 {
 			want = fullyKnown(byte(address))
 		}
-		assert.Equal(t, want, selected.read(byte(address)))
+		assert.Equal(t, want, selected.read(uint16(address)))
 	}
-	assert.Equal(t, ram.values[1], selected[1])
+	assert.Equal(t, ram.values.block(1), selected.block(1))
 }
 
 func TestRAMCallEffectsCoverFullZeroPage(t *testing.T) {
 	var caller, exit ramConstants
 	for address := range 256 {
-		caller.write(byte(address), fullyKnown(byte(address)))
+		caller.write(uint16(address), fullyKnown(byte(address)))
 		switch address % 3 {
 		case 0:
-			exit.write(byte(address), fullyKnown(byte(address+1)))
+			exit.write(uint16(address), fullyKnown(byte(address+1)))
 		case 1:
-			exit.write(byte(address), knownByte{})
+			exit.write(uint16(address), knownByte{})
 		}
 	}
 	returned := caller.afterCall(exit)
@@ -80,7 +80,7 @@ func TestRAMCallEffectsCoverFullZeroPage(t *testing.T) {
 		case 1:
 			want = knownByte{}
 		}
-		assert.Equal(t, want, returned.read(byte(address)))
+		assert.Equal(t, want, returned.read(uint16(address)))
 	}
 }
 

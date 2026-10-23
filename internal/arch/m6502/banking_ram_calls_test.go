@@ -54,14 +54,14 @@ func TestRAMCallWriteSetBounds(t *testing.T) {
 	addresses := []byte{0, 63, 64, 127, 128, 191, 192, 255}
 	var caller ramConstants
 	for _, address := range addresses {
-		caller.write(address, fullyKnown(address))
+		caller.write(uint16(address), fullyKnown(address))
 	}
 	for _, changed := range addresses {
 		var exit ramConstants
-		exit.write(changed, knownByte{})
+		exit.write(uint16(changed), knownByte{})
 		returned := caller.afterCall(exit)
 		for _, address := range addresses {
-			assert.Equal(t, address != changed, returned.read(address).known())
+			assert.Equal(t, address != changed, returned.read(uint16(address)).known())
 		}
 	}
 }
@@ -102,7 +102,7 @@ func TestRAMCallKeepsAllWrites(t *testing.T) {
 	var caller, exit ramConstants
 	caller.write(0x14, fullyKnown(1))
 	for address := byte(0x14); address < 0x24; address++ {
-		exit.write(address, fullyKnown(2))
+		exit.write(uint16(address), fullyKnown(2))
 	}
 	returned := caller.afterCall(exit)
 	assert.Equal(t, fullyKnown(2), returned.read(0x14))

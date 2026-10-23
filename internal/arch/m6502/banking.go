@@ -170,13 +170,13 @@ type stopKey struct {
 //
 // A function analysis inherits the bank registers, latches, and CPU registers
 // of its callers. A function depends on an inherited CPU value when it writes
-// the value to a mapper register or uses it in an indirect address. Zero-page
+// the value to a mapper register or uses it in an indirect address. RAM
 // stores retain references to these CPU values. The analysis stops on that path,
 // and the callers call the function again with the value. The dependencies of
 // a function only grow, so that each function is analyzed for a small number
 // of entry states.
 //
-// Short bank helpers and indirect addresses can request zero-page inputs
+// Short bank helpers and indirect addresses can request RAM inputs
 // from callers. Requests also pass through nested calls. The number of input
 // variants bounds these function analyses. Replaced analyses release their
 // states when the location limit is reached, but keep their code addresses.
@@ -245,6 +245,7 @@ type mappingExplorer struct {
 	needs          map[uint16]dependency
 	ramNeeds       map[uint16]ramInputs
 	ramVariants    map[callKey]int
+	cpuVariants    map[callKey]set.Set[cpuInputs]
 	ramHelpers     map[callEntry]codeProbe
 	retiredCallers map[uint16][]returnSite
 	limited        bool
@@ -335,6 +336,11 @@ func (ex *mappingExplorer) observeModes(state mapper.Snapshot) {
 func (ex *mappingExplorer) enqueueModes(work flowWork, modes mapper.Snapshot) {
 	next := work.location
 	next.state = ex.mem.WithModes(next.state, modes)
+	kind := mapper.EntryLocation
+	if ex.isCallEntry(next) {
+		kind = mapper.CallLocation
+	}
+	ex.markFlow(next, next.pc, kind)
 	ex.enqueue(next, work.registers)
 }
 
@@ -730,6 +736,7 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 		key.registers = regs
 		key.returnPC = site.pc
 	}
+	key = ex.widenCPUInputs(key)
 	key = ex.widenRAMInputs(key)
 	regs = key.registers
 	id, ok := ex.contexts[key]

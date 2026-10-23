@@ -5,6 +5,10 @@ const (
 	mmc1PRG
 	mmc1Shift
 	mmc1Count
+	mmc1RAM
+	mmc1CHRMode
+	mmc1RAMCHR0
+	mmc1RAMCHR1
 )
 
 // mmc1Modes are the control register values with different PRG layouts:
@@ -14,7 +18,8 @@ var mmc1Modes = []byte{0x00, 0x08, 0x0c}
 // mmc1 models standard MMC1 PRG wiring up to 256 KiB. Larger boards reuse CHR
 // register bits for PRG address lines and require separate board models.
 type mmc1 struct {
-	size int
+	size  int
+	snrom bool
 }
 
 func (mm mmc1) BankRegisters() uint8 { return 1<<mmc1Control | 1<<mmc1PRG }
@@ -58,7 +63,7 @@ func (mm mmc1) Origin(bank int) uint16 {
 // PowerOn returns the fixed last bank mode with an unknown PRG bank. The
 // serial latch is empty, because programs reset it before they use it.
 func (mm mmc1) PowerOn() Snapshot {
-	return Snapshot{registers: [8]byte{0x0c}}.withUnknown(mmc1PRG)
+	return mm.ramPowerOn(Snapshot{registers: [8]byte{0x0c}}.withUnknown(mmc1PRG))
 }
 
 func (mm mmc1) Resolve(state Snapshot, address uint16) []Snapshot {
@@ -99,7 +104,7 @@ func (mm mmc1) maps(state Snapshot, address uint16) bool {
 }
 
 func (mm mmc1) Seed(index int) Snapshot {
-	return Snapshot{registers: [8]byte{0x0c, byte(index)}}
+	return mm.ramPowerOn(Snapshot{registers: [8]byte{0x0c, byte(index)}})
 }
 
 func (mm mmc1) SeedCount() int { return mm.size / 0x4000 }
@@ -177,6 +182,7 @@ func (mm mmc1) shift(state Snapshot, address uint16) Snapshot {
 
 	known := state.known(mmc1Shift)
 	value := state.registers[mmc1Shift]
+	state = mm.writeRAMControl(state, address, value, known)
 	register := -1
 	switch address & 0xe000 {
 	case 0x8000:

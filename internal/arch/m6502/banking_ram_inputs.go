@@ -1,32 +1,9 @@
 package m6502
 
 import (
-	"iter"
-	"math/bits"
-
+	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
-
-// ramInputs identifies the zero-page bytes that a function needs from its caller.
-type ramInputs [4]uint64
-
-func (inputs ramInputs) addresses() iter.Seq[byte] {
-	return func(yield func(byte) bool) {
-		for word, mask := range inputs {
-			for mask != 0 {
-				bit := bits.TrailingZeros64(mask)
-				if !yield(byte(word*64 + bit)) {
-					return
-				}
-				mask &^= uint64(1) << bit
-			}
-		}
-	}
-}
-
-func (ram *ramConstants) missing(address byte) bool {
-	return (ram.written[address/64]|ram.supplied[address/64])&(uint64(1)<<(address%64)) == 0
-}
 
 // currentInputs excludes analyses that a new input set has replaced.
 func (ex *mappingExplorer) currentInputs(context int) bool {
@@ -44,7 +21,8 @@ func (ex *mappingExplorer) invalidateInputs(entry uint16) {
 }
 
 func (ex *mappingExplorer) requireInputs(work flowWork, ins flowInstruction) bool {
-	if needs := ins.indirectCPUDepends(work.registers) | ins.mapperIndexInputs(ex.mem, work.registers); needs != 0 {
+	loc, regs := work.location, work.registers
+	if needs := ins.indirectCPUDepends(ex.mem, loc.state, regs) | ins.mapperIndexInputs(ex.mem, regs); needs != 0 {
 		ex.depend(work.location.context, needs)
 		return true
 	}
@@ -61,7 +39,7 @@ func (ex *mappingExplorer) requireInputs(work flowWork, ins flowInstruction) boo
 // helpers. General RAM reads create too many variants of large functions.
 // A nested helper can still request an input through any caller.
 func (ex *mappingExplorer) functionRAMInputs(loc flowLocation, ins flowInstruction, regs registers) ramInputs {
-	needs := ins.ramInputs(regs)
+	needs := ins.ramInputs(ex.mem, loc.state, regs)
 	if needs == (ramInputs{}) {
 		return needs
 	}
@@ -120,7 +98,7 @@ func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (regist
 	inputs := ex.ramNeeds[target]
 	for address := range inputs.addresses() {
 		if site.context != rootContext && site.registers.ram.missing(address) {
-			missingRAM[address/64] |= uint64(1) << (address % 64)
+			missingRAM.add(address)
 		}
 		value := site.registers.ram.read(address)
 		if value.from != noEntry {
@@ -133,7 +111,7 @@ func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (regist
 	if missingRAM != (ramInputs{}) {
 		ex.dependRAM(site.context, missingRAM)
 	}
-	regs.ram.written = [4]uint64{}
+	regs.ram.written = ramInputs{}
 	regs.ram.values = site.registers.ram.values.selectInputs(inputs)
 	regs.ram.supplied = inputs
 	return regs, missing == 0 && missingRAM == (ramInputs{})
@@ -142,9 +120,7 @@ func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (regist
 func (ex *mappingExplorer) dependRAM(context int, needs ramInputs) {
 	entry := ex.summaries[context].entry
 	previous := ex.ramNeeds[entry]
-	for i := range needs {
-		needs[i] |= previous[i]
-	}
+	needs = needs.union(previous)
 	if needs == previous {
 		return
 	}
@@ -173,12 +149,11 @@ func (ex *mappingExplorer) widenRAMInputs(key callKey) callKey {
 
 // ramInputs requests bytes that have not been written or supplied. Indirect
 // operands also read their pointer bytes, including for store instructions.
-func (ins flowInstruction) ramInputs(regs registers) ramInputs {
+func (ins flowInstruction) ramInputs(mem *mapper.Mapper, state mapper.Snapshot, regs registers) ramInputs {
 	var needs ramInputs
 	request := func(address uint16) {
-		if address < 0x2000 && address&0x7ff < 0x100 && regs.ram.missing(byte(address)) {
-			address &= 0xff
-			needs[address/64] |= uint64(1) << (address % 64)
+		if offset, access := memoryRAM(mem, state, address); access != 0 && regs.ram.missing(offset) {
+			needs.add(offset)
 		}
 	}
 	switch ins.op.Addressing {

@@ -94,6 +94,12 @@ func (ex *mappingExplorer) retireCaches() {
 			delete(ex.ramVariants, key)
 		}
 	}
+	for key := range ex.cpuVariants {
+		entry := key.entry.pc
+		if key.inputs != ex.needs[entry] || key.registers.ram.supplied != ex.ramNeeds[entry] {
+			delete(ex.cpuVariants, key)
+		}
+	}
 }
 
 // retireCallers keeps callers needed by later input requests. The old

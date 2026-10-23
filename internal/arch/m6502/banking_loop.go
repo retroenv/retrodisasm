@@ -62,7 +62,7 @@ func (ex *mappingExplorer) copyLoopBody(loc flowLocation, start uint16) []flowIn
 }
 
 func (ex *mappingExplorer) copyLoopStep(loc flowLocation, ins flowInstruction, regs registers) bool {
-	if ins.indirectCPUDepends(regs) != 0 || ex.readDepends(loc.state, ins, regs) != 0 {
+	if ins.indirectCPUDepends(ex.mem, loc.state, regs) != 0 || ex.readDepends(loc.state, ins, regs) != 0 {
 		return false
 	}
 	if loc.context != rootContext && ex.functionRAMInputs(loc, ins, regs) != (ramInputs{}) {

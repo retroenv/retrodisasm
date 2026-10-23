@@ -43,14 +43,29 @@ returns, and bank changes. Later exploration rounds keep this distinction.
 These paths do not split instructions reached from known entries. A known
 path to the same address can establish it as a known entry.
 
-The analysis tracks values at all 256 zero-page addresses. It uses known
-pointers and indexes for `(zero-page,X)` and `(zero-page),Y` memory accesses,
-including address wrap. A function requests caller RAM values for indirect
-addresses and short bank helpers. Its return supplies the values that it
-wrote and keeps caller values that it did not change. Equal memory blocks
-share storage between analysis states. An unrelated store does not discard
-a tracked value. A write with an unknown address clears the tracked values
-if it can reach zero page or a zero-page mirror.
+The analysis tracks all 2 KiB of CPU RAM, including zero page and its mirrors.
+It also tracks one unbanked cartridge RAM chip up to 8 KiB for supported
+NROM, CNROM, MMC1, MMC3, MMC2, and MMC4 boards. NES 2.0 RAM sizes are used
+when present. MMC1B and MMC3 RAM enable and protection registers control
+access. For SNROM in 4 KiB CHR mode, both CHR registers must agree on RAM
+access because the analysis does not track PPU A12.
+
+The analysis uses known pointers and indexes for `(zero-page,X)` and
+`(zero-page),Y` memory accesses, including address wrap. A function requests
+caller RAM values for indirect addresses and short bank helpers. Its return
+supplies the values that it wrote and keeps caller values that it did not
+change. Equal memory blocks share storage between analysis states. An
+unrelated store does not discard a tracked value. An indexed write with an
+unknown index clears only the RAM addresses that it can reach. A write with
+an unknown pointer clears all tracked RAM. Stack pushes and calls clear
+tracked stack-page values because the analysis does not track the hardware
+stack pointer.
+
+A function keeps separate analyses for up to eight combinations of requested
+CPU inputs. Further combinations use unknown values for those registers.
+The RAM input addresses and unrequested CPU register references are kept.
+This limit prevents many CPU and RAM input combinations from exhausting the
+exploration state budget.
 
 The analysis also tracks up to eight local stack saves. A `PHA` and `PLA`
 pair can keep a bank number while a helper selects the mapper register.
@@ -102,8 +117,9 @@ bits and transfer the shifted bit to carry. An indirect `JMP` is followed
 when both pointer bytes are known, including the
 6502 page-wrap behavior.
 
-Other RAM values and read-modify-write mapper operations
-are not modeled. Unknown indirect jumps stop static exploration. The
-`-emulate` option can add executed code starts for mappers that the emulator
-supports. Untraced bytes remain data. MMC1 boards that reuse CHR register bits
-to select more than 256 KiB of PRG need additional board models.
+Banked cartridge RAM, board-specific RAM layouts, and read-modify-write
+mapper operations are not modeled. Unknown indirect jumps stop static
+exploration. The `-emulate` option can add executed code starts for mappers
+that the emulator supports. Untraced bytes remain data. MMC1 boards that
+reuse CHR register bits to select more than 256 KiB of PRG need additional
+board models.

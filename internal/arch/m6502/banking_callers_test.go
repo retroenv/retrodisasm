@@ -126,8 +126,8 @@ func TestBankDemandsKeepImmutableRegisterSnapshots(t *testing.T) {
 	}
 	var first, second registers
 	for address := range 256 {
-		first.ram.write(byte(address), fullyKnown(byte(address)))
-		second.ram.write(byte(255-address), fullyKnown(byte(255-address)))
+		first.ram.write(uint16(address), fullyKnown(byte(address)))
+		second.ram.write(uint16(255-address), fullyKnown(byte(255-address)))
 	}
 	for _, regs := range []registers{first, second} {
 		ex.suspend(flowWork{

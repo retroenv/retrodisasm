@@ -5,39 +5,37 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-// ramConstants keeps the values of all zero-page bytes.
+// ramConstants keeps the values of CPU and cartridge RAM bytes.
 // Values can be constants or references to CPU registers at function entry.
 // A call gets only the RAM inputs that it reads. The written bits record all
 // possible writes, including writes with unknown values. The supplied bits
 // include unknown inputs, so that an unknown value does not cause repeated requests.
 type ramConstants struct {
 	values   ramValues
-	written  [4]uint64
+	written  ramInputs
 	supplied ramInputs
 }
 
-func (ram *ramConstants) read(address byte) knownByte {
+func (ram *ramConstants) read(address uint16) knownByte {
 	return ram.values.read(address)
 }
 
 // canResolve reports whether a value is known or can still come from a caller.
-func (ram *ramConstants) canResolve(address byte) bool {
+func (ram *ramConstants) canResolve(address uint16) bool {
 	value := ram.read(address)
 	return value.known() || value.from != noEntry || ram.missing(address)
 }
 
-func (ram *ramConstants) write(address byte, value knownByte) {
-	ram.written[address/64] |= uint64(1) << (address % 64)
+func (ram *ramConstants) write(address uint16, value knownByte) {
+	ram.written.add(address)
 	value.value &= value.mask
 	ram.values.write(address, value)
 }
 
 func (ram *ramConstants) join(other ramConstants) ramConstants {
 	result := ramConstants{values: ram.values.join(other.values)}
-	for i := range result.written {
-		result.written[i] = ram.written[i] | other.written[i]
-		result.supplied[i] = ram.supplied[i] & other.supplied[i]
-	}
+	result.written = ram.written.union(other.written)
+	result.supplied = ram.supplied.intersect(other.supplied)
 	return result
 }
 
@@ -45,16 +43,17 @@ func (ram *ramConstants) join(other ramConstants) ramConstants {
 // The combined write set also applies when the caller returns to its caller.
 func (ram *ramConstants) afterCall(exit ramConstants) ramConstants {
 	result := ramConstants{values: ram.values.afterCall(exit.values, exit.written)}
-	for i := range result.written {
-		result.written[i] = ram.written[i] | exit.written[i]
-	}
+	result.written = ram.written.union(exit.written)
 	result.supplied = ram.supplied
 	return result
 }
 
 func (regs registers) readMemory(mem *mapper.Mapper, state mapper.Snapshot, address uint16) knownByte {
-	if address < 0x2000 && address&0x7ff < 0x100 {
-		return regs.ram.read(byte(address))
+	if offset, access := memoryRAM(mem, state, address); access != 0 {
+		if access&mapper.RAMRead != 0 {
+			return regs.ram.read(offset)
+		}
+		return knownByte{}
 	}
 	if mem != nil {
 		if value, ok := mem.ReadSnapshot(state, address); ok {
@@ -64,20 +63,26 @@ func (regs registers) readMemory(mem *mapper.Mapper, state mapper.Snapshot, addr
 	return knownByte{}
 }
 
-func (ins flowInstruction) applyRAM(regs registers) ramConstants {
+func (ins flowInstruction) applyRAM(mem *mapper.Mapper, state mapper.Snapshot, regs registers) ramConstants {
+	switch ins.op.Instruction.Name {
+	case cpu6502.PhaName, cpu6502.PhpName, cpu6502.JsrName:
+		var stack ramInputs
+		stack.addRange(0x100, 0x200)
+		return regs.ram.clear(stack)
+	}
 	if !ins.writesRAM() {
 		return regs.ram
 	}
 	address, known := ins.address(regs)
 	if !known {
-		if base, known := ins.indexedWriteBase(regs); known && !indexedZeroPageWrite(base) {
-			return regs.ram
-		}
-		return unknownRAM()
+		return ins.unknownRAMWrite(mem, state, regs)
 	}
-	if address < 0x2000 && address&0x7ff < 0x100 {
+	offset, access := memoryRAM(mem, state, address)
+	if access&mapper.RAMUnknown != 0 {
+		regs.ram.write(offset, knownByte{})
+	} else if access&mapper.RAMWrite != 0 {
 		_, value, _ := ins.store(regs)
-		regs.ram.write(byte(address), value)
+		regs.ram.write(offset, value)
 	}
 	return regs.ram
 }
@@ -90,7 +95,7 @@ func (ins flowInstruction) indexedWriteBase(regs registers) (uint16, bool) {
 
 	case cpu6502.IndirectYAddressing:
 		pointer := byte(ins.operand)
-		low, high := regs.ram.read(pointer), regs.ram.read(pointer+1)
+		low, high := regs.ram.read(uint16(pointer)), regs.ram.read(uint16(pointer+1))
 		return uint16(low.value) | uint16(high.value)<<8, low.known() && high.known()
 	}
 	return 0, false
@@ -147,7 +152,7 @@ func (ins flowInstruction) indirectAddress(regs registers) (uint16, bool) {
 	if !index.known() {
 		return 0, false
 	}
-	low, high := regs.ram.read(pointer), regs.ram.read(pointer+1)
+	low, high := regs.ram.read(uint16(pointer)), regs.ram.read(uint16(pointer+1))
 	address := uint16(low.value) | uint16(high.value)<<8
 	if ins.op.Addressing == cpu6502.IndirectYAddressing {
 		address += uint16(index.value)
@@ -156,14 +161,13 @@ func (ins flowInstruction) indirectAddress(regs registers) (uint16, bool) {
 }
 
 // indirectCPUDepends requests entry registers used in an indirect address.
-// Zero-page stores can retain these references until the address is used.
-func (ins flowInstruction) indirectCPUDepends(regs registers) dependency {
+// RAM stores can retain these references until the address is used.
+func (ins flowInstruction) indirectCPUDepends(mem *mapper.Mapper, state mapper.Snapshot, regs registers) dependency {
 	var values []knownByte
 	switch ins.op.Addressing {
 	case cpu6502.IndirectAddressing:
 		high := ins.operand&0xff00 | uint16(byte(ins.operand+1))
-		values = []knownByte{regs.readMemory(nil, mapper.Snapshot{}, ins.operand),
-			regs.readMemory(nil, mapper.Snapshot{}, high)}
+		values = []knownByte{regs.readMemory(mem, state, ins.operand), regs.readMemory(mem, state, high)}
 
 	case cpu6502.IndirectXAddressing, cpu6502.IndirectYAddressing:
 		pointer, index := byte(ins.operand), regs.y
@@ -177,11 +181,11 @@ func (ins flowInstruction) indirectCPUDepends(regs registers) dependency {
 			}
 			pointer += index.value
 		}
-		low, high := regs.ram.read(pointer), regs.ram.read(pointer+1)
+		low, high := regs.ram.read(uint16(pointer)), regs.ram.read(uint16(pointer+1))
 		values = []knownByte{low, high}
 		// Request the index with pointer inputs that callers can still supply.
 		// A byte that was supplied or written as unknown cannot be resolved.
-		if regs.ram.canResolve(pointer) && regs.ram.canResolve(pointer+1) {
+		if regs.ram.canResolve(uint16(pointer)) && regs.ram.canResolve(uint16(pointer+1)) {
 			values = append(values, index)
 		}
 	}
@@ -209,17 +213,5 @@ func (ins flowInstruction) jumpTarget(mem *mapper.Mapper, state mapper.Snapshot,
 }
 
 func unknownRAM() ramConstants {
-	return ramConstants{written: [4]uint64{^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0)}}
-}
-
-// indexedZeroPageWrite checks all possible addresses of an indexed write.
-// NES RAM has four mirrors. An address can also wrap at $FFFF.
-func indexedZeroPageWrite(base uint16) bool {
-	start, end := uint32(base), uint32(base)+0xff
-	for _, page := range []uint32{0, 0x800, 0x1000, 0x1800, 0x10000} {
-		if start <= page+0xff && end >= page {
-			return true
-		}
-	}
-	return false
+	return ramConstants{written: allRAMInputs}
 }

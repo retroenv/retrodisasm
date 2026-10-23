@@ -17,11 +17,12 @@ const (
 
 // Mapper manages memory banking and address mapping for ROM disassembly.
 type Mapper struct {
-	banks  []*bank
-	layout model
-	state  Snapshot
-	views  []*bank
-	void   *bank // PRG windows that unknown registers select
+	banks   []*bank
+	layout  model
+	state   Snapshot
+	views   []*bank
+	void    *bank // PRG windows that unknown registers select
+	ramSize uint16
 
 	addressShifts   int
 	bankWindowSize  int
@@ -204,6 +205,7 @@ func createMultiBankMapper(cart *cartridge.Cartridge, bankWindowSize int) (*Mapp
 
 	m := &Mapper{
 		layout:         ly,
+		ramSize:        cartridgeRAMSize(cart),
 		addressShifts:  16 - log2(mappedWindows),
 		bankWindowSize: bankWindowSize,
 		banksMapped:    make([]mappedBank, mappedBanks),

@@ -33,23 +33,23 @@ func TestIndirectIndexRequestsResolvablePointerInputs(t *testing.T) {
 			operand: 0xff,
 		}
 		regs := registers{y: knownByte{from: entryY}}
-		assert.Equal(t, cpuDependency(entryY), ins.indirectCPUDepends(regs))
+		assert.Equal(t, cpuDependency(entryY), ins.indirectCPUDepends(nil, mapper.Snapshot{}, regs))
 		regs.ram.write(0xff, knownByte{})
 		regs.ram.write(0, knownByte{})
-		assert.Equal(t, dependency(0), ins.indirectCPUDepends(regs))
+		assert.Equal(t, dependency(0), ins.indirectCPUDepends(nil, mapper.Snapshot{}, regs))
 		regs.ram.write(0xff, fullyKnown(0x80))
 		regs.ram.write(0, knownByte{from: entryX})
-		assert.Equal(t, cpuDependency(entryX)|cpuDependency(entryY), ins.indirectCPUDepends(regs))
+		assert.Equal(t, cpuDependency(entryX)|cpuDependency(entryY), ins.indirectCPUDepends(nil, mapper.Snapshot{}, regs))
 		regs.ram.write(0, fullyKnown(0xe2))
-		assert.Equal(t, cpuDependency(entryY), ins.indirectCPUDepends(regs))
-		regs.ram = ramConstants{supplied: ramInputs{1, 0, 0, 1 << 63}}
-		assert.Equal(t, dependency(0), ins.indirectCPUDepends(regs))
+		assert.Equal(t, cpuDependency(entryY), ins.indirectCPUDepends(nil, mapper.Snapshot{}, regs))
+		regs.ram = ramConstants{supplied: ramInputs{zero: [4]uint64{1, 0, 0, 1 << 63}}}
+		assert.Equal(t, dependency(0), ins.indirectCPUDepends(nil, mapper.Snapshot{}, regs))
 	}
 	ins := flowInstruction{
 		op:      cpu6502.Opcodes[0xa1],
 		operand: 0x10,
 	}
-	assert.Equal(t, cpuDependency(entryX), ins.indirectCPUDepends(registers{x: knownByte{from: entryX}}))
+	assert.Equal(t, cpuDependency(entryX), ins.indirectCPUDepends(nil, mapper.Snapshot{}, registers{x: knownByte{from: entryX}}))
 }
 
 func TestReturnedRAMResolvesEntryRegisters(t *testing.T) {

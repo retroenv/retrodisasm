@@ -92,15 +92,15 @@ func TestRAMInputReads(t *testing.T) {
 		name      string
 		opcode    byte
 		operand   uint16
-		addresses []byte
+		addresses []uint16
 	}{
-		{name: "direct", opcode: 0xa5, operand: 0x10, addresses: []byte{0x10}},
-		{name: "mirror", opcode: 0xad, operand: 0x1810, addresses: []byte{0x10}},
-		{name: "indexed wrap", opcode: 0xb5, operand: 0xff, addresses: []byte{0}},
-		{name: "indirect store", opcode: 0x91, operand: 0xff, addresses: []byte{0, 0xff}},
-		{name: "indirect indexed", opcode: 0xa1, operand: 0xff, addresses: []byte{0, 1}},
-		{name: "indirect jump", opcode: 0x6c, operand: 0x8ff, addresses: []byte{0, 0xff}},
-		{name: "stack page", opcode: 0xad, operand: 0x110},
+		{name: "direct", opcode: 0xa5, operand: 0x10, addresses: []uint16{0x10}},
+		{name: "mirror", opcode: 0xad, operand: 0x1810, addresses: []uint16{0x10}},
+		{name: "indexed wrap", opcode: 0xb5, operand: 0xff, addresses: []uint16{0}},
+		{name: "indirect store", opcode: 0x91, operand: 0xff, addresses: []uint16{0, 0xff}},
+		{name: "indirect indexed", opcode: 0xa1, operand: 0xff, addresses: []uint16{0, 1}},
+		{name: "indirect jump", opcode: 0x6c, operand: 0x8ff, addresses: []uint16{0, 0xff}},
+		{name: "stack page", opcode: 0xad, operand: 0x110, addresses: []uint16{0x110}},
 		{name: "immediate", opcode: 0xa9, operand: 0x10},
 		{name: "store", opcode: 0x85, operand: 0x10},
 		{name: "absolute jump", opcode: 0x4c, operand: 0x10},
@@ -113,16 +113,16 @@ func TestRAMInputReads(t *testing.T) {
 			}
 			var want ramInputs
 			for _, address := range test.addresses {
-				want[address/64] |= uint64(1) << (address % 64)
+				want.add(address)
 			}
-			assert.Equal(t, want, ins.ramInputs(regs))
+			assert.Equal(t, want, ins.ramInputs(nil, mapper.Snapshot{}, regs))
 			regs.ram.supplied = want
-			assert.Equal(t, ramInputs{}, ins.ramInputs(regs))
+			assert.Equal(t, ramInputs{}, ins.ramInputs(nil, mapper.Snapshot{}, regs))
 			regs.ram = ramConstants{}
 			for _, address := range test.addresses {
 				regs.ram.write(address, knownByte{})
 			}
-			assert.Equal(t, ramInputs{}, ins.ramInputs(regs))
+			assert.Equal(t, ramInputs{}, ins.ramInputs(nil, mapper.Snapshot{}, regs))
 		})
 	}
 }
@@ -130,8 +130,8 @@ func TestRAMInputReads(t *testing.T) {
 func TestRAMInputCallEffects(t *testing.T) {
 	caller := registers{}
 	caller.ram.write(0x10, fullyKnown(2))
-	caller.ram.supplied[1] = 1
-	inputs := ramInputs{1 << 0x10}
+	caller.ram.supplied.zero[1] = 1
+	inputs := ramInputs{zero: [4]uint64{1 << 0x10}}
 	ex := &mappingExplorer{
 		ramNeeds: map[uint16]ramInputs{0xe100: inputs},
 	}
@@ -141,7 +141,7 @@ func TestRAMInputCallEffects(t *testing.T) {
 	})
 	assert.True(t, ready)
 	assert.Equal(t, fullyKnown(2), callee.ram.read(0x10))
-	assert.Equal(t, [4]uint64{}, callee.ram.written)
+	assert.Equal(t, ramInputs{}, callee.ram.written)
 	assert.Equal(t, inputs, callee.ram.supplied)
 	returned := composeRegisters(caller, callee)
 	assert.Equal(t, caller.ram, returned.ram)
@@ -160,8 +160,8 @@ func TestRAMInputVariants(t *testing.T) {
 	for value := range byte(5) {
 		key := callKey{entry: callEntry{pc: 0xe100}}
 		key.registers.ram.write(0x10, fullyKnown(value))
-		key.registers.ram.written = [4]uint64{}
-		key.registers.ram.supplied[0] = 1 << 0x10
+		key.registers.ram.written = ramInputs{}
+		key.registers.ram.supplied.zero[0] = 1 << 0x10
 		result := ex.widenRAMInputs(key)
 		ex.contexts[result] = len(ex.contexts)
 		assert.Equal(t, value < widenLimit, result.registers.ram.read(0x10).known())
@@ -182,10 +182,10 @@ func TestRAMInputsKeepFullZeroPage(t *testing.T) {
 	var inputs ramInputs
 	for address := range 256 {
 		var input ramInputs
-		input[address/64] = uint64(1) << (address % 64)
+		input.zero[address/64] = uint64(1) << (address % 64)
 		ex.dependRAM(0, input)
-		inputs[address/64] |= input[address/64]
-		caller.ram.write(byte(address), fullyKnown(byte(address)))
+		inputs.zero[address/64] |= input.zero[address/64]
+		caller.ram.write(uint16(address), fullyKnown(byte(address)))
 	}
 	assert.Equal(t, inputs, ex.ramNeeds[0xe100])
 	callee, ready := ex.callRegisters(0xe100, returnSite{
@@ -194,7 +194,7 @@ func TestRAMInputsKeepFullZeroPage(t *testing.T) {
 	})
 	assert.True(t, ready)
 	assert.Equal(t, caller.ram.values, callee.ram.values)
-	assert.Equal(t, [4]uint64{}, callee.ram.written)
+	assert.Equal(t, ramInputs{}, callee.ram.written)
 	assert.Equal(t, inputs, callee.ram.supplied)
 	assert.Equal(t, caller.ram, composeRegisters(caller, callee).ram)
 }

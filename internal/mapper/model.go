@@ -109,7 +109,10 @@ func mmcLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 		return nil, fmt.Errorf("invalid PRG size %d for mapper %d: expected a power of two from 32 to %d KiB", size, cart.Mapper, limit/1024)
 	}
 	if cart.Mapper == 1 {
-		return mmc1{size: size}, nil
+		return mmc1{
+			size:  size,
+			snrom: len(cart.CHR) <= 0x2000,
+		}, nil
 	}
 	if cart.Mapper == 9 || cart.Mapper == 10 {
 		bankSize := 0x2000

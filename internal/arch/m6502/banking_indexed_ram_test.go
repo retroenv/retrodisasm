@@ -15,12 +15,12 @@ func TestUnknownIndexedStoresKeepUnrelatedZeroPage(t *testing.T) {
 			base uint16
 			keep bool
 		}{
-			{base: 0x00ff},
+			{base: 0x00ff, keep: true},
 			{base: 0x0100, keep: true},
 			{base: 0x0679, keep: true},
 			{base: 0x0700, keep: true},
-			{base: 0x0701},
-			{base: 0x08ff},
+			{base: 0x0701, keep: true},
+			{base: 0x08ff, keep: true},
 			{base: 0x0900, keep: true},
 			{base: 0x0fff},
 			{base: 0x17ff},
@@ -28,12 +28,12 @@ func TestUnknownIndexedStoresKeepUnrelatedZeroPage(t *testing.T) {
 			{base: 0x6000, keep: true},
 			{base: 0x8000, keep: true},
 			{base: 0xff00, keep: true},
-			{base: 0xff01},
+			{base: 0xff01, keep: true},
 			{base: 0xffff},
 		} {
 			var regs registers
 			regs.ram.write(0x0e, fullyKnown(3))
-			regs.ram.supplied = ramInputs{1 << 14}
+			regs.ram.supplied = ramInputs{zero: [4]uint64{1 << 14}}
 			ins := flowInstruction{
 				op:      cpu6502.Opcodes[opcode],
 				operand: test.base,
@@ -43,11 +43,12 @@ func TestUnknownIndexedStoresKeepUnrelatedZeroPage(t *testing.T) {
 				regs.ram.write(0xff, fullyKnown(byte(test.base)))
 				regs.ram.write(0, fullyKnown(byte(test.base>>8)))
 			}
-			want := unknownRAM()
+			want := knownByte{}
 			if test.keep {
-				want = regs.ram
+				want = fullyKnown(3)
 			}
-			assert.Equal(t, want, ins.apply(nil, mapper.Snapshot{}, regs).ram,
+			result := ins.apply(nil, mapper.Snapshot{}, regs)
+			assert.Equal(t, want, result.ram.read(0x0e),
 				"opcode %02x, base %04x", opcode, test.base)
 		}
 	}

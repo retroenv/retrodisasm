@@ -108,7 +108,7 @@ func (ins flowInstruction) apply(mem *mapper.Mapper, state mapper.Snapshot, regs
 	regs = ins.applyRegisters(regs, value)
 	regs.nz = ins.flagValue(before, regs, value)
 	regs.carry = ins.carryValue(before, value)
-	regs.ram = ins.applyRAM(before)
+	regs.ram = ins.applyRAM(mem, state, before)
 	regs.stack = ins.applyStack(before)
 	return normalizeRegisters(regs)
 }

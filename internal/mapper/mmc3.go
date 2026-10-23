@@ -7,6 +7,7 @@ const (
 	mmc3R6
 	mmc3R7
 	mmc3Swap
+	mmc3RAM
 )
 
 const mmc3SwapMode = 0x40
@@ -62,7 +63,7 @@ func (mm mmc3) Origin(bank int) uint16 {
 // fixed by the hardware.
 func (mm mmc3) PowerOn() Snapshot {
 	var state Snapshot
-	for _, register := range []int{mmc3Target, mmc3R6, mmc3R7, mmc3Swap} {
+	for _, register := range []int{mmc3Target, mmc3R6, mmc3R7, mmc3Swap, mmc3RAM} {
 		state = state.withUnknown(register)
 	}
 	return state
@@ -115,7 +116,7 @@ func (mm mmc3) Seed(index int) Snapshot {
 	} else {
 		state.registers[mmc3R7] = byte(index - count)
 	}
-	return state
+	return state.withUnknown(mmc3RAM)
 }
 
 func (mm mmc3) SeedCount() int { return 2 * (mm.size / 0x2000) }
@@ -142,6 +143,9 @@ func (mm mmc3) Windows(state Snapshot) windowSet {
 
 func (mm mmc3) Write(state Snapshot, address uint16, value byte) (Snapshot, bool) {
 	switch address & 0xe001 {
+	case 0xa001:
+		state = state.with(mmc3RAM, value&0xc0)
+
 	case 0x8000:
 		state = state.with(mmc3Target, value&7)
 		state = state.with(mmc3Swap, value&mmc3SwapMode)
@@ -167,6 +171,12 @@ func (mm mmc3) Write(state Snapshot, address uint16, value byte) (Snapshot, bool
 // each such write would select all banks of the ROM.
 func (mm mmc3) WritePartial(state Snapshot, address uint16, value, mask byte) (Snapshot, bool) {
 	switch address & 0xe001 {
+	case 0xa001:
+		if mask&0xc0 == 0xc0 {
+			return mm.Write(state, address, value)
+		}
+		return state.withUnknown(mmc3RAM), true
+
 	case 0x8000:
 		if mask&7 == 7 {
 			state = state.with(mmc3Target, value&7)

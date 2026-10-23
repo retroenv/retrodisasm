@@ -28,8 +28,8 @@ func TestRAMConstantsJoinAndCapacity(t *testing.T) {
 	assert.Equal(t, knownByte{}, left.read(0x14))
 	assert.Equal(t, fullyKnown(0xe7), left.read(0x15))
 	for address := byte(0); address < 20; address++ {
-		left.write(address, fullyKnown(address))
-		assert.Equal(t, fullyKnown(address), left.read(address))
+		left.write(uint16(address), fullyKnown(address))
+		assert.Equal(t, fullyKnown(address), left.read(uint16(address)))
 	}
 }
 

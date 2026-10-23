@@ -337,6 +337,7 @@ func (m *Mapper) ReadSnapshot(state Snapshot, address uint16) (byte, bool) {
 func (m *Mapper) NewTrace(state Snapshot) *Mapper {
 	next := &Mapper{
 		layout:          m.layout,
+		ramSize:         m.ramSize,
 		addressShifts:   m.addressShifts,
 		bankWindowSize:  m.bankWindowSize,
 		codeBaseAddress: m.codeBaseAddress,
