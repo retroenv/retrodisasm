@@ -69,6 +69,8 @@ Jump-table discovery can add entries for the next round, up to eight rounds.
 Output contains each physical bank once, also with `-split-banks`. Labels in
 banked ROMs get a `_bankN_atXXXX` suffix. If mappings disagree about a
 byte range, the output keeps the original bytes and adds a comment.
+Names from other views that point inside a decoded instruction become
+address constants. They do not divide that instruction into byte records.
 
 CDL data and configured code ranges also provide entry points. Annotation
 addresses apply to every mapping; bank-specific annotations are not supported.

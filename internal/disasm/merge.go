@@ -251,8 +251,13 @@ func collectLabels(bank *program.PRGBank) []bankLabel {
 }
 
 // applyLabels adds the names to the offsets of the bank. A name that the
-// offset already has is not added again.
+// offset already has is not added again. Imported names inside decoded
+// instructions become address constants and do not split the instructions.
 func applyLabels(bank *program.PRGBank, labels []bankLabel) {
+	if len(labels) == 0 {
+		return
+	}
+	operands := instructionOperands(bank)
 	for _, label := range labels {
 		if label.index >= len(bank.Offsets) {
 			continue
@@ -262,6 +267,10 @@ func applyLabels(bank *program.PRGBank, labels []bankLabel) {
 			if name == info.Label || slices.Contains(info.Aliases, name) {
 				continue
 			}
+			if operands[label.index] {
+				bank.Constants[name] = bank.BaseAddress + uint16(label.index)
+				continue
+			}
 			if info.Label == "" {
 				info.Label = name
 			} else {
@@ -269,6 +278,20 @@ func applyLabels(bank *program.PRGBank, labels []bankLabel) {
 			}
 		}
 	}
+}
+
+func instructionOperands(bank *program.PRGBank) []bool {
+	operands := make([]bool, len(bank.Offsets))
+	for i, info := range bank.Offsets {
+		if info.Code == "" {
+			continue
+		}
+		end := min(i+len(info.Data), len(operands))
+		for j := i + 1; j < end; j++ {
+			operands[j] = true
+		}
+	}
+	return operands
 }
 
 func copyInto(target map[int]map[string]uint16, id int, values map[string]uint16) {

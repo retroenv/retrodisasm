@@ -38,6 +38,55 @@ func TestMergerTakesCodeFromOwnedViews(t *testing.T) {
 	assert.Equal(t, "Other", result.PRG[1].Offsets[1].Label)
 }
 
+func TestMergerKeepsInstructionWithImportedOperandLabels(t *testing.T) {
+	data := []byte{0xad, 0, 0x20}
+	first := mergeProgram(
+		mergeBank(0, 0x8000, 0, data),
+		mergeBank(1, 0xc000, 3, []byte{0x60}),
+	)
+	setCode(first.PRG[0], 0, "lda $2000", 3)
+	first.PRG[0].Offsets[0].Label = "Entry"
+	second := mergeProgram(
+		mergeBank(0, 0x8000, 0, data),
+		mergeBank(1, 0xc000, 3, []byte{0x60}),
+	)
+	second.PRG[0].Offsets[0].Label = "OtherEntry"
+	second.PRG[0].Offsets[1].Label = "OperandLow"
+	second.PRG[0].Offsets[1].Aliases = []string{"OperandAlias"}
+	second.PRG[0].Offsets[2].Label = "OperandHigh"
+	setCode(second.PRG[1], 0, "rts", 1)
+
+	merger := newProgramMerger()
+	merger.add(first, viewKey(0, 0x8000), 0, 0)
+	merger.add(second, viewKey(1, 0xc000), 0, 0)
+	result := merger.result([]byte{0xad, 0, 0x20, 0x60})
+	bank := result.PRG[0]
+	assert.Equal(t, "lda $2000", bank.Offsets[0].Code)
+	assert.Equal(t, data, bank.Offsets[0].Data)
+	assert.Equal(t, "Entry", bank.Offsets[0].Label)
+	assert.Equal(t, []string{"OtherEntry"}, bank.Offsets[0].Aliases)
+	assert.Equal(t, uint16(0x8001), bank.Constants["OperandLow"])
+	assert.Equal(t, uint16(0x8001), bank.Constants["OperandAlias"])
+	assert.Equal(t, uint16(0x8002), bank.Constants["OperandHigh"])
+	for _, offset := range bank.Offsets[1:] {
+		assert.Empty(t, offset.Label)
+		assert.Empty(t, offset.Aliases)
+		assert.Empty(t, offset.Data)
+	}
+}
+
+func TestMergerKeepsImportedDataLabels(t *testing.T) {
+	bank := mergeBank(0, 0x8000, 0, []byte{1, 2, 3})
+	bank.Offsets[0].Data = []byte{1, 2, 3}
+	bank.Offsets[1].Data = nil
+	bank.Offsets[2].Data = nil
+	applyLabels(bank, []bankLabel{{index: 1, names: []string{"DataByte"}}})
+	splitLabeledRecords(bank)
+	assert.Equal(t, "DataByte", bank.Offsets[1].Label)
+	assert.Equal(t, []byte{2}, bank.Offsets[1].Data)
+	assert.Empty(t, bank.Constants)
+}
+
 func TestMergerWritesBankAtOriginWithMostCode(t *testing.T) {
 	// The bank is written at the origin with the most code. The labels of
 	// the view at the other origin become constants.
