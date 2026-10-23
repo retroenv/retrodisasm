@@ -30,8 +30,9 @@ const (
 	// emulated code show that a higher limit finds no more code.
 	widenLimit = 2
 
-	// plausibleInstructions is the number of instructions that plausibleCode decodes.
-	plausibleInstructions = 16
+	// plausibleInstructions bounds each code probe. Pointer tables can decode
+	// as more than 16 valid instructions before an invalid opcode appears.
+	plausibleInstructions = 64
 
 	prgStartAddress = 0x8000
 	windowSize      = 0x2000
@@ -184,13 +185,7 @@ type mappingExplorer struct {
 	marks map[callEntry]mapper.LocationKind // entries and calls of the static analysis
 	stops map[stopKey]uint8                 // windows that each mapper write changes
 
-	// bankEntries are code addresses that code in another window calls or
-	// jumps to, in order of discovery. Other banks of the window can hold
-	// code at the same address.
-	bankEntries     []callEntry
-	bankEntrySet    set.Set[callEntry]
-	crossCallTarget set.Set[uint16] // functions that code in another window calls
-	callTarget      set.Set[uint16] // functions that a jsr calls
+	callTarget set.Set[uint16] // functions that a jsr calls
 
 	contexts  map[callKey]int
 	summaries []*callSummary
@@ -225,9 +220,7 @@ func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopA
 		views:            mem.NewViewBuilder(),
 		marks:            make(map[callEntry]mapper.LocationKind),
 		stops:            make(map[stopKey]uint8),
-		bankEntrySet:     set.New[callEntry](),
 		callTarget:       set.New[uint16](),
-		crossCallTarget:  set.New[uint16](),
 		contexts:         make(map[callKey]int),
 		demands:          make(map[int][]demand),
 		demandSet:        set.New[demandKey](),
@@ -314,9 +307,6 @@ func (ex *mappingExplorer) step(work flowWork) {
 	}
 	if ex.isCallEntry(loc) {
 		ex.mark(loc.state, loc.pc, mapper.CallLocation)
-		if ex.crossCallTarget.Contains(loc.pc) {
-			ex.addBankEntry(loc.state, loc.pc)
-		}
 	}
 
 	next := loc
@@ -574,51 +564,8 @@ func (ex *mappingExplorer) enqueueFrom(loc, next flowLocation, regs registers) {
 	if next.pc/windowSize != loc.pc/windowSize {
 		next.state = ex.mem.ForgetGuesses(next.state, next.pc)
 		ex.mark(next.state, next.pc, mapper.EntryLocation)
-		if _, mapped := ex.mem.ReadSnapshot(next.state, next.pc); mapped {
-			ex.addBankEntry(next.state, next.pc)
-		}
 	}
 	ex.enqueue(next, regs)
-}
-
-// addBankEntry records a code address that code in another window calls or
-// jumps to.
-func (ex *mappingExplorer) addBankEntry(state mapper.Snapshot, address uint16) {
-	entry := callEntry{
-		state: state.WithoutInherited(),
-		pc:    address,
-	}
-	if !ex.bankEntrySet.Contains(entry) {
-		ex.bankEntrySet.Add(entry)
-		ex.bankEntries = append(ex.bankEntries, entry)
-	}
-}
-
-// exploreBankEntries explores the bank entries in the other banks that their
-// windows can hold. Programs call the same address in different banks, for
-// example a jump table at the start of each bank, with bank numbers that the
-// exploration does not know. Only banks that hold plausible code at the
-// address are explored.
-func (ex *mappingExplorer) exploreBankEntries(ctx context.Context) error {
-	for i := 0; i < len(ex.bankEntries) && !ex.limited; i++ {
-		entry := ex.bankEntries[i]
-		for _, state := range ex.mem.BankAlternatives(entry.state, entry.pc) {
-			if !ex.plausibleCode(state, entry.pc) {
-				continue
-			}
-			ex.mark(state, entry.pc, mapper.EntryLocation)
-			ex.enqueue(flowLocation{
-				context: rootContext,
-				state:   state,
-				pc:      entry.pc,
-				branch:  true,
-			}, registers{})
-		}
-		if err := ex.explore(ctx); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // jump analyzes the code at a jump target like a function. Code that many
@@ -629,9 +576,6 @@ func (ex *mappingExplorer) jump(loc flowLocation, target uint16, regs registers)
 	if target/windowSize != loc.pc/windowSize {
 		state = ex.mem.ForgetGuesses(state, target)
 		ex.mark(state, target, mapper.EntryLocation)
-		if _, mapped := ex.mem.ReadSnapshot(state, target); mapped {
-			ex.addBankEntry(state, target)
-		}
 	}
 	ex.callFrom(target, returnSite{
 		context:   loc.context,
@@ -646,9 +590,6 @@ func (ex *mappingExplorer) jump(loc flowLocation, target uint16, regs registers)
 // The exits of the analysis continue at the return site of every caller.
 func (ex *mappingExplorer) call(loc flowLocation, returnPC, target uint16, regs registers) {
 	ex.callTarget.Add(target)
-	if target/windowSize != loc.pc/windowSize {
-		ex.crossCallTarget.Add(target)
-	}
 	ex.callFrom(target, returnSite{
 		context:   loc.context,
 		pc:        returnPC,

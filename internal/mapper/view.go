@@ -236,52 +236,6 @@ func (m *Mapper) ResolveROM(state Snapshot, address uint16, physical int) []Snap
 	return states
 }
 
-// BankAlternatives returns the states that hold another bank in the window of
-// the address. The other windows keep their banks, so that a register that
-// selects a mode keeps its value. Only one bank register changes: the one
-// that gives the most alternatives.
-// Alternative bank numbers are guesses, not values that the program writes.
-func (m *Mapper) BankAlternatives(state Snapshot, address uint16) []Snapshot {
-	if m.layout == nil {
-		return nil
-	}
-	current := m.Mapping(state)
-	physical, ok := current.Physical(address)
-	if !ok {
-		return nil
-	}
-	var start, end int
-	for _, win := range m.layout.Windows(state) {
-		if int(address) >= int(win.address) && int(address) < int(win.address)+win.size {
-			start, end = int(win.address)/0x2000, (int(win.address)+win.size)/0x2000
-		}
-	}
-
-	var best []Snapshot
-	for register := range len(state.registers) {
-		if m.layout.BankRegisters()&(1<<register) == 0 || !state.known(register) {
-			continue
-		}
-		var alternatives []Snapshot
-		for _, candidate := range m.ResolveGuess(state.withUnknown(register), address) {
-			mapping := m.Mapping(candidate)
-			other, ok := mapping.Physical(address)
-			if !ok || other == physical {
-				continue
-			}
-			changed := mapping.Changed(current)
-			window := uint8(1<<end - 1<<start)
-			if changed&^window == 0 {
-				alternatives = append(alternatives, candidate)
-			}
-		}
-		if len(alternatives) > len(best) {
-			best = alternatives
-		}
-	}
-	return best
-}
-
 // WithoutInherited returns the state with unknown values in place of the
 // registers that hold the value of the caller of a function.
 func (s Snapshot) WithoutInherited() Snapshot {

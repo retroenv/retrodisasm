@@ -269,15 +269,6 @@ func (ar *Arch6502) explore(ctx context.Context, mem *mapper.Mapper,
 	if err := ex.exploreInterrupts(ctx); err != nil {
 		return nil, err
 	}
-	// The bank entries can change the states that the interrupt handlers
-	// start in.
-	if err := ex.exploreBankEntries(ctx); err != nil {
-		return nil, err
-	}
-	if err := ex.exploreInterrupts(ctx); err != nil {
-		return nil, err
-	}
-
 	// The emulated code starts are only marked, so that the analysis of their
 	// views follows them. The exploration does not follow them: their
 	// registers are unknown, and bank guesses would add false entries. The

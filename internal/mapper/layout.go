@@ -131,11 +131,11 @@ func (m *Mapper) ForgetGuesses(state Snapshot, address uint16) Snapshot {
 	return state
 }
 
-// ResolveBound returns the states that map the address, like ResolveState.
+// ResolveBound returns the states that map the address, like ResolveGuess.
 // The registers in mask that get a value are bound, because the value is a
 // guess of the unknown value of the caller.
 func (m *Mapper) ResolveBound(state Snapshot, address uint16, mask uint8) []Snapshot {
-	states := m.ResolveState(state, address)
+	states := m.ResolveGuess(state, address)
 	guessed := mask & state.unknown &^ state.inherited
 	for i, candidate := range states {
 		states[i].bound |= guessed &^ candidate.unknown

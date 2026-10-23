@@ -1,6 +1,7 @@
 package m6502
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/retroenv/retrodisasm/internal/mapper"
@@ -103,6 +104,14 @@ func TestPlausibleCodeChecksBranchTargets(t *testing.T) {
 	// A loop must not exceed the instruction budget.
 	assertPlausibleCode(t, []byte{0xd0, 0xfe, 0x60}, nil, true)
 	assertPlausibleCode(t, []byte{0xd0, 0xfe, 0x00}, nil, false)
+}
+
+func TestPlausibleCodeRejectsLongPointerDataPrefix(t *testing.T) {
+	// A table of $80xx pointers can decode as a sequence of indirect stores.
+	// The first invalid opcode can occur after the first 16 instructions.
+	data := bytes.Repeat([]byte{0x81, 0x80}, 18)
+	data = append(data, 0x02)
+	assertPlausibleCode(t, data, nil, false)
 }
 
 func assertPlausibleCode(t *testing.T, entry, target []byte, want bool) {

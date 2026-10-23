@@ -50,10 +50,8 @@ func TestExploreMMC1SerialWrites(t *testing.T) {
 	copy(cart.PRG[len(cart.PRG)-4:], []byte{0, 0xc0, 0, 0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 	// Serial latch states with unchanged windows must not duplicate traces.
-	// The power-on mapping and the mapping of bank 2 are the mappings of the
-	// program. The jump target $8000 is also a bank entry, and bank 3 holds
-	// plausible code at $8000, so the exploration also tries bank 3.
-	assert.Len(t, ex.traces, 3)
+	// Only the power-on mapping and the selected bank 2 are reachable.
+	assert.Len(t, ex.traces, 2)
 	assert.True(t, markedEntry(mem, ex, lowerBank(2*0x4000), 0xc015))
 
 	// Only the fifth serial write changes a window.
@@ -327,6 +325,38 @@ func TestExploreUnknownBankSkipsKIL(t *testing.T) {
 	copy(cart.PRG[2*0x2000:], []byte{0xa9, 1, 0x60}) // lda #1, rts
 	copy(cart.PRG[3*0x2000:], []byte{0x02, 0x60})    // kil, rts
 
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+	assert.True(t, markedEntry(mem, ex, lowerBank(2*0x2000), 0x8000))
+	assert.False(t, markedEntry(mem, ex, lowerBank(3*0x2000), 0x8000))
+}
+
+func TestExploreUnknownCallerBankDoesNotBecomeKnown(t *testing.T) {
+	cart := mmc3TestCart([]byte{
+		0xa9, 6, 0x8d, 0, 0x80, // Select the swap mode, but not the bank.
+		0x20, 0, 0x80, 0x40,
+	})
+	copy(cart.PRG[2*0x2000:], []byte{0xa9, 1, 0x60})
+	_, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+	found := false
+	for _, view := range ex.results().Views {
+		if view.Bank == 2 && view.Origin == 0x8000 {
+			found = true
+			assert.NotEmpty(t, view.Code)
+			assert.Equal(t, 0, view.Known)
+		}
+	}
+	assert.True(t, found)
+}
+
+func TestExploreKnownBankDoesNotInventOtherBanks(t *testing.T) {
+	cart := mmc3TestCart([]byte{
+		0xa9, 6, 0x8d, 0, 0x80,
+		0xa9, 2, 0x8d, 1, 0x80,
+		0x20, 0, 0x80, 0x40,
+	})
+	copy(cart.PRG[2*0x2000:], []byte{0xa9, 1, 0x60})
+	// These bytes decode as code, but no bank write selects them.
+	copy(cart.PRG[3*0x2000:], []byte{0xa9, 2, 0x60})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 	assert.True(t, markedEntry(mem, ex, lowerBank(2*0x2000), 0x8000))
 	assert.False(t, markedEntry(mem, ex, lowerBank(3*0x2000), 0x8000))
