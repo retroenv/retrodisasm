@@ -88,6 +88,11 @@ func (m *Mapper) ResolveState(state Snapshot, address uint16) []Snapshot {
 	if _, ok := m.ReadSnapshot(state, address); ok || m.layout == nil {
 		return []Snapshot{state}
 	}
+	// The supported NES layouts map PRG ROM only at $8000 and above.
+	// RAM and I/O reads do not need a PRG bank from the caller.
+	if address < 0x8000 {
+		return nil
+	}
 	return m.layout.Resolve(state, address)
 }
 
