@@ -19,6 +19,22 @@ func (mm mmc3) BankRegisters() uint8 { return 1<<mmc3R6 | 1<<mmc3R7 | 1<<mmc3Swa
 
 func (mm mmc3) InheritRegisters() uint8 { return 1<<mmc3Target | 1<<mmc3R6 | 1<<mmc3R7 }
 
+func (mm mmc3) ReadRegisters(state Snapshot, address uint16) uint8 {
+	if address < 0x8000 || address >= 0xe000 {
+		return 0
+	}
+	if address >= 0xa000 && address < 0xc000 {
+		return 1 << mmc3R7
+	}
+	if !state.known(mmc3Swap) {
+		return 1<<mmc3Swap | 1<<mmc3R6
+	}
+	if (address < 0xa000) == (state.registers[mmc3Swap] == 0) {
+		return 1 << mmc3R6
+	}
+	return 0
+}
+
 // WriteReads returns the bank select target for bank data writes.
 func (mm mmc3) WriteReads(address uint16, _, _ byte) uint8 {
 	if address&0xe001 == 0x8001 {

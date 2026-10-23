@@ -21,6 +21,20 @@ func (mm mmc1) BankRegisters() uint8 { return 1<<mmc1Control | 1<<mmc1PRG }
 
 func (mm mmc1) InheritRegisters() uint8 { return 1<<mmc1PRG | 1<<mmc1Shift | 1<<mmc1Count }
 
+func (mm mmc1) ReadRegisters(state Snapshot, address uint16) uint8 {
+	if address < 0x8000 {
+		return 0
+	}
+	if !state.known(mmc1Control) {
+		return 1<<mmc1Control | 1<<mmc1PRG
+	}
+	mode := (state.registers[mmc1Control] >> 2) & 3
+	if mode == 2 && address < 0xc000 || mode == 3 && address >= 0xc000 {
+		return 0
+	}
+	return 1 << mmc1PRG
+}
+
 // WriteReads returns the serial latch for serial writes. A reset write does
 // not use the latch.
 func (mm mmc1) WriteReads(address uint16, value, mask byte) uint8 {

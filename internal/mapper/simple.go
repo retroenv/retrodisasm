@@ -30,6 +30,13 @@ func (sm simpleModel) BankRegisters() uint8 {
 
 func (sm simpleModel) InheritRegisters() uint8 { return sm.BankRegisters() }
 
+func (sm simpleModel) ReadRegisters(_ Snapshot, address uint16) uint8 {
+	if address < 0x8000 || sm.mode == switchLower && address >= 0xc000 {
+		return 0
+	}
+	return sm.BankRegisters()
+}
+
 func (sm simpleModel) WriteReads(uint16, byte, byte) uint8 { return 0 }
 
 func (sm simpleModel) BankSize() int {

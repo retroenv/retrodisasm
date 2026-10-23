@@ -250,14 +250,13 @@ func (m *Mapper) Bind(state, caller Snapshot, mask uint8) Snapshot {
 // Depends returns the inherited registers that select the window of the
 // address. The value of the caller is necessary to read the address.
 func (m *Mapper) Depends(state Snapshot, address uint16) uint8 {
-	if state.inherited == 0 {
+	if state.inherited == 0 || m.layout == nil || address < 0x8000 {
 		return 0
 	}
-	var depends uint8
-	for _, candidate := range m.ResolveState(state, address) {
-		depends |= state.inherited &^ candidate.unknown
+	if _, mapped := m.ReadSnapshot(state, address); mapped {
+		return 0
 	}
-	return depends
+	return state.inherited & m.layout.ReadRegisters(state, address)
 }
 
 // WriteDepends returns the inherited registers that a register write of a

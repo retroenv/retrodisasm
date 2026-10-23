@@ -25,6 +25,7 @@ type windowSet [4]window
 // effect of later register writes. Registers that select a mode are not
 // inherited, because programs keep them constant. WriteReads returns the
 // latch registers that a write of a value with the known bits in mask uses.
+// ReadRegisters returns the registers that can select the read address.
 type model interface {
 	BankRegisters() uint8
 	InheritRegisters() uint8
@@ -33,6 +34,7 @@ type model interface {
 	BusConflicts() bool
 	Origin(bank int) uint16
 	PowerOn() Snapshot
+	ReadRegisters(Snapshot, uint16) uint8
 	Resolve(Snapshot, uint16) []Snapshot
 	Seed(index int) Snapshot
 	SeedCount() int

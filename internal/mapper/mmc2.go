@@ -13,6 +13,13 @@ func (mm mmc2) BankRegisters() uint8 { return 1 << mmc2Bank }
 
 func (mm mmc2) InheritRegisters() uint8 { return mm.BankRegisters() }
 
+func (mm mmc2) ReadRegisters(_ Snapshot, address uint16) uint8 {
+	if address < 0x8000 || int(address) >= 0x8000+mm.bankSize {
+		return 0
+	}
+	return 1 << mmc2Bank
+}
+
 func (mm mmc2) WriteReads(uint16, byte, byte) uint8 { return 0 }
 
 func (mm mmc2) BankSize() int { return mm.bankSize }
