@@ -154,8 +154,9 @@ type stopKey struct {
 // value, which can occur at most once for each register.
 //
 // A function analysis inherits the bank registers, latches, and CPU registers
-// of its callers. A function that writes an inherited CPU register value to a
-// mapper register depends on the value. The analysis then stops on that path,
+// of its callers. A function depends on an inherited CPU value when it writes
+// the value to a mapper register or uses it in an indirect address. Zero-page
+// stores retain references to these CPU values. The analysis stops on that path,
 // and the callers call the function again with the value. The dependencies of
 // a function only grow, so that each function is analyzed for a small number
 // of entry states.
@@ -325,6 +326,11 @@ func (ex *mappingExplorer) step(work flowWork) {
 	next := loc
 	next.pc += uint16(ins.size)
 	next.branch = false
+
+	if needs := ins.indirectCPUDepends(work.registers); needs != 0 {
+		ex.depend(loc.context, needs)
+		return
+	}
 
 	if address, value, known := ins.store(work.registers); known {
 		if _, handled := ex.mem.Write(loc.state, address, value.value); handled {

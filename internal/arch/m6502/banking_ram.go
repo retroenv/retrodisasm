@@ -5,10 +5,11 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-// ramConstants keeps up to eight zero-page constants in address order.
-// An empty slot has no known bits. When the array is full, a new address
-// clears the old constants. A call starts with no RAM constants. The written
-// bits record all possible writes, including writes with unknown values.
+// ramConstants keeps up to eight zero-page values in address order.
+// Values can be constants or references to CPU registers at function entry.
+// When the array is full, a new address clears the old values. A call starts
+// with no RAM values. The written bits record all possible writes, including
+// writes with unknown values.
 type ramConstants struct {
 	values  [8]ramConstant
 	written [4]uint64
@@ -21,7 +22,7 @@ type ramConstant struct {
 
 func (ram *ramConstants) read(address byte) knownByte {
 	for _, entry := range ram.values {
-		if entry.value.mask != 0 && entry.address == address {
+		if entry.value != (knownByte{}) && entry.address == address {
 			return entry.value
 		}
 	}
@@ -30,13 +31,12 @@ func (ram *ramConstants) read(address byte) knownByte {
 
 func (ram *ramConstants) write(address byte, value knownByte) {
 	ram.written[address/64] |= uint64(1) << (address % 64)
-	value.from = noEntry
 	value.value &= value.mask
 	values := &ram.values
 	for i, entry := range values {
-		if entry.value.mask == 0 || entry.address >= address {
-			if entry.value.mask != 0 && entry.address == address {
-				if value.mask == 0 {
+		if entry.value == (knownByte{}) || entry.address >= address {
+			if entry.value != (knownByte{}) && entry.address == address {
+				if value == (knownByte{}) {
 					copy(values[i:], values[i+1:])
 					values[len(values)-1] = ramConstant{}
 				} else {
@@ -44,10 +44,10 @@ func (ram *ramConstants) write(address byte, value knownByte) {
 				}
 				return
 			}
-			if value.mask == 0 {
+			if value == (knownByte{}) {
 				return
 			}
-			if values[len(values)-1].value.mask != 0 {
+			if values[len(values)-1].value != (knownByte{}) {
 				break
 			}
 			copy(values[i+1:], values[i:len(values)-1])
@@ -58,7 +58,7 @@ func (ram *ramConstants) write(address byte, value knownByte) {
 			return
 		}
 	}
-	if value.mask != 0 {
+	if value != (knownByte{}) {
 		*values = [8]ramConstant{{address: address, value: value}}
 	}
 }
@@ -66,7 +66,7 @@ func (ram *ramConstants) write(address byte, value knownByte) {
 func (ram *ramConstants) join(other ramConstants) ramConstants {
 	var result ramConstants
 	for _, entry := range ram.values {
-		if entry.value.mask != 0 {
+		if entry.value != (knownByte{}) {
 			result.write(entry.address, joinKnown(entry.value, other.read(entry.address)))
 		}
 	}
@@ -81,12 +81,12 @@ func (ram *ramConstants) join(other ramConstants) ramConstants {
 func (ram *ramConstants) afterCall(exit ramConstants) ramConstants {
 	var result ramConstants
 	for _, entry := range ram.values {
-		if entry.value.mask != 0 && exit.written[entry.address/64]&(uint64(1)<<(entry.address%64)) == 0 {
+		if entry.value != (knownByte{}) && exit.written[entry.address/64]&(uint64(1)<<(entry.address%64)) == 0 {
 			result.write(entry.address, entry.value)
 		}
 	}
 	for _, entry := range exit.values {
-		if entry.value.mask != 0 {
+		if entry.value != (knownByte{}) {
 			result.write(entry.address, entry.value)
 		}
 	}
@@ -146,6 +146,39 @@ func (ins flowInstruction) indirectAddress(regs registers) (uint16, bool) {
 		address += uint16(index.value)
 	}
 	return address, low.known() && high.known()
+}
+
+// indirectCPUDepends requests entry registers used in an indirect address.
+// Zero-page stores can retain these references until the address is used.
+func (ins flowInstruction) indirectCPUDepends(regs registers) dependency {
+	var values []knownByte
+	switch ins.op.Addressing {
+	case cpu6502.IndirectAddressing:
+		high := ins.operand&0xff00 | uint16(byte(ins.operand+1))
+		values = []knownByte{regs.readMemory(nil, mapper.Snapshot{}, ins.operand),
+			regs.readMemory(nil, mapper.Snapshot{}, high)}
+
+	case cpu6502.IndirectXAddressing, cpu6502.IndirectYAddressing:
+		pointer, index := byte(ins.operand), regs.y
+		if ins.op.Addressing == cpu6502.IndirectXAddressing {
+			index = regs.x
+			if !index.known() {
+				if index.from != noEntry {
+					return cpuDependency(index.from)
+				}
+				return 0
+			}
+			pointer += index.value
+		}
+		values = []knownByte{index, regs.ram.read(pointer), regs.ram.read(pointer + 1)}
+	}
+	var needs dependency
+	for _, value := range values {
+		if value.from != noEntry {
+			needs |= cpuDependency(value.from)
+		}
+	}
+	return needs
 }
 
 // jumpTarget reads a known indirect pointer with the 6502 page-wrap behavior.
