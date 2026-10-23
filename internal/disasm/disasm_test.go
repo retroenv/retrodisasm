@@ -673,7 +673,7 @@ func TestDisasmIndirectJmp(t *testing.T) {
 		0x6c, 0xce, 0x20, // jmp ($20CE)
 	}
 
-	expected := `Reset:                           ; jump engine detected
+	expected := `Reset:
         jmp ($20CE)                    ; $8000  6C CE 20
 `
 

@@ -24,14 +24,25 @@ func (ar *Arch6502) checkForJumpEngineJmp(jumpAddress uint16, offsetInfo *offset
 	}
 
 	contextOffsets, contextAddresses := ar.jumpEngine.JumpContextInfo(jumpAddress, offsetInfo)
+	if size := ar.inlineCallDataSize(offsetInfo.Context); size != 0 {
+		if err := ar.jumpEngine.HandleInlineCallers(offsetInfo.Context, size, ar.codeBaseAddress); err != nil {
+			return fmt.Errorf("handling inline call operands: %w", err)
+		}
+		return nil
+	}
 	contextSize := jumpAddress - offsetInfo.Context + 3
 	dataReferences, err := ar.jumpEngine.GetContextDataReferences(contextOffsets, contextAddresses, ar.codeBaseAddress)
 	if err != nil {
 		return fmt.Errorf("getting context data references: %w", err)
 	}
 
+	external := false
 	if len(dataReferences) > 1 {
-		ar.jumpEngine.GetFunctionTableReference(offsetInfo.Context, dataReferences)
+		external = ar.jumpEngine.GetFunctionTableReference(offsetInfo.Context, dataReferences)
+	}
+	inline := contextSize < jumpEngineMaxContextSize && ar.consumesReturnAddress(offsetInfo.Context, jumpAddress)
+	if !inline && !external {
+		return nil
 	}
 
 	ar.logger.Debug("Jump engine detected",
@@ -39,18 +50,56 @@ func (ar *Arch6502) checkForJumpEngineJmp(jumpAddress uint16, offsetInfo *offset
 		log.Uint16("code_size", contextSize),
 	)
 
-	// if code reaches this point, no branching instructions beside the final indirect jmp have been found
-	// in the function, this makes it likely a jump engine
-	ar.jumpEngine.AddJumpEngine(offsetInfo.Context)
+	ar.jumpEngine.AddJumpEngine(offsetInfo.Context, inline)
 
-	if contextSize < jumpEngineMaxContextSize {
+	if inline {
 		if err := ar.jumpEngine.HandleJumpEngineCallers(offsetInfo.Context, ar.codeBaseAddress); err != nil {
 			return fmt.Errorf("handling jump engine callers: %w", err)
 		}
 		return nil
 	}
-	offsetInfo.Comment = "jump engine detected"
+	if contextSize >= jumpEngineMaxContextSize {
+		offsetInfo.Comment = "jump engine detected"
+	}
 	return nil
+}
+
+// consumesReturnAddress checks a short linear dispatcher. Two unmatched
+// PLA instructions remove the JSR return address. A plain indirect jump
+// keeps that address and can return to the instruction after the call.
+func (ar *Arch6502) consumesReturnAddress(start, end uint16) bool {
+	depth := 0
+	for address := start; address < end; {
+		info := ar.mapper.OffsetInfo(address)
+		if info == nil || info.Opcode == nil || len(info.Data) == 0 || int(address)+len(info.Data) > int(end) {
+			return false
+		}
+		op := info.Opcode
+		ins := op.Instruction()
+		if ins.IsCall() || op.Addressing() == int(cpu6502.RelativeAddressing) {
+			return false
+		}
+		if _, terminal := cpu6502.NotExecutingFollowingOpcodeInstructions[ins.Name()]; terminal {
+			return false
+		}
+		switch ins.Name() {
+		case cpu6502.PhaName, cpu6502.PhpName:
+			depth++
+		case cpu6502.PlaName:
+			depth--
+
+		case cpu6502.PlpName:
+			if depth <= 0 {
+				return false
+			}
+			depth--
+
+		case cpu6502.TxsName, cpu6502.KilName:
+			return false
+		}
+		address += uint16(len(info.Data))
+	}
+	return depth <= -2
 }
 
 // checkForJumpEngineCall checks if the current instruction is a call into a jump engine function.

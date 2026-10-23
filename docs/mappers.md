@@ -36,6 +36,14 @@ If a state merge removes a bank value, the analysis requests that value from
 the callers again. Guessed banks use a bounded code check before they add
 new entry points.
 
+An indirect jump alone does not identify an inline jump table. A short
+dispatcher must remove the return address before bytes after its calls can
+be treated as table entries. External tables keep the normal call return.
+The analysis also recognizes call helpers that pull the return address,
+add two or three bytes, and push the adjusted address through X or Y.
+These calls have one inline target word and an optional extra byte. Code
+continues after these operands.
+
 Each exploration round has a limit of 1,048,576 control-flow locations. If this
 limit is reached, the tool logs a warning and uses the results found so far.
 Jump-table discovery can add entries for the next round, up to eight rounds.

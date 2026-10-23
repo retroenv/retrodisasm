@@ -65,6 +65,8 @@ type JumpEngine struct {
 	jumpEngines            set.Set[uint16]     // set of all jump engine functions addresses
 	jumpEngineCallers      []*jumpEngineCaller // jump engine caller tables to process
 	jumpEngineCallersAdded map[uint16]*jumpEngineCaller
+	inlineCalls            map[uint16]uint16 // function address to inline operand size
+	inlineCallers          set.Set[uint16]
 }
 
 func New(logger *log.Logger, ar architecture) *JumpEngine {
@@ -74,6 +76,8 @@ func New(logger *log.Logger, ar architecture) *JumpEngine {
 		jumpEngines:            set.New[uint16](),
 		jumpEngineCallers:      []*jumpEngineCaller{},
 		jumpEngineCallersAdded: map[uint16]*jumpEngineCaller{},
+		inlineCalls:            make(map[uint16]uint16),
+		inlineCallers:          set.New[uint16](),
 	}
 }
 
@@ -83,15 +87,22 @@ func (j *JumpEngine) InjectDependencies(deps Dependencies) {
 	j.mapper = deps.Mapper
 }
 
-// AddJumpEngine adds a jump engine function address to the list of jump engines.
-func (j *JumpEngine) AddJumpEngine(address uint16) {
-	j.jumpEngines.Add(address)
+// AddJumpEngine marks a dispatcher. Only an inline table replaces the code
+// after each call with function pointers.
+func (j *JumpEngine) AddJumpEngine(address uint16, inline bool) {
+	info := j.mapper.OffsetInfo(address)
+	info.LabelComment = "jump engine detected"
+	info.SetType(program.JumpEngine)
+	if inline {
+		j.jumpEngines.Add(address)
+	}
 }
 
-// GetFunctionTableReference detects a jump engine function context and its function table.
+// GetFunctionTableReference records adjacent ROM references as a function
+// table. It returns false when the references do not identify a table.
 // TODO use jump address as key to be able to handle large function
 // contexts containing multiple jump engines
-func (j *JumpEngine) GetFunctionTableReference(context uint16, dataReferences []uint16) {
+func (j *JumpEngine) GetFunctionTableReference(context uint16, dataReferences []uint16) bool {
 	// if there are multiple data references just look at the last 2
 	if len(dataReferences) > 2 {
 		dataReferences = dataReferences[len(dataReferences)-2:]
@@ -110,7 +121,7 @@ func (j *JumpEngine) GetFunctionTableReference(context uint16, dataReferences []
 	// the access to the function tables can be done using the same address and an incremented x register
 	// or to an incremented address and the same x register
 	if referenceDistance != 0 && referenceDistance != 1 {
-		return
+		return false
 	}
 
 	jumpEngine := &jumpEngineCaller{}
@@ -118,6 +129,7 @@ func (j *JumpEngine) GetFunctionTableReference(context uint16, dataReferences []
 	j.jumpEngineCallers = append(j.jumpEngineCallers, jumpEngine)
 
 	j.jumpEngineCallersAdded[context].tableStartAddress = smallestReference
+	return true
 }
 
 // GetContextDataReferences parse all instructions of the function context until the jump
@@ -184,6 +196,9 @@ func (j *JumpEngine) JumpContextInfo(jumpAddress uint16,
 
 // HandleJumpEngineDestination processes a newly detected jump engine destination.
 func (j *JumpEngine) HandleJumpEngineDestination(caller, destination, codeBaseAddress uint16) error {
+	if size, ok := j.inlineCalls[destination]; ok {
+		return j.handleInlineCaller(caller, size, codeBaseAddress)
+	}
 	if j.jumpEngines.Contains(destination) {
 		return j.handleJumpEngineCaller(caller, codeBaseAddress)
 	}
@@ -191,11 +206,21 @@ func (j *JumpEngine) HandleJumpEngineDestination(caller, destination, codeBaseAd
 	return nil
 }
 
+// HandleInlineCallers records a dispatcher with a fixed-size inline operand
+// and processes its known calls. Execution continues after the operand.
+func (j *JumpEngine) HandleInlineCallers(context, size, codeBaseAddress uint16) error {
+	j.inlineCalls[context] = size
+	for _, ref := range j.mapper.OffsetInfo(context).BranchFrom {
+		if err := j.handleInlineCaller(ref.Address, size, codeBaseAddress); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // HandleJumpEngineCallers processes all callers of a newly detected jump engine function.
 func (j *JumpEngine) HandleJumpEngineCallers(context, codeBaseAddress uint16) error {
 	offsetInfo := j.mapper.OffsetInfo(context)
-	offsetInfo.LabelComment = "jump engine detected"
-	offsetInfo.SetType(program.JumpEngine)
 
 	for _, ref := range offsetInfo.BranchFrom {
 		if err := j.handleJumpEngineCaller(ref.Address, codeBaseAddress); err != nil {
@@ -252,6 +277,39 @@ func (j *JumpEngine) ScanForNewJumpEngineEntry(codeBaseAddress uint16) (bool, er
 		}
 	}
 	return false, nil
+}
+
+// handleInlineCaller reads one target and an optional extra byte, then resumes
+// code after those operands. An indirect call keeps the adjusted return.
+func (j *JumpEngine) handleInlineCaller(caller, size, codeBaseAddress uint16) error {
+	info := j.mapper.OffsetInfo(caller)
+	if info == nil || info.Opcode == nil || !info.Opcode.Instruction().IsCall() || j.inlineCallers.Contains(caller) {
+		return nil
+	}
+	address := caller + uint16(len(info.Data))
+	data := make([]byte, size)
+	for i := range size {
+		if operand := j.mapper.OffsetInfo(address + i); operand != nil && operand.CodeHint == program.CodeOffset {
+			return nil
+		}
+		value, err := j.dis.ReadMemory(address + i)
+		if err != nil {
+			return fmt.Errorf("reading inline call operand: %w", err)
+		}
+		data[i] = value
+	}
+	j.inlineCallers.Add(caller)
+	j.dis.DeleteFunctionReturnToParse(address)
+	for i, value := range data {
+		operand := j.mapper.OffsetInfo(address + uint16(i))
+		operand.Data = []byte{value}
+		operand.SetType(program.DataOffset)
+	}
+	if _, err := j.processJumpEngineEntry(address, &jumpEngineCaller{}, codeBaseAddress); err != nil {
+		return err
+	}
+	j.dis.AddAddressToParse(address+size, info.Context, caller, nil, false)
+	return nil
 }
 
 // handleJumpEngineCaller processes a newly detected jump engine caller, the return address of the call is
