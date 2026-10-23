@@ -56,13 +56,7 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 	size := len(cart.PRG)
 	switch cart.Mapper {
 	case 0, 3:
-		if size != 0x4000 && size != 0x8000 {
-			return nil, fmt.Errorf("invalid PRG size %d for mapper %d: expected 16 or 32 KiB", size, cart.Mapper)
-		}
-		return simpleModel{
-			size: size,
-			mode: fixed,
-		}, nil
+		return fixedLayout(cart)
 
 	case 2:
 		if size < 0x8000 || size%0x4000 != 0 {
@@ -85,6 +79,8 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 
 	case 11:
 		return colorDreamsLayout(cart)
+	case 30:
+		return unrom512Layout(cart)
 	case 66:
 		return gxromLayout(size)
 
@@ -93,6 +89,17 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 	default:
 		return nil, fmt.Errorf("unsupported NES mapper %d: no PRG mapping model", cart.Mapper)
 	}
+}
+
+func fixedLayout(cart *cartridge.Cartridge) (simpleModel, error) {
+	size := len(cart.PRG)
+	if size != 0x4000 && size != 0x8000 {
+		return simpleModel{}, fmt.Errorf("invalid PRG size %d for mapper %d: expected 16 or 32 KiB", size, cart.Mapper)
+	}
+	return simpleModel{
+		size: size,
+		mode: fixed,
+	}, nil
 }
 
 func colorDreamsLayout(cart *cartridge.Cartridge) (simpleModel, error) {

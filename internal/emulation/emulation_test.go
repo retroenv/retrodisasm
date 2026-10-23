@@ -73,6 +73,36 @@ func TestRunRecordsGxROMBankChange(t *testing.T) {
 	assert.True(t, found)
 }
 
+func TestRunRecordsUNROM512BankChange(t *testing.T) {
+	for _, battery := range []byte{0, 1} {
+		cart := cartridge.New()
+		cart.Mapper = 30
+		cart.Battery = battery
+		cart.PRG = make([]byte, 0x10000)
+		cart.CHR = nil
+		code := []byte{0xa9, 0xe2, 0x8d, 0, 0xc8}
+		if battery != 0 {
+			code = append(code, 0xa9, 0xaa, 0x8d, 0x55, 0x95)
+		}
+		code = append(code, 0x20, 0, 0x80)
+		loop := uint16(0xc000 + len(code))
+		code = append(code, 0x4c, byte(loop), byte(loop>>8))
+		copy(cart.PRG[0xc000:], code)
+		cart.PRG[0xc800] = 0xff
+		copy(cart.PRG[0x8000:], []byte{0xa9, 0x42, 0x60})
+		copy(cart.PRG[0xfffa:], []byte{byte(loop), byte(loop >> 8), 0, 0xc0, byte(loop), byte(loop >> 8)})
+		result, err := Run(t.Context(), cart, Options{
+			Frames:  2,
+			Timeout: time.Minute,
+		})
+		assert.NoError(t, err)
+		assert.True(t, slices.Contains(result.Code, 0x8000))
+		assert.True(t, slices.Contains(result.Code, 0x8002))
+		assert.False(t, slices.Contains(result.Code, 0))
+		assert.False(t, slices.Contains(result.Code, 0x4000))
+	}
+}
+
 func TestInputScriptsAreValid(t *testing.T) {
 	// The emulator accepts only events in increasing frame order before the
 	// last frame. The menu and random scripts press Start only in the menus.

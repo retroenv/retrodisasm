@@ -15,10 +15,11 @@ const simpleBank = 0
 type simpleModel struct {
 	size int
 	mode banking
-	// bankMask and bankShift select the PRG bits of a 32 KiB bank register.
-	bankMask  byte
-	bankShift byte
-	conflicts busConflict
+	// bankMask and bankShift select PRG bits when a mask is set.
+	bankMask      byte
+	bankShift     byte
+	registerStart uint16
+	conflicts     busConflict
 }
 
 // BankRegisters returns both bytes of the bank number.
@@ -39,12 +40,12 @@ func (sm simpleModel) ReadRegisters(_ Snapshot, address uint16) uint8 {
 }
 
 func (sm simpleModel) WriteReads(address uint16, value, mask byte) uint8 {
-	if sm.conflicts != busConflictAND || address < 0x8000 {
+	if sm.conflicts != busConflictAND || !sm.isRegister(address) {
 		return 0
 	}
 	bits := byte(sm.SeedCount()-1) << sm.bankShift
 	if (value|^mask)&bits != 0 {
-		return sm.BankRegisters()
+		return sm.ReadRegisters(Snapshot{}, address)
 	}
 	return 0
 }
@@ -127,27 +128,31 @@ func (sm simpleModel) Windows(state Snapshot) windowSet {
 }
 
 func (sm simpleModel) Write(state Snapshot, address uint16, value byte) (Snapshot, bool) {
-	if sm.mode == fixed || address < 0x8000 {
+	if !sm.isRegister(address) {
 		return state, false
 	}
-	if sm.mode == switchWhole {
+	if sm.mode == switchWhole || sm.bankMask != 0 {
 		value = value >> sm.bankShift & sm.bankMask
 	}
 	return sm.Seed(int(value) % sm.SeedCount()), true
 }
 
 func (sm simpleModel) WritePartial(state Snapshot, address uint16, value, mask byte) (Snapshot, bool) {
-	if sm.mode == fixed || address < 0x8000 {
+	if !sm.isRegister(address) {
 		return state, false
 	}
 	// The bank number is known if the write sets all bits that select a bank.
 	count := sm.SeedCount()
 	bits := byte(count - 1)
-	if sm.mode == switchWhole {
+	if sm.mode == switchWhole || sm.bankMask != 0 {
 		bits = (bits & sm.bankMask) << sm.bankShift
 	}
 	if count <= 0x100 && count&(count-1) == 0 && mask&bits == bits {
 		return sm.Write(state, address, value)
 	}
 	return Snapshot{}.withUnknown(simpleBank), true
+}
+
+func (sm simpleModel) isRegister(address uint16) bool {
+	return sm.mode != fixed && address >= max(0x8000, sm.registerStart)
 }

@@ -13,6 +13,7 @@ has no model.
 | MMC2 (mapper 9) | Switchable 8 KiB at `$8000`, last 24 KiB fixed at `$A000` | Follows writes to `$A000-$AFFF`; 32-128 KiB PRG |
 | MMC4 (mapper 10) | Switchable 16 KiB at `$8000`, last 16 KiB fixed at `$C000` | Follows writes to `$A000-$AFFF`; 32-256 KiB PRG |
 | Color Dreams (mapper 11) | Switchable 32 KiB at `$8000-$FFFF` | Bits 0-1 of writes to `$8000-$FFFF` select PRG; standard boards with 32-128 KiB PRG |
+| UNROM-512 (mapper 30) | Switchable 16 KiB at `$8000`, last 16 KiB fixed at `$C000` | Bits 0-4 select PRG; 32-512 KiB PRG; board-specific register ranges and bus conflicts |
 | GxROM (mapper 66) | Switchable 32 KiB at `$8000-$FFFF` | Bits 4-5 of writes to `$8000-$FFFF` select PRG; standard boards with 32-128 KiB PRG |
 
 Color Dreams keeps all four 8 KiB CPU windows in the same 32 KiB bank.
@@ -22,6 +23,15 @@ conflicts. Submapper 2 uses the written value AND the ROM byte at the write
 address. Unknown ROM bits make the affected bank bits unknown. Other
 submappers are rejected. These boards have no cartridge RAM. The current
 emulator dependency does not provide Color Dreams emulation hints.
+
+UNROM-512 submapper 0 without the battery bit and submapper 2 use
+`$8000-$FFFF` for bank writes with AND bus conflicts. Submapper 0 with the
+battery bit and submappers 1, 3, and 4 use `$C000-$FFFF` without bus conflicts.
+The analysis rejects submapper 2 with the battery bit and submappers above 4.
+CHR, nametable, and LED controls do not change PRG. Flash and LED writes at
+`$8000-$BFFF` do not change the bank register on those boards. Static analysis
+uses the input ROM bytes and does not execute flash erase or program commands.
+The emulator dependency supports UNROM-512 emulation hints.
 
 GxROM keeps all four 8 KiB CPU windows in the same 32 KiB bank. The low CHR
 bits do not change PRG. The analysis checks both the written value and the
