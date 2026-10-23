@@ -117,6 +117,8 @@ type Disasm struct {
 	// did not reach, for example through jump tables. The explorer explores
 	// them in the next round.
 	explorationEntries set.Set[explorationEntry]
+	knownExplored      set.Set[uint64]
+	speculativeFlow    bool
 	// emulated are the code starts that an emulator executed. The analysis
 	// follows them after the code that it reaches from the other entries.
 	emulated []uint16

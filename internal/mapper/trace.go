@@ -33,8 +33,9 @@ type ExplorationHints struct {
 
 // Entry is a code address in one mapper state.
 type Entry struct {
-	State   Snapshot
-	Address uint16
+	State       Snapshot
+	Address     uint16
+	Speculative bool
 }
 
 // Stop is a mapper register write or a call that returns into another bank.

@@ -26,7 +26,7 @@ func (ex *mappingExplorer) followReturn(loc flowLocation, regs registers) {
 	if !ex.isExecutable(target) {
 		return
 	}
-	ex.mark(loc.state, target, mapper.EntryLocation)
+	ex.markFlow(loc, target, mapper.EntryLocation)
 	ex.jump(loc, target, regs)
 }
 

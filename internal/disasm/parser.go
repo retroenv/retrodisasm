@@ -3,11 +3,12 @@ package disasm
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/retroenv/retrodisasm/internal/instruction"
 	"github.com/retroenv/retrodisasm/internal/offset"
 	"github.com/retroenv/retrodisasm/internal/program"
-	"github.com/retroenv/retrogolib/set"
 )
 
 // AddAddressToParse adds an address to the list to be processed if the address has not been processed yet.
@@ -113,9 +114,10 @@ func (dis *Disasm) addExplorationEntry(address, from uint16, table bool) {
 		return
 	}
 	dis.explorationEntries.Add(explorationEntry{
-		address: address,
-		from:    from,
-		table:   table,
+		address:     address,
+		from:        from,
+		table:       table,
+		speculative: dis.speculativeFlow,
 	})
 }
 
@@ -123,14 +125,18 @@ func (dis *Disasm) addExplorationEntry(address, from uint16, table bool) {
 // at the address in the mapped bank.
 func (dis *Disasm) isExplored(address uint16) bool {
 	physical, ok := dis.mapper.Resolve(address)
-	return ok && dis.explored.Contains(codeKey(physical, address))
+	code := dis.explored
+	if !dis.speculativeFlow && dis.knownExplored != nil {
+		code = dis.knownExplored
+	}
+	return ok && code.Contains(codeKey(physical, address))
 }
 
 // unexploredEntries returns the recorded destinations, without destinations
 // of instructions that the analysis later changed to data, for example the
 // bytes of a jump table after a call.
-func (dis *Disasm) unexploredEntries() []uint16 {
-	addresses := set.New[uint16]()
+func (dis *Disasm) unexploredEntries() []explorationDestination {
+	addresses := make(map[uint16]explorationDestination)
 	for entry := range dis.explorationEntries {
 		if !entry.table {
 			source := dis.mapper.OffsetInfo(entry.from)
@@ -138,9 +144,18 @@ func (dis *Disasm) unexploredEntries() []uint16 {
 				continue
 			}
 		}
-		addresses.Add(entry.address)
+		if _, exists := addresses[entry.address]; !exists || !entry.speculative {
+			addresses[entry.address] = explorationDestination{
+				address:     entry.address,
+				speculative: entry.speculative,
+			}
+		}
 	}
-	return set.Sorted(addresses)
+	destinations := make([]explorationDestination, 0, len(addresses))
+	for _, address := range slices.Sorted(maps.Keys(addresses)) {
+		destinations = append(destinations, addresses[address])
+	}
+	return destinations
 }
 
 // isValidCodeAddress checks if an address is within valid code bounds.
@@ -350,9 +365,16 @@ func (dis *Disasm) addressToDisassemble() (int, error) {
 // explorationEntry is a branch destination and the address of the
 // instruction or table entry that refers to it.
 type explorationEntry struct {
-	address uint16
-	from    uint16
-	table   bool
+	address     uint16
+	from        uint16
+	table       bool
+	speculative bool
+}
+
+// explorationDestination keeps the strongest known origin of a destination.
+type explorationDestination struct {
+	address     uint16
+	speculative bool
 }
 
 // setOffsetContext sets the function context of an offset. A call begins a

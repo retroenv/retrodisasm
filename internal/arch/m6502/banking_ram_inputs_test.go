@@ -173,27 +173,29 @@ func TestRAMInputVariants(t *testing.T) {
 	assert.Equal(t, keys[2], keys[4])
 }
 
-func TestRAMInputCapacity(t *testing.T) {
+func TestRAMInputsKeepFullZeroPage(t *testing.T) {
 	ex := &mappingExplorer{
 		ramNeeds:  make(map[uint16]ramInputs),
 		summaries: []*callSummary{{entry: 0xe100}},
 	}
-	for address := range byte(9) {
-		var input ramInputs
-		input[0] = uint64(1) << address
-		ex.dependRAM(0, input)
-	}
-	assert.Equal(t, unknownRAMInputs, ex.ramNeeds[0xe100])
 	caller := registers{}
-	caller.ram.write(0, fullyKnown(2))
+	var inputs ramInputs
+	for address := range 256 {
+		var input ramInputs
+		input[address/64] = uint64(1) << (address % 64)
+		ex.dependRAM(0, input)
+		inputs[address/64] |= input[address/64]
+		caller.ram.write(byte(address), fullyKnown(byte(address)))
+	}
+	assert.Equal(t, inputs, ex.ramNeeds[0xe100])
 	callee, ready := ex.callRegisters(0xe100, returnSite{
-		context:   0,
+		context:   rootContext,
 		registers: caller,
 	})
 	assert.True(t, ready)
-	assert.Equal(t, knownByte{}, callee.ram.read(0))
+	assert.Equal(t, caller.ram.values, callee.ram.values)
 	assert.Equal(t, [4]uint64{}, callee.ram.written)
-	assert.Equal(t, unknownRAMInputs, callee.ram.supplied)
+	assert.Equal(t, inputs, callee.ram.supplied)
 	assert.Equal(t, caller.ram, composeRegisters(caller, callee).ram)
 }
 

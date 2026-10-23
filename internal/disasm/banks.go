@@ -268,7 +268,7 @@ func (dis *Disasm) mergeViews(ctx context.Context, exploration mapper.Exploratio
 // discoverView follows the code of a view and returns the code addresses that
 // the exploration did not reach.
 func (dis *Disasm) discoverView(ctx context.Context, view mapper.View, index *explorationIndex,
-	stops []uint16) ([]uint16, error) {
+	stops []uint16) ([]explorationDestination, error) {
 
 	next, err := dis.newViewAnalysis(ctx, view, index, stops)
 	if err != nil {
@@ -302,6 +302,7 @@ func (dis *Disasm) newViewAnalysis(ctx context.Context, view mapper.View, index 
 	}
 
 	next.explored = index.code
+	next.knownExplored = index.knownCode
 	next.explorationComplete = index.complete
 	next.mappingStops = set.NewFromSlice(stops)
 	next.executed = dis.executed
@@ -399,6 +400,8 @@ func (dis *Disasm) followSpeculativeCode(ctx context.Context) error {
 	if len(dis.speculative) == 0 {
 		return nil
 	}
+	dis.speculativeFlow = true
+	defer func() { dis.speculativeFlow = false }()
 	dis.protectParsedOperands()
 	defer func() { dis.protectedOperands = nil }()
 	for _, address := range dis.speculative {
@@ -464,36 +467,44 @@ type mappingExplorer interface {
 type viewDiscovery struct {
 	view         mapper.View
 	stops        []uint16
-	destinations []uint16
+	destinations []explorationDestination
 }
 
 // explorationKey identifies an exploration entry by its ROM offset and CPU
 // address. An entry in a window that the view does not map is identified by
 // the view.
 type explorationKey struct {
-	physical int
-	view     mapper.ViewKey
-	address  uint16
+	physical    int
+	view        mapper.ViewKey
+	address     uint16
+	speculative bool
 }
 
 // explorationIndex holds the instructions that the exploration decoded, by
 // ROM offset and CPU address, and the bank changes that stop static flow.
 type explorationIndex struct {
-	code     set.Set[uint64]
-	stops    []mapper.Stop
-	complete bool
+	code      set.Set[uint64]
+	knownCode set.Set[uint64]
+	stops     []mapper.Stop
+	complete  bool
 }
 
 func newExplorationIndex(exploration mapper.Exploration) *explorationIndex {
 	index := &explorationIndex{
-		code:     set.New[uint64](),
-		stops:    exploration.Stops,
-		complete: !exploration.Limited,
+		code:      set.New[uint64](),
+		knownCode: set.New[uint64](),
+		stops:     exploration.Stops,
+		complete:  !exploration.Limited,
 	}
 	for _, view := range exploration.Views {
 		for _, address := range view.Code {
 			if physical, ok := view.Mapping.Physical(address); ok {
 				index.code.Add(codeKey(physical, address))
+			}
+		}
+		for _, address := range view.KnownCode {
+			if physical, ok := view.Mapping.Physical(address); ok {
+				index.knownCode.Add(codeKey(physical, address))
 			}
 		}
 	}
@@ -508,6 +519,7 @@ func (vd viewDiscovery) matches(view mapper.View, stops []uint16) bool {
 		slices.Equal(vd.view.Handlers, view.Handlers) &&
 		slices.Equal(vd.view.Entries, view.Entries) && slices.Equal(vd.view.Calls, view.Calls) &&
 		slices.Equal(vd.view.Hints, view.Hints) && slices.Equal(vd.view.Speculative, view.Speculative) &&
+		slices.Equal(vd.view.KnownCode, view.KnownCode) &&
 		slices.Equal(vd.view.Retained, view.Retained) &&
 		slices.Equal(vd.stops, stops)
 }
@@ -534,35 +546,46 @@ func (ei *explorationIndex) viewStops(mapping mapper.Mapping) []uint16 {
 // that the view maps starts in the states that map the same ROM offset, so
 // that the exploration does not guess registers that the view state does not
 // hold.
-func (ei *explorationIndex) newEntries(mem *mapper.Mapper, view mapper.View, destinations []uint16,
+func (ei *explorationIndex) newEntries(mem *mapper.Mapper, view mapper.View, destinations []explorationDestination,
 	seeded set.Set[explorationKey]) []mapper.Entry {
 
 	var entries []mapper.Entry
-	for _, address := range destinations {
+	for _, destination := range destinations {
+		address := destination.address
 		key := explorationKey{
-			physical: -1,
-			view:     view.Key(),
-			address:  address,
+			physical:    -1,
+			view:        view.Key(),
+			address:     address,
+			speculative: destination.speculative,
 		}
 		states := []mapper.Snapshot{view.State}
 		if physical, ok := view.Mapping.Physical(address); ok {
-			if ei.code.Contains(codeKey(physical, address)) {
+			if ei.knownCode.Contains(codeKey(physical, address)) ||
+				destination.speculative && ei.code.Contains(codeKey(physical, address)) {
+
 				continue
 			}
 			key = explorationKey{
-				physical: physical,
-				address:  address,
+				physical:    physical,
+				address:     address,
+				speculative: destination.speculative,
 			}
 			states = resolveEntry(mem, view, address, physical)
 		}
 		if seeded.Contains(key) {
 			continue
 		}
+		known := key
+		known.speculative = false
+		if destination.speculative && seeded.Contains(known) {
+			continue
+		}
 		seeded.Add(key)
 		for _, state := range states {
 			entries = append(entries, mapper.Entry{
-				State:   state,
-				Address: address,
+				State:       state,
+				Address:     address,
+				Speculative: destination.speculative,
 			})
 		}
 	}

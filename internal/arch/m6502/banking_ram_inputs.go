@@ -10,10 +10,6 @@ import (
 // ramInputs identifies the zero-page bytes that a function needs from its caller.
 type ramInputs [4]uint64
 
-// unknownRAMInputs supplies unknown values after the input set exceeds the
-// constant cache. This bounds repeated analyses of large functions.
-var unknownRAMInputs = ramInputs{^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0)}
-
 func (inputs ramInputs) addresses() iter.Seq[byte] {
 	return func(yield func(byte) bool) {
 		for word, mask := range inputs {
@@ -32,13 +28,19 @@ func (ram *ramConstants) missing(address byte) bool {
 	return (ram.written[address/64]|ram.supplied[address/64])&(uint64(1)<<(address%64)) == 0
 }
 
-// currentRAMInputs excludes analyses that a new input set has replaced.
-func (ex *mappingExplorer) currentRAMInputs(context int) bool {
+// currentInputs excludes analyses that a new input set has replaced.
+func (ex *mappingExplorer) currentInputs(context int) bool {
 	if context == rootContext {
 		return true
 	}
-	summary := ex.summaries[context]
-	return summary.ramInputs == ex.ramNeeds[summary.entry]
+	return !ex.summaries[context].obsolete
+}
+
+// invalidateInputs marks all existing analyses when a function needs more inputs.
+func (ex *mappingExplorer) invalidateInputs(entry uint16) {
+	for _, id := range ex.functions[entry] {
+		ex.summaries[id].obsolete = true
+	}
 }
 
 func (ex *mappingExplorer) requireInputs(work flowWork, ins flowInstruction) bool {
@@ -116,11 +118,7 @@ func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (regist
 	missing |= mapperDependency(site.state.Inherited() & uint8(needs))
 	var missingRAM ramInputs
 	inputs := ex.ramNeeds[target]
-	requested := inputs
-	if requested == unknownRAMInputs {
-		requested = ramInputs{}
-	}
-	for address := range requested.addresses() {
+	for address := range inputs.addresses() {
 		if site.context != rootContext && site.registers.ram.missing(address) {
 			missingRAM[address/64] |= uint64(1) << (address % 64)
 		}
@@ -128,7 +126,6 @@ func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (regist
 		if value.from != noEntry {
 			missing |= cpuDependency(value.from)
 		}
-		regs.ram.write(address, value)
 	}
 	if missing != 0 {
 		ex.depend(site.context, missing)
@@ -137,6 +134,7 @@ func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (regist
 		ex.dependRAM(site.context, missingRAM)
 	}
 	regs.ram.written = [4]uint64{}
+	regs.ram.values = site.registers.ram.values.selectInputs(inputs)
 	regs.ram.supplied = inputs
 	return regs, missing == 0 && missingRAM == (ramInputs{})
 }
@@ -144,23 +142,15 @@ func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (regist
 func (ex *mappingExplorer) dependRAM(context int, needs ramInputs) {
 	entry := ex.summaries[context].entry
 	previous := ex.ramNeeds[entry]
-	count := 0
 	for i := range needs {
 		needs[i] |= previous[i]
-		count += bits.OnesCount64(needs[i])
-	}
-	if count > len(ramConstants{}.values) {
-		needs = unknownRAMInputs
 	}
 	if needs == previous {
 		return
 	}
 	ex.ramNeeds[entry] = needs
-	var sites []returnSite
-	for _, id := range ex.functions[entry] {
-		sites = append(sites, ex.summaries[id].callers...)
-	}
-	for _, site := range sites {
+	ex.invalidateInputs(entry)
+	for _, site := range ex.functionCallers(entry) {
 		ex.callFrom(entry, site)
 	}
 }
@@ -173,7 +163,7 @@ func (ex *mappingExplorer) widenRAMInputs(key callKey) callKey {
 		return key
 	}
 	base := key
-	base.registers.ram.values = [8]ramConstant{}
+	base.registers.ram.values = ramValues{}
 	if ex.ramVariants[base] >= widenLimit {
 		return base
 	}

@@ -7,6 +7,7 @@ import (
 	"iter"
 	"maps"
 	"slices"
+	"unique"
 
 	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/program"
@@ -50,10 +51,11 @@ var interruptVectors = []uint16{
 
 // flowLocation is a program counter in one mapper state and call context.
 type flowLocation struct {
-	context int
-	state   mapper.Snapshot
-	pc      uint16
-	branch  bool
+	context     int
+	state       mapper.Snapshot
+	pc          uint16
+	branch      bool
+	speculative bool
 }
 
 type flowWork struct {
@@ -61,10 +63,11 @@ type flowWork struct {
 	registers registers
 }
 
-// callEntry identifies the start of a function in one mapper state.
+// callEntry identifies code in one mapper state and records its path origin.
 type callEntry struct {
-	state mapper.Snapshot
-	pc    uint16
+	state       mapper.Snapshot
+	pc          uint16
+	speculative bool
 }
 
 // codeProbe stores both successful and failed code checks.
@@ -74,6 +77,7 @@ type codeProbe bool
 // registers share the analysis and receive all of its exits. Inline operand
 // readers also need the caller's return address.
 type callKey struct {
+	inputs    dependency
 	entry     callEntry
 	registers registers
 	returnPC  uint16
@@ -91,41 +95,51 @@ type returnSite struct {
 	inlineSize uint16
 	// tail marks the site of a jump. The exits of the jumped-to code are
 	// exits of the call context of the jump.
-	tail bool
+	tail        bool
+	speculative bool
+}
+
+// functionExit keeps guessed returns separate from known returns.
+type functionExit struct {
+	state       mapper.Snapshot
+	speculative bool
 }
 
 // callSummary collects the callers of a function analysis and the mapper
 // states and registers that its returns produce. The slices keep the order of
 // discovery, so that the exploration order does not depend on map order.
 type callSummary struct {
-	entry     uint16
-	ramInputs ramInputs
-	returnPC  uint16
-	callers   []returnSite
-	callerSet set.Set[returnSite]
-	exits     map[mapper.Snapshot]registers
-	exitOrder []mapper.Snapshot
+	entry         uint16
+	returnPC      uint16
+	obsolete      bool
+	callers       []returnSite
+	callerSet     set.Set[returnSite]
+	bankCallers   []bankCaller
+	bankCallerSet set.Set[bankCaller]
+	demands       []demandID
+	demandSet     set.Set[demandID]
+	bankRequests  map[bankRequest]*bankRequestValues
+	exits         map[functionExit]registers
+	exitOrder     []functionExit
 }
 
 // demand is a suspended path that needs the values of inherited mapper
 // registers from the callers of a call context.
 type demand struct {
-	location  flowLocation
-	registers registers
-	missing   uint8 // registers that the location state inherits from the context
+	location flowLocation
+	values   unique.Handle[registers]
+	missing  uint8 // registers that the location state inherits from the context
 }
 
 // widenKey identifies a location independently of its mapper state.
 type widenKey struct {
-	context int
-	pc      uint16
+	context     int
+	pc          uint16
+	speculative bool
 }
 
-// demandKey identifies a demand in one call context.
-type demandKey struct {
-	context int
-	demand  demand
-}
+// demandID identifies a shared request. Cleanup keeps its source location.
+type demandID int
 
 // dependency is a set of values that a function analysis must get from its
 // callers. The low byte holds mapper registers, the high byte CPU registers.
@@ -163,8 +177,9 @@ type stopKey struct {
 // of entry states.
 //
 // Short bank helpers and indirect addresses can request zero-page inputs
-// from callers. Requests also pass through nested calls. The RAM cache and
-// the number of input variants bound these function analyses.
+// from callers. Requests also pass through nested calls. The number of input
+// variants bounds these function analyses. Replaced analyses release their
+// states when the location limit is reached, but keep their code addresses.
 //
 // Code that needs an inherited mapper register, to read an instruction or to
 // know the effect of a register write, does not make the function depend on
@@ -191,10 +206,11 @@ type mappingExplorer struct {
 	hints            mapper.ExplorationHints
 	stopAtUnofficial bool
 
-	seen    map[flowLocation]registers
-	traces  map[mapper.Mapping]*mappingTrace
-	pending []flowWork
-	probes  map[callEntry]codeProbe // ROM and mapper state do not change during a probe
+	seen        map[flowLocation]registers
+	retiredCode set.Set[callEntry]
+	traces      map[mapper.Mapping]*mappingTrace
+	pending     []flowWork
+	probes      map[callEntry]codeProbe // ROM and mapper state do not change during a probe
 
 	views *mapper.ViewBuilder
 	marks map[callEntry]mapper.LocationKind // entries and calls of the static analysis
@@ -206,8 +222,11 @@ type mappingExplorer struct {
 
 	contexts  map[callKey]int
 	summaries []*callSummary
-	demands   map[int][]demand // suspended paths that need values from the callers
-	demandSet set.Set[demandKey]
+	// IDs stay valid until exploration ends. Cleanup can run while a caller
+	// iterates a request list.
+	demandValues     []demand
+	demandIDs        map[demand]demandID
+	rootBankRequests map[bankRequest]*bankRequestValues
 
 	// modes are the values of the mode registers that the program writes, in
 	// order of discovery. Code that runs with an unknown mode is deferred and
@@ -218,16 +237,17 @@ type mappingExplorer struct {
 	widened     map[widenKey]mapper.Snapshot
 	stateCounts map[widenKey]int
 
-	modes        []mapper.Snapshot
-	modeSet      set.Set[mapper.Snapshot]
-	deferred     []flowWork
-	deferredDone int              // deferred code before this index was resolved in all modes
-	functions    map[uint16][]int // contexts of each function entry
-	needs        map[uint16]dependency
-	ramNeeds     map[uint16]ramInputs
-	ramVariants  map[callKey]int
-	ramHelpers   map[callEntry]codeProbe
-	limited      bool
+	modes          []mapper.Snapshot
+	modeSet        set.Set[mapper.Snapshot]
+	deferred       []flowWork
+	deferredDone   int              // deferred code before this index was resolved in all modes
+	functions      map[uint16][]int // contexts of each function entry
+	needs          map[uint16]dependency
+	ramNeeds       map[uint16]ramInputs
+	ramVariants    map[callKey]int
+	ramHelpers     map[callEntry]codeProbe
+	retiredCallers map[uint16][]returnSite
+	limited        bool
 }
 
 func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopAtUnofficial bool) *mappingExplorer {
@@ -236,6 +256,7 @@ func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopA
 		hints:            hints,
 		stopAtUnofficial: stopAtUnofficial,
 		seen:             make(map[flowLocation]registers),
+		retiredCode:      set.New[callEntry](),
 		probes:           make(map[callEntry]codeProbe),
 		traces:           make(map[mapper.Mapping]*mappingTrace),
 		views:            mem.NewViewBuilder(),
@@ -244,8 +265,7 @@ func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopA
 		returnStops:      make(map[stopKey]uint8),
 		callTarget:       set.New[uint16](),
 		contexts:         make(map[callKey]int),
-		demands:          make(map[int][]demand),
-		demandSet:        set.New[demandKey](),
+		demandIDs:        make(map[demand]demandID),
 		modeSet:          set.New[mapper.Snapshot](),
 		widened:          make(map[widenKey]mapper.Snapshot),
 		stateCounts:      make(map[widenKey]int),
@@ -254,6 +274,7 @@ func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopA
 		ramNeeds:         make(map[uint16]ramInputs),
 		ramVariants:      make(map[callKey]int),
 		ramHelpers:       make(map[callEntry]codeProbe),
+		retiredCallers:   make(map[uint16][]returnSite),
 	}
 }
 
@@ -319,7 +340,7 @@ func (ex *mappingExplorer) enqueueModes(work flowWork, modes mapper.Snapshot) {
 
 func (ex *mappingExplorer) step(work flowWork) {
 	loc := work.location
-	if !ex.currentRAMInputs(loc.context) {
+	if !ex.currentInputs(loc.context) {
 		return
 	}
 
@@ -328,12 +349,18 @@ func (ex *mappingExplorer) step(work flowWork) {
 		ex.resolve(work)
 		return
 	}
+	loc.speculative = ex.speculativeCode(loc)
+	work.location = loc
+	ex.executeInstruction(work, ins)
+}
 
+func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction) {
+	loc := work.location
 	if ex.stopAtUnofficial && stopAtUnofficialInstruction(ins.op.Instruction, loc.branch, ex.codeHint(loc.pc)) {
 		return
 	}
 	if ex.isCallEntry(loc) {
-		ex.mark(loc.state, loc.pc, mapper.CallLocation)
+		ex.markFlow(loc, loc.pc, mapper.CallLocation)
 	}
 
 	next := loc
@@ -377,12 +404,21 @@ func (ex *mappingExplorer) step(work flowWork) {
 		trace.staticStores.Add(loc.pc)
 
 		if trace.stops.Contains(loc.pc) {
-			ex.mark(loc.state, next.pc, mapper.EntryLocation)
+			ex.markFlow(loc, next.pc, mapper.EntryLocation)
 		}
 	}
 
 	regs := ins.apply(ex.mem, loc.state, work.registers)
 	ex.followInstruction(loc, next, regs, ins)
+}
+
+// speculativeCode reports whether the instruction depends on a bank guess.
+func (ex *mappingExplorer) speculativeCode(loc flowLocation) bool {
+	if loc.speculative {
+		return true
+	}
+	_, known := ex.mem.ReadSnapshot(loc.state.WithoutGuesses(), loc.pc)
+	return !known
 }
 
 // readDepends returns the inherited registers that select the bank of the
@@ -463,7 +499,8 @@ func (ex *mappingExplorer) guess(states []mapper.Snapshot, loc flowLocation) []m
 		kind = mapper.CallLocation
 	}
 	for _, state := range states {
-		ex.mark(state, loc.pc, kind)
+		loc.state = state
+		ex.markFlow(loc, loc.pc, kind)
 	}
 	return states
 }
@@ -577,7 +614,7 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 			return
 		}
 		if ins.op.Addressing == cpu6502.IndirectAddressing {
-			ex.mark(loc.state, target, mapper.EntryLocation)
+			ex.markFlow(loc, target, mapper.EntryLocation)
 		}
 		next.pc = target
 		next.branch = true
@@ -622,7 +659,7 @@ func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, 
 func (ex *mappingExplorer) enqueueFrom(loc, next flowLocation, regs registers) {
 	if next.pc/windowSize != loc.pc/windowSize {
 		next.state = ex.mem.ForgetGuesses(next.state, next.pc)
-		ex.mark(next.state, next.pc, mapper.EntryLocation)
+		ex.markFlow(next, next.pc, mapper.EntryLocation)
 	}
 	ex.enqueue(next, regs)
 }
@@ -634,14 +671,16 @@ func (ex *mappingExplorer) jump(loc flowLocation, target uint16, regs registers)
 	state := loc.state
 	if target/windowSize != loc.pc/windowSize {
 		state = ex.mem.ForgetGuesses(state, target)
-		ex.mark(state, target, mapper.EntryLocation)
+		loc.state = state
+		ex.markFlow(loc, target, mapper.EntryLocation)
 	}
 	ex.callFrom(target, returnSite{
-		context:   loc.context,
-		pc:        target,
-		state:     state,
-		registers: regs,
-		tail:      true,
+		context:     loc.context,
+		pc:          target,
+		state:       state,
+		registers:   regs,
+		tail:        true,
+		speculative: loc.speculative,
 	})
 }
 
@@ -651,18 +690,19 @@ func (ex *mappingExplorer) call(loc flowLocation, returnPC, target uint16, regs 
 	ex.callTarget.Add(target)
 	inlineSize := ex.inlineCallDataSize(loc.state, target)
 	ex.callFrom(target, returnSite{
-		context:    loc.context,
-		pc:         returnPC + inlineSize,
-		state:      loc.state,
-		registers:  regs,
-		inlineSize: inlineSize,
+		context:     loc.context,
+		pc:          returnPC + inlineSize,
+		state:       loc.state,
+		registers:   regs,
+		inlineSize:  inlineSize,
+		speculative: loc.speculative,
 	})
 }
 
 // callFrom starts the analysis of a function for one call site. The entry state
 // and registers only hold the values that the function depends on.
 func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
-	if !ex.currentRAMInputs(site.context) {
+	if !ex.currentInputs(site.context) {
 		return
 	}
 	needs := ex.needs[target]
@@ -673,9 +713,11 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 	}
 
 	key := callKey{
+		inputs: needs,
 		entry: callEntry{
-			state: state,
-			pc:    target,
+			state:       state,
+			pc:          target,
+			speculative: site.speculative,
 		},
 		registers: regs,
 	}
@@ -693,11 +735,12 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 		ex.contexts[key] = id
 		ex.functions[target] = append(ex.functions[target], id)
 		ex.summaries = append(ex.summaries, &callSummary{
-			entry:     target,
-			ramInputs: regs.ram.supplied,
-			returnPC:  key.returnPC,
-			callerSet: set.New[returnSite](),
-			exits:     make(map[mapper.Snapshot]registers),
+			entry:         target,
+			returnPC:      key.returnPC,
+			callerSet:     set.New[returnSite](),
+			bankCallerSet: set.New[bankCaller](),
+			demandSet:     set.New[demandID](),
+			exits:         make(map[functionExit]registers),
 		})
 	}
 
@@ -705,19 +748,18 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 	if !summary.callerSet.Contains(site) {
 		summary.callerSet.Add(site)
 		summary.callers = append(summary.callers, site)
-		for _, state := range summary.exitOrder {
-			ex.returnTo(site, state, summary.exits[state])
+		for _, exit := range summary.exitOrder {
+			ex.returnTo(site, exit, summary.exits[exit])
 		}
-		for _, d := range ex.demands[id] {
-			ex.serve(site, d)
-		}
+		ex.addBankCaller(id, site)
 	}
 
 	ex.enqueue(flowLocation{
-		context: id,
-		state:   state,
-		pc:      target,
-		branch:  true,
+		context:     id,
+		state:       state,
+		pc:          target,
+		branch:      true,
+		speculative: site.speculative,
 	}, regs)
 }
 
@@ -725,29 +767,27 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 // the call context supply the values.
 func (ex *mappingExplorer) suspend(work flowWork, needs uint8) {
 	ex.addDemand(work.location.context, demand{
-		location:  work.location,
-		registers: work.registers,
-		missing:   needs,
+		location: work.location,
+		values:   shareRegisters(work.registers),
+		missing:  needs,
 	})
 }
 
 // addDemand adds a demand to a call context and serves it with the known
 // callers. Later callers serve it when they call the context.
 func (ex *mappingExplorer) addDemand(context int, d demand) {
-	if context == rootContext || !ex.currentRAMInputs(context) || !ex.currentRAMInputs(d.location.context) {
+	if context == rootContext || !ex.currentInputs(context) || !ex.currentInputs(d.location.context) {
 		return
 	}
-	key := demandKey{
-		context: context,
-		demand:  d,
-	}
-	if ex.demandSet.Contains(key) {
+	id := ex.shareDemand(d)
+	summary := ex.summaries[context]
+	if summary.demandSet.Contains(id) {
 		return
 	}
-	ex.demandSet.Add(key)
-	ex.demands[context] = append(ex.demands[context], d)
+	summary.demandSet.Add(id)
+	summary.demands = append(summary.demands, id)
 
-	for _, site := range ex.summaries[context].callers {
+	for _, site := range summary.bankCallers {
 		ex.serve(site, d)
 	}
 }
@@ -756,39 +796,41 @@ func (ex *mappingExplorer) addDemand(context int, d demand) {
 // inherits some of the values itself, the demand goes to its own callers. If
 // the caller does not know a value, the path continues in each bank that
 // holds plausible code, with the guessed value bound.
-func (ex *mappingExplorer) serve(site returnSite, d demand) {
-	if !ex.currentRAMInputs(site.context) || !ex.currentRAMInputs(d.location.context) {
+func (ex *mappingExplorer) serve(site bankCaller, d demand) {
+	if !ex.currentInputs(site.context) || !ex.currentInputs(d.location.context) {
 		return
 	}
 	needs := d.missing
 	state := ex.mem.Bind(d.location.state, site.state, needs)
+	d.location.state = state
 	d.missing &= site.state.Inherited()
 	if d.missing != 0 {
-		d.location.state = state
 		ex.addDemand(site.context, d)
 		return
 	}
+	if ex.repeatBankRequest(d, needs) {
+		return
+	}
+	regs := d.registerValues()
 
 	pc := d.location.pc
 	if _, known := ex.mem.ReadSnapshot(state.WithoutGuesses(), pc); known {
 		// Execute a known bank before widening again. Otherwise the same
 		// demand can repeat without decoding this caller's instruction.
 		// Guessed banks still use widening to bound speculative paths.
-		d.location.state = state
-		ex.enqueueResolved(d.location, d.registers)
+		ex.enqueueResolved(d.location, regs)
 		return
 	}
 	if _, mapped := ex.mem.ReadSnapshot(state, pc); mapped {
-		d.location.state = state
 		if !ex.losesWidenedMapping(d.location) {
-			ex.enqueue(d.location, d.registers)
+			ex.enqueue(d.location, regs)
 			return
 		}
 	}
 	candidates := ex.guess(ex.mem.ResolveBound(state, pc, needs), d.location)
 	for _, candidate := range candidates {
 		d.location.state = candidate
-		ex.enqueue(d.location, d.registers)
+		ex.enqueue(d.location, regs)
 	}
 }
 
@@ -797,8 +839,9 @@ func (ex *mappingExplorer) serve(site returnSite, d demand) {
 // static analysis when the exploration cannot decode it.
 func (ex *mappingExplorer) losesWidenedMapping(loc flowLocation) bool {
 	key := widenKey{
-		context: loc.context,
-		pc:      loc.pc,
+		context:     loc.context,
+		pc:          loc.pc,
+		speculative: loc.speculative,
 	}
 	state, ok := ex.widened[key]
 	if !ok {
@@ -821,12 +864,9 @@ func (ex *mappingExplorer) depend(context int, needs dependency) {
 		return
 	}
 	ex.needs[entry] = previous | needs
+	ex.invalidateInputs(entry)
 
-	var sites []returnSite
-	for _, id := range ex.functions[entry] {
-		sites = append(sites, ex.summaries[id].callers...)
-	}
-	for _, site := range sites {
+	for _, site := range ex.functionCallers(entry) {
 		ex.callFrom(entry, site)
 	}
 }
@@ -841,48 +881,55 @@ func (ex *mappingExplorer) ret(loc flowLocation, regs registers) {
 	if target, known := regs.stack.returnTarget(); known && summary.returnPC != 0 && target == summary.returnPC {
 		regs.stack = regs.stack.pop().pop()
 	}
-	if previous, ok := summary.exits[loc.state]; ok {
+	exit := functionExit{
+		state:       loc.state,
+		speculative: loc.speculative,
+	}
+	if previous, ok := summary.exits[exit]; ok {
 		regs = joinRegisters(previous, regs)
 		if regs == previous {
 			return
 		}
 	} else {
-		summary.exitOrder = append(summary.exitOrder, loc.state)
+		summary.exitOrder = append(summary.exitOrder, exit)
 	}
-	summary.exits[loc.state] = regs
+	summary.exits[exit] = regs
 
 	for _, site := range summary.callers {
-		ex.returnTo(site, loc.state, regs)
+		ex.returnTo(site, exit, regs)
 	}
 }
 
 // returnTo continues after a call in the mapper state that the function
 // returned in. Inherited values get the values of the caller. Guessed banks
 // of other windows than the window of the return address are forgotten.
-func (ex *mappingExplorer) returnTo(site returnSite, exit mapper.Snapshot, regs registers) {
-	if !ex.currentRAMInputs(site.context) {
+func (ex *mappingExplorer) returnTo(site returnSite, exit functionExit, regs registers) {
+	if !ex.currentInputs(site.context) {
 		return
 	}
 	if site.tail {
 		ex.ret(flowLocation{
-			context: site.context,
-			state:   ex.mem.Compose(site.state, exit),
-			pc:      site.pc,
+			context:     site.context,
+			state:       ex.mem.Compose(site.state, exit.state),
+			pc:          site.pc,
+			speculative: site.speculative || exit.speculative,
 		}, composeRegisters(site.registers, regs))
 		return
 	}
-	state := ex.mem.ForgetGuesses(ex.mem.Compose(site.state, exit), site.pc)
+	state := ex.mem.ForgetGuesses(ex.mem.Compose(site.state, exit.state), site.pc)
 	ex.addReturnStop(site, state)
 	kind := ex.returnKind(site, state)
 	if kind == mapper.SpeculativeLocation && !ex.plausibleCode(state, site.pc) {
 		return
 	}
-	ex.mark(state, site.pc, kind)
-	ex.enqueue(flowLocation{
-		context: site.context,
-		state:   state,
-		pc:      site.pc,
-	}, composeRegisters(site.registers, regs))
+	loc := flowLocation{
+		context:     site.context,
+		state:       state,
+		pc:          site.pc,
+		speculative: site.speculative || exit.speculative,
+	}
+	ex.markFlow(loc, site.pc, kind)
+	ex.enqueue(loc, composeRegisters(site.registers, regs))
 }
 
 // returnKind marks a new return bank as speculative when the caller's bank
@@ -932,7 +979,7 @@ func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, a
 	// An indexed store can reach RAM on another path. Keep that continuation
 	// in the current mapping as well as the mapper write's successors.
 	if trace.staticStores.Contains(loc.pc) {
-		ex.mark(loc.state, next.pc, mapper.EntryLocation)
+		ex.markFlow(loc, next.pc, mapper.EntryLocation)
 	}
 
 	before := ex.views.Mapping(loc.state)
@@ -940,13 +987,13 @@ func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, a
 	// Code in a guessed bank can be data. Its mode writes are guesses.
 	_, knownCode := ex.mem.ReadSnapshot(loc.state.WithoutGuesses(), loc.pc)
 	for _, state := range ex.writeStates(loc.state, address, value) {
-		if !knownCode {
+		if !knownCode || loc.speculative {
 			state = ex.mem.GuessModes(state)
 		}
 		ex.observeModes(state)
 		changed |= before.Changed(ex.views.Mapping(state))
 		next.state = state
-		ex.mark(state, next.pc, mapper.EntryLocation)
+		ex.markFlow(next, next.pc, mapper.EntryLocation)
 		ex.enqueue(next, regs)
 	}
 	ex.addStop(loc, changed)
@@ -972,6 +1019,18 @@ func (ex *mappingExplorer) mark(state mapper.Snapshot, address uint16, kind mapp
 		pc:    address,
 	}
 	ex.marks[key] = max(ex.marks[key], kind)
+}
+
+// markFlow keeps the origin of a path when its code enters a known bank.
+func (ex *mappingExplorer) markFlow(loc flowLocation, address uint16, kind mapper.LocationKind) {
+	if loc.speculative {
+		if kind == mapper.CallLocation {
+			kind = mapper.SpeculativeCallLocation
+		} else {
+			kind = mapper.SpeculativeLocation
+		}
+	}
+	ex.mark(loc.state, address, kind)
 }
 
 // writeStates returns the mapper states after a register write. A write of a
@@ -1002,7 +1061,7 @@ func (ex *mappingExplorer) enqueue(loc flowLocation, regs registers) {
 // enqueueResolved records a state after widening or after a caller supplies
 // the values that a widened state needs. Equal work is not repeated.
 func (ex *mappingExplorer) enqueueResolved(loc flowLocation, regs registers) {
-	if !ex.isExecutable(loc.pc) {
+	if !ex.isExecutable(loc.pc) || !ex.currentInputs(loc.context) {
 		return
 	}
 	if previous, ok := ex.seen[loc]; ok {
@@ -1012,6 +1071,9 @@ func (ex *mappingExplorer) enqueueResolved(loc flowLocation, regs registers) {
 		}
 	}
 
+	if len(ex.seen) >= mappingLocationLimit {
+		ex.retireAnalyses()
+	}
 	if len(ex.seen) >= mappingLocationLimit {
 		ex.limited = true
 		return
@@ -1031,8 +1093,9 @@ func (ex *mappingExplorer) enqueueResolved(loc flowLocation, regs registers) {
 // its mark gives the static analysis of the bank an entry.
 func (ex *mappingExplorer) widen(loc flowLocation) flowLocation {
 	key := widenKey{
-		context: loc.context,
-		pc:      loc.pc,
+		context:     loc.context,
+		pc:          loc.pc,
+		speculative: loc.speculative,
 	}
 	if state, ok := ex.widened[key]; ok {
 		loc.state = ex.mem.Widen(state, loc.state)
@@ -1104,6 +1167,11 @@ func (ex *mappingExplorer) exploreInterrupts(ctx context.Context) error {
 // states yields the explored mapper states that hold no inherited registers.
 func (ex *mappingExplorer) states() iter.Seq[mapper.Snapshot] {
 	return func(yield func(mapper.Snapshot) bool) {
+		for entry := range ex.retiredCode {
+			if entry.state.Inherited() == 0 && !yield(entry.state) {
+				return
+			}
+		}
 		for loc := range ex.seen {
 			if loc.state.Inherited() == 0 && !yield(loc.state) {
 				return
@@ -1131,20 +1199,19 @@ func (ex *mappingExplorer) unexplored(entries []mapper.Entry) []mapper.Entry {
 		return nil
 	}
 
-	reached := set.New[callEntry]()
-	for loc := range ex.seen {
-		reached.Add(callEntry{
-			state: loc.state,
-			pc:    loc.pc,
-		})
-	}
+	reached := ex.exploredCode()
 	var result []mapper.Entry
 	for _, entry := range entries {
 		key := callEntry{
-			state: entry.State,
-			pc:    entry.Address,
+			state:       entry.State,
+			pc:          entry.Address,
+			speculative: entry.Speculative,
 		}
-		if !reached.Contains(key) {
+		if reached.Contains(key) {
+			continue
+		}
+		key.speculative = false
+		if !entry.Speculative || !reached.Contains(key) {
 			result = append(result, entry)
 		}
 	}
@@ -1156,13 +1223,15 @@ func (ex *mappingExplorer) unexplored(entries []mapper.Entry) []mapper.Entry {
 func (ex *mappingExplorer) seedEntries(entries []mapper.Entry) {
 	for _, entry := range entries {
 		ex.trace(entry.State)
-		ex.mark(entry.State, entry.Address, mapper.EntryLocation)
-		ex.enqueue(flowLocation{
-			context: rootContext,
-			state:   entry.State,
-			pc:      entry.Address,
-			branch:  true,
-		}, registers{})
+		loc := flowLocation{
+			context:     rootContext,
+			state:       entry.State,
+			pc:          entry.Address,
+			branch:      true,
+			speculative: entry.Speculative,
+		}
+		ex.markFlow(loc, entry.Address, mapper.EntryLocation)
+		ex.enqueue(loc, registers{})
 	}
 }
 
@@ -1246,15 +1315,13 @@ func (ex *mappingExplorer) cdlCode(physical int) bool {
 // results groups the explored code by bank view. The view builder needs the
 // locations in a fixed order, so the locations are added in sorted order.
 func (ex *mappingExplorer) results() mapper.Exploration {
-	code := set.New[callEntry]()
-	for loc := range ex.seen {
-		code.Add(callEntry{
-			state: loc.state,
-			pc:    loc.pc,
-		})
-	}
+	code := ex.exploredCode()
 	for _, entry := range set.SortedFunc(code, compareCallEntries) {
-		ex.views.Add(entry.state, entry.pc, mapper.CodeLocation)
+		kind := mapper.CodeLocation
+		if entry.speculative {
+			kind = mapper.SpeculativeCodeLocation
+		}
+		ex.views.Add(entry.state, entry.pc, kind)
 	}
 	for _, mark := range slices.SortedFunc(maps.Keys(ex.marks), compareCallEntries) {
 		ex.views.Add(mark.state, mark.pc, ex.marks[mark])
@@ -1292,7 +1359,14 @@ func (ex *mappingExplorer) results() mapper.Exploration {
 
 // compareCallEntries orders entries by address and state.
 func compareCallEntries(a, b callEntry) int {
-	return cmp.Or(cmp.Compare(a.pc, b.pc), mapper.CompareSnapshots(a.state, b.state))
+	order := cmp.Or(cmp.Compare(a.pc, b.pc), mapper.CompareSnapshots(a.state, b.state))
+	if order != 0 || a.speculative == b.speculative {
+		return order
+	}
+	if a.speculative {
+		return 1
+	}
+	return -1
 }
 
 // physicalOffset returns the ROM offset behind a CPU address, or -1 if the window is unmapped.

@@ -19,18 +19,19 @@ type View struct {
 	Mapping Mapping  // windows that all states of the view map equally
 	State   Snapshot // bank registers that all states of the view have
 
-	Handlers []uint16 // starts of known reset and interrupt handlers
-	Entries  []uint16 // addresses where the code of the view starts
-	Calls    []uint16 // addresses of called functions
-	Hints    []uint16 // addresses of code that an emulator executed
-	Retained []uint16 // known entries from earlier exploration rounds
-	Code     []uint16 // addresses of all explored instructions
+	Handlers  []uint16 // starts of known reset and interrupt handlers
+	Entries   []uint16 // addresses where the code of the view starts
+	Calls     []uint16 // addresses of called functions
+	Hints     []uint16 // addresses of code that an emulator executed
+	Retained  []uint16 // known entries from earlier exploration rounds
+	Code      []uint16 // addresses of all explored instructions
+	KnownCode []uint16 // instructions reached without a guessed path
 	// Speculative entries come from guessed paths. They do not split code
 	// that the static analysis reaches from other entries.
 	Speculative []uint16
 
-	// Known is the number of explored instructions in states that select
-	// the bank of the view without a guess. A guessed bank can be data.
+	// Known is the number of instructions reached without a guessed path.
+	// Code reached through a guessed bank can be data.
 	Known int
 
 	// Modes are the values of the mode registers of the states of the
@@ -50,8 +51,12 @@ type LocationKind uint8
 const (
 	// CodeLocation is an instruction that the exploration decoded.
 	CodeLocation LocationKind = iota
+	// SpeculativeCodeLocation is code reached through a guessed path.
+	SpeculativeCodeLocation
 	// SpeculativeLocation is a continuation that depends on a bank guess.
 	SpeculativeLocation
+	// SpeculativeCallLocation is a call reached through a guessed path.
+	SpeculativeCallLocation
 	// HintLocation is the start of code that an emulator executed. The
 	// static analysis follows it after the code that it reaches from the
 	// entries, so that the hint does not start a new function in known code.
@@ -150,6 +155,7 @@ func (b *ViewBuilder) Views() []View {
 		view.Calls = slices.Sorted(maps.Keys(calls))
 		view.Hints = slices.Sorted(maps.Keys(data.hints))
 		view.Code = slices.Sorted(maps.Keys(data.code))
+		view.KnownCode = slices.Sorted(maps.Keys(data.known))
 		view.Speculative = slices.Sorted(maps.Keys(data.speculative))
 		view.Speculative = slices.DeleteFunc(view.Speculative, func(address uint16) bool {
 			return data.entries.Contains(address) || data.calls.Contains(address)
@@ -329,6 +335,7 @@ func (b *ViewBuilder) add(state Snapshot, address uint16, kind LocationKind) {
 	}
 
 	_, known := b.mem.ReadSnapshot(state.WithoutGuesses(), address)
+	known = known && kind != SpeculativeCodeLocation && kind != SpeculativeLocation && kind != SpeculativeCallLocation
 	if known {
 		data.known.Add(address)
 	}
@@ -436,6 +443,10 @@ func (data *viewData) addLocation(address uint16, kind LocationKind, known bool)
 
 	case SpeculativeLocation:
 		data.speculative.Add(address)
+
+	case SpeculativeCallLocation:
+		data.speculative.Add(address)
+		data.speculativeCalls.Add(address)
 
 	case EntryLocation:
 		if known {

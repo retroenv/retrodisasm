@@ -374,10 +374,10 @@ func composeRegisters(caller, exit registers) registers {
 		}
 	}
 
-	var returnedRAM ramConstants
-	for _, entry := range exit.ram.values {
-		if entry.value != (knownByte{}) {
-			returnedRAM.write(entry.address, resolve(entry.value))
+	returnedRAM := exit.ram
+	for address, value := range exit.ram.values.entries() {
+		if value.from != noEntry {
+			returnedRAM.write(address, resolve(value))
 		}
 	}
 	returnedRAM.written = exit.ram.written

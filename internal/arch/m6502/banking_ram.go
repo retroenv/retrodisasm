@@ -5,73 +5,35 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-// ramConstants keeps up to eight zero-page values in address order.
+// ramConstants keeps the values of all zero-page bytes.
 // Values can be constants or references to CPU registers at function entry.
-// When the array is full, a new address clears the old values. A call gets
-// only the RAM inputs that it reads. The written bits record all possible
-// writes, including writes with unknown values. The supplied bits include
-// unknown inputs, so that an unknown value does not cause repeated requests.
+// A call gets only the RAM inputs that it reads. The written bits record all
+// possible writes, including writes with unknown values. The supplied bits
+// include unknown inputs, so that an unknown value does not cause repeated requests.
 type ramConstants struct {
-	values   [8]ramConstant
+	values   ramValues
 	written  [4]uint64
 	supplied ramInputs
 }
 
-type ramConstant struct {
-	address byte
-	value   knownByte
+func (ram *ramConstants) read(address byte) knownByte {
+	return ram.values.read(address)
 }
 
-func (ram *ramConstants) read(address byte) knownByte {
-	for _, entry := range ram.values {
-		if entry.value != (knownByte{}) && entry.address == address {
-			return entry.value
-		}
-	}
-	return knownByte{}
+// canResolve reports whether a value is known or can still come from a caller.
+func (ram *ramConstants) canResolve(address byte) bool {
+	value := ram.read(address)
+	return value.known() || value.from != noEntry || ram.missing(address)
 }
 
 func (ram *ramConstants) write(address byte, value knownByte) {
 	ram.written[address/64] |= uint64(1) << (address % 64)
 	value.value &= value.mask
-	values := &ram.values
-	for i, entry := range values {
-		if entry.value == (knownByte{}) || entry.address >= address {
-			if entry.value != (knownByte{}) && entry.address == address {
-				if value == (knownByte{}) {
-					copy(values[i:], values[i+1:])
-					values[len(values)-1] = ramConstant{}
-				} else {
-					values[i].value = value
-				}
-				return
-			}
-			if value == (knownByte{}) {
-				return
-			}
-			if values[len(values)-1].value != (knownByte{}) {
-				break
-			}
-			copy(values[i+1:], values[i:len(values)-1])
-			values[i] = ramConstant{
-				address: address,
-				value:   value,
-			}
-			return
-		}
-	}
-	if value != (knownByte{}) {
-		*values = [8]ramConstant{{address: address, value: value}}
-	}
+	ram.values.write(address, value)
 }
 
 func (ram *ramConstants) join(other ramConstants) ramConstants {
-	var result ramConstants
-	for _, entry := range ram.values {
-		if entry.value != (knownByte{}) {
-			result.write(entry.address, joinKnown(entry.value, other.read(entry.address)))
-		}
-	}
+	result := ramConstants{values: ram.values.join(other.values)}
 	for i := range result.written {
 		result.written[i] = ram.written[i] | other.written[i]
 		result.supplied[i] = ram.supplied[i] & other.supplied[i]
@@ -82,17 +44,7 @@ func (ram *ramConstants) join(other ramConstants) ramConstants {
 // afterCall keeps caller constants that the called function cannot change.
 // The combined write set also applies when the caller returns to its caller.
 func (ram *ramConstants) afterCall(exit ramConstants) ramConstants {
-	var result ramConstants
-	for _, entry := range ram.values {
-		if entry.value != (knownByte{}) && exit.written[entry.address/64]&(uint64(1)<<(entry.address%64)) == 0 {
-			result.write(entry.address, entry.value)
-		}
-	}
-	for _, entry := range exit.values {
-		if entry.value != (knownByte{}) {
-			result.write(entry.address, entry.value)
-		}
-	}
+	result := ramConstants{values: ram.values.afterCall(exit.values, exit.written)}
 	for i := range result.written {
 		result.written[i] = ram.written[i] | exit.written[i]
 	}
@@ -225,7 +177,13 @@ func (ins flowInstruction) indirectCPUDepends(regs registers) dependency {
 			}
 			pointer += index.value
 		}
-		values = []knownByte{index, regs.ram.read(pointer), regs.ram.read(pointer + 1)}
+		low, high := regs.ram.read(pointer), regs.ram.read(pointer+1)
+		values = []knownByte{low, high}
+		// Request the index with pointer inputs that callers can still supply.
+		// A byte that was supplied or written as unknown cannot be resolved.
+		if regs.ram.canResolve(pointer) && regs.ram.canResolve(pointer+1) {
+			values = append(values, index)
+		}
 	}
 	var needs dependency
 	for _, value := range values {

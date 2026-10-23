@@ -36,11 +36,19 @@ If a state merge removes a bank value, the analysis requests that value from
 the callers again. Guessed banks use a bounded code check before they add
 new entry points.
 
-The analysis tracks up to eight zero-page constants. It uses known pointers
-and indexes for `(zero-page,X)` and `(zero-page),Y` memory accesses, including
-address wrap. A called function starts with unknown RAM. Its return supplies
-the constants that it wrote, so a caller can use a returned pointer to read
-a bank number. A write to an unknown address clears the tracked constants.
+A path that depends on a guessed bank stays speculative across calls,
+returns, and bank changes. Later exploration rounds keep this distinction.
+These paths do not split instructions reached from known entries. A known
+path to the same address can establish it as a known entry.
+
+The analysis tracks values at all 256 zero-page addresses. It uses known
+pointers and indexes for `(zero-page,X)` and `(zero-page),Y` memory accesses,
+including address wrap. A function requests caller RAM values for indirect
+addresses and short bank helpers. Its return supplies the values that it
+wrote and keeps caller values that it did not change. Equal memory blocks
+share storage between analysis states. An unrelated store does not discard
+a tracked value. A write with an unknown address clears the tracked values
+if it can reach zero page or a zero-page mirror.
 
 The analysis also tracks up to eight local stack saves. A `PHA` and `PLA`
 pair can keep a bank number while a helper selects the mapper register.
@@ -70,8 +78,10 @@ tables have at most 128 entries. An invalid entry or code byte stops the
 scan. A target after an interleaved table also bounds its size. Known local
 stack values supply RTS targets during mapping exploration.
 
-Each exploration round has a limit of 1,048,576 control-flow locations. If this
-limit is reached, the tool logs a warning and uses the results found so far.
+Each exploration round has a limit of 1,048,576 active control-flow locations.
+Replaced function analyses release their states and keep their code addresses.
+If the active states reach the limit, the tool logs a warning and uses the
+results found so far.
 Jump-table discovery can add entries for the next round, up to eight rounds.
 
 Output contains each physical bank once, also with `-split-banks`. Labels in
@@ -83,16 +93,14 @@ address constants. They do not divide that instruction into byte records.
 CDL data and configured code ranges also provide entry points. Annotation
 addresses apply to every mapping; bank-specific annotations are not supported.
 
-Static analysis keeps up to eight zero-page RAM constants on each path. It
-clears these constants at calls, at writes with unknown addresses, and when
-the storage limit is reached. At a join, it keeps only bits that agree on both
+At a join, static analysis keeps only bits that agree on both
 paths. Known carry values permit binary `ADC` and `SBC` calculations and
 `BCC`/`BCS` branch selection. Accumulator `ROL` and `ROR` operations keep known
 bits and transfer the shifted bit to carry. An indirect `JMP` is followed
 when both pointer bytes are known, including the
 6502 page-wrap behavior.
 
-Other RAM values, indirect stores, and read-modify-write mapper operations
+Other RAM values and read-modify-write mapper operations
 are not modeled. Unknown indirect jumps stop static exploration. The
 `-emulate` option can add executed code starts for mappers that the emulator
 supports. Untraced bytes remain data. MMC1 boards that reuse CHR register bits

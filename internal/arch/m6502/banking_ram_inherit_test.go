@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/retroenv/retrodisasm/internal/mapper"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
@@ -23,6 +24,32 @@ func TestRAMKeepsEntryRegisterReferences(t *testing.T) {
 	assert.Equal(t, knownByte{}, joined.read(0x10))
 	ram.write(0x10, knownByte{})
 	assert.Equal(t, knownByte{}, ram.read(0x10))
+}
+
+func TestIndirectIndexRequestsResolvablePointerInputs(t *testing.T) {
+	for _, opcode := range []byte{0xb1, 0x91} {
+		ins := flowInstruction{
+			op:      cpu6502.Opcodes[opcode],
+			operand: 0xff,
+		}
+		regs := registers{y: knownByte{from: entryY}}
+		assert.Equal(t, cpuDependency(entryY), ins.indirectCPUDepends(regs))
+		regs.ram.write(0xff, knownByte{})
+		regs.ram.write(0, knownByte{})
+		assert.Equal(t, dependency(0), ins.indirectCPUDepends(regs))
+		regs.ram.write(0xff, fullyKnown(0x80))
+		regs.ram.write(0, knownByte{from: entryX})
+		assert.Equal(t, cpuDependency(entryX)|cpuDependency(entryY), ins.indirectCPUDepends(regs))
+		regs.ram.write(0, fullyKnown(0xe2))
+		assert.Equal(t, cpuDependency(entryY), ins.indirectCPUDepends(regs))
+		regs.ram = ramConstants{supplied: ramInputs{1, 0, 0, 1 << 63}}
+		assert.Equal(t, dependency(0), ins.indirectCPUDepends(regs))
+	}
+	ins := flowInstruction{
+		op:      cpu6502.Opcodes[0xa1],
+		operand: 0x10,
+	}
+	assert.Equal(t, cpuDependency(entryX), ins.indirectCPUDepends(registers{x: knownByte{from: entryX}}))
 }
 
 func TestReturnedRAMResolvesEntryRegisters(t *testing.T) {

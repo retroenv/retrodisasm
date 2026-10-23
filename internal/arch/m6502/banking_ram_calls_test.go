@@ -98,13 +98,13 @@ func TestRAMCallJoinedWrites(t *testing.T) {
 	assert.Equal(t, fullyKnown(3), returned.read(0x16))
 }
 
-func TestRAMCallEvictedWrites(t *testing.T) {
+func TestRAMCallKeepsAllWrites(t *testing.T) {
 	var caller, exit ramConstants
 	caller.write(0x14, fullyKnown(1))
 	for address := byte(0x14); address < 0x24; address++ {
 		exit.write(address, fullyKnown(2))
 	}
 	returned := caller.afterCall(exit)
-	assert.Equal(t, knownByte{}, returned.read(0x14))
+	assert.Equal(t, fullyKnown(2), returned.read(0x14))
 	assert.Equal(t, fullyKnown(2), returned.read(0x23))
 }
