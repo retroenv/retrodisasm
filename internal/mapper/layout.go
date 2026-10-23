@@ -277,6 +277,15 @@ func (m *Mapper) WritePartial(state Snapshot, address uint16, value, mask byte) 
 	if m.layout == nil {
 		return state, false
 	}
+	if m.layout.BusConflicts() == busConflictAND {
+		if rom, known := m.ReadSnapshot(state, address); known {
+			value &= rom
+			mask |= ^rom
+		} else {
+			mask &= ^value
+			value = 0
+		}
+	}
 	return m.layout.WritePartial(state, address, value&mask, mask)
 }
 
@@ -289,12 +298,20 @@ func (m *Mapper) Write(state Snapshot, address uint16, value byte) (Snapshot, bo
 	return m.layout.Write(state, address, value)
 }
 
-// WriteCandidates includes both bus-conflict and conflict-free board wiring
-// when the cartridge's legacy metadata does not distinguish them.
+// WriteCandidates applies the board's bus-conflict rule. Unknown wiring
+// includes both the written value and the value after an AND bus conflict.
 func (m *Mapper) WriteCandidates(state Snapshot, address uint16, value byte) iter.Seq[Snapshot] {
 	return func(yield func(Snapshot) bool) {
 		next, handled := m.Write(state, address, value)
-		if !handled || !yield(next) || !m.layout.BusConflicts() {
+		if !handled {
+			return
+		}
+		if m.layout.BusConflicts() == busConflictAND {
+			next, _ = m.WritePartial(state, address, value, 0xff)
+			yield(next)
+			return
+		}
+		if !yield(next) || m.layout.BusConflicts() == busConflictNone {
 			return
 		}
 		rom, ok := m.ReadSnapshot(state, address)

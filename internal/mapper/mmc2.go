@@ -24,7 +24,7 @@ func (mm mmc2) WriteReads(uint16, byte, byte) uint8 { return 0 }
 
 func (mm mmc2) BankSize() int { return mm.bankSize }
 
-func (mm mmc2) BusConflicts() bool { return false }
+func (mm mmc2) BusConflicts() busConflict { return busConflictNone }
 
 func (mm mmc2) Origin(bank int) uint16 {
 	fixedSize := 0x8000 - mm.bankSize

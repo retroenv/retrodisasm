@@ -46,7 +46,7 @@ func (mm mmc3) WriteReads(address uint16, _, _ byte) uint8 {
 
 func (mm mmc3) BankSize() int { return 0x2000 }
 
-func (mm mmc3) BusConflicts() bool { return false }
+func (mm mmc3) BusConflicts() busConflict { return busConflictNone }
 
 func (mm mmc3) Origin(bank int) uint16 {
 	switch bank {

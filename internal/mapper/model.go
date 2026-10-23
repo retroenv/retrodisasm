@@ -6,6 +6,14 @@ import (
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 )
 
+type busConflict uint8
+
+const (
+	busConflictUnknown busConflict = iota
+	busConflictNone
+	busConflictAND
+)
+
 type window struct {
 	address   uint16
 	size      int
@@ -24,14 +32,15 @@ type windowSet [4]window
 // from its caller: the bank numbers and the latches that only change the
 // effect of later register writes. Registers that select a mode are not
 // inherited, because programs keep them constant. WriteReads returns the
-// latch registers that a write of a value with the known bits in mask uses.
+// registers that supply latch or ROM values for a write. The mask gives the
+// known bits of the written CPU value.
 // ReadRegisters returns the registers that can select the read address.
 type model interface {
 	BankRegisters() uint8
 	InheritRegisters() uint8
 	WriteReads(address uint16, value, mask byte) uint8
 	BankSize() int
-	BusConflicts() bool
+	BusConflicts() busConflict
 	Origin(bank int) uint16
 	PowerOn() Snapshot
 	ReadRegisters(Snapshot, uint16) uint8
@@ -74,6 +83,8 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 			bankMask: 7,
 		}, nil
 
+	case 11:
+		return colorDreamsLayout(cart)
 	case 66:
 		return gxromLayout(size)
 
@@ -82,6 +93,31 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 	default:
 		return nil, fmt.Errorf("unsupported NES mapper %d: no PRG mapping model", cart.Mapper)
 	}
+}
+
+func colorDreamsLayout(cart *cartridge.Cartridge) (simpleModel, error) {
+	size := len(cart.PRG)
+	if size < 0x8000 || size > 0x20000 || size&(size-1) != 0 {
+		return simpleModel{}, fmt.Errorf("invalid Color Dreams PRG size %d: expected a power of two from 32 to 128 KiB", size)
+	}
+	conflicts := busConflictUnknown
+	if cart.NES2 != nil {
+		switch cart.NES2.Submapper {
+		case 0:
+		case 1:
+			conflicts = busConflictNone
+		case 2:
+			conflicts = busConflictAND
+		default:
+			return simpleModel{}, fmt.Errorf("unsupported Color Dreams submapper %d", cart.NES2.Submapper)
+		}
+	}
+	return simpleModel{
+		size:      size,
+		mode:      switchWhole,
+		bankMask:  3,
+		conflicts: conflicts,
+	}, nil
 }
 
 func gxromLayout(size int) (simpleModel, error) {

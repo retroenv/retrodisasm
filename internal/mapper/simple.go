@@ -18,6 +18,7 @@ type simpleModel struct {
 	// bankMask and bankShift select the PRG bits of a 32 KiB bank register.
 	bankMask  byte
 	bankShift byte
+	conflicts busConflict
 }
 
 // BankRegisters returns both bytes of the bank number.
@@ -37,7 +38,16 @@ func (sm simpleModel) ReadRegisters(_ Snapshot, address uint16) uint8 {
 	return sm.BankRegisters()
 }
 
-func (sm simpleModel) WriteReads(uint16, byte, byte) uint8 { return 0 }
+func (sm simpleModel) WriteReads(address uint16, value, mask byte) uint8 {
+	if sm.conflicts != busConflictAND || address < 0x8000 {
+		return 0
+	}
+	bits := byte(sm.SeedCount()-1) << sm.bankShift
+	if (value|^mask)&bits != 0 {
+		return sm.BankRegisters()
+	}
+	return 0
+}
 
 func (sm simpleModel) BankSize() int {
 	if sm.mode == fixed {
@@ -49,7 +59,12 @@ func (sm simpleModel) BankSize() int {
 	return 0x8000
 }
 
-func (sm simpleModel) BusConflicts() bool { return sm.mode != fixed }
+func (sm simpleModel) BusConflicts() busConflict {
+	if sm.mode == fixed {
+		return busConflictNone
+	}
+	return sm.conflicts
+}
 
 func (sm simpleModel) Origin(bank int) uint16 {
 	if sm.mode == switchLower && bank == sm.SeedCount()-1 || sm.size == 0x4000 {

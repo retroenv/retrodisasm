@@ -51,7 +51,7 @@ func (mm mmc1) WriteReads(address uint16, value, mask byte) uint8 {
 
 func (mm mmc1) BankSize() int { return 0x4000 }
 
-func (mm mmc1) BusConflicts() bool { return false }
+func (mm mmc1) BusConflicts() busConflict { return busConflictNone }
 
 func (mm mmc1) Origin(bank int) uint16 {
 	if bank == mm.size/0x4000-1 {

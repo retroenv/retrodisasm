@@ -17,7 +17,7 @@ func TestMMC2AndMMC4Mappings(t *testing.T) {
 				bankSize = 0x4000
 			}
 			assert.Equal(t, 0x20000/bankSize, mem.StateCount())
-			assert.False(t, mem.layout.BusConflicts())
+			assert.Equal(t, busConflictNone, mem.layout.BusConflicts())
 			for bank := range mem.StateCount() {
 				assert.NoError(t, mem.SelectState(StateID(bank)))
 				for address := 0x8000; address < 0x10000; address += 0x2000 {

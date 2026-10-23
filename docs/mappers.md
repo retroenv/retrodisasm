@@ -12,7 +12,16 @@ has no model.
 | Serial-register banking | 16 KiB switching with either end fixed, or paired 32 KiB | Follows the serial control and PRG register writes; standard boards with 32-256 KiB PRG |
 | MMC2 (mapper 9) | Switchable 8 KiB at `$8000`, last 24 KiB fixed at `$A000` | Follows writes to `$A000-$AFFF`; 32-128 KiB PRG |
 | MMC4 (mapper 10) | Switchable 16 KiB at `$8000`, last 16 KiB fixed at `$C000` | Follows writes to `$A000-$AFFF`; 32-256 KiB PRG |
+| Color Dreams (mapper 11) | Switchable 32 KiB at `$8000-$FFFF` | Bits 0-1 of writes to `$8000-$FFFF` select PRG; standard boards with 32-128 KiB PRG |
 | GxROM (mapper 66) | Switchable 32 KiB at `$8000-$FFFF` | Bits 4-5 of writes to `$8000-$FFFF` select PRG; standard boards with 32-128 KiB PRG |
+
+Color Dreams keeps all four 8 KiB CPU windows in the same 32 KiB bank.
+CHR and lockout bits do not change PRG. Legacy headers and NES 2.0 submapper 0
+permit both bus-conflict and conflict-free writes. Submapper 1 has no bus
+conflicts. Submapper 2 uses the written value AND the ROM byte at the write
+address. Unknown ROM bits make the affected bank bits unknown. Other
+submappers are rejected. These boards have no cartridge RAM. The current
+emulator dependency does not provide Color Dreams emulation hints.
 
 GxROM keeps all four 8 KiB CPU windows in the same 32 KiB bank. The low CHR
 bits do not change PRG. The analysis checks both the written value and the
