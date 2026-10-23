@@ -72,3 +72,32 @@ func TestViewLateCallsKeepParsedInstructions(t *testing.T) {
 	assert.False(t, next.branchDestinations.Contains(0xe004))
 	assert.Empty(t, next.protectedOperands)
 }
+
+func TestViewQueuedCallsKeepVectorInstructions(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	cart.PRG[0xe000] = 0x40
+	copy(cart.PRG[0xe100:], []byte{0xa9, 7, 0x8d, 1, 0x20, 0x40})
+	copy(cart.PRG[0xfffa:], []byte{0, 0xe1, 0, 0xe0, 0, 0xe0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	state := dis.mapper.PowerOn()
+	view := mapper.View{
+		Bank:     7,
+		Origin:   0xe000,
+		State:    state,
+		Mapping:  dis.mapper.Mapping(state),
+		Calls:    []uint16{0xe104},
+		Handlers: []uint16{0xe100},
+		Entries:  []uint16{0xe100},
+	}
+	next, err := dis.newViewAnalysis(t.Context(), view, newExplorationIndex(mapper.Exploration{}), nil)
+	assert.NoError(t, err)
+	app, err := next.analyze(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, []byte{0x8d, 1, 0x20}, app.PRG[7].Offsets[0x102].Data)
+	assert.NotEmpty(t, app.PRG[7].Offsets[0x102].Code)
+	assert.Equal(t, "", app.PRG[7].Offsets[0x104].Code)
+	assert.False(t, next.branchDestinations.Contains(0xe104))
+}

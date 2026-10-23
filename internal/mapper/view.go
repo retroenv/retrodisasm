@@ -19,6 +19,7 @@ type View struct {
 	Mapping Mapping  // windows that all states of the view map equally
 	State   Snapshot // bank registers that all states of the view have
 
+	Handlers []uint16 // starts of known reset and interrupt handlers
 	Entries  []uint16 // addresses where the code of the view starts
 	Calls    []uint16 // addresses of called functions
 	Hints    []uint16 // addresses of code that an emulator executed
@@ -60,6 +61,8 @@ const (
 	EntryLocation
 	// CallLocation is the start of a called function.
 	CallLocation
+	// HandlerLocation is the start of a reset or interrupt handler.
+	HandlerLocation
 )
 
 // Key returns the identity of the view.
@@ -75,6 +78,7 @@ type viewData struct {
 	// open has a bit for each window that no state of the view maps yet,
 	// because the callers supply its bank.
 	open             uint8
+	handlers         set.Set[uint16]
 	entries          set.Set[uint16]
 	calls            set.Set[uint16]
 	hints            set.Set[uint16]
@@ -137,6 +141,7 @@ func (b *ViewBuilder) Views() []View {
 	views := make([]View, 0, len(b.views))
 	for _, data := range b.views {
 		view := data.view
+		view.Handlers = slices.Sorted(maps.Keys(data.handlers))
 		view.Entries = slices.Sorted(maps.Keys(data.entries))
 		calls := maps.Clone(data.calls)
 		for address := range data.speculativeCalls {
@@ -307,6 +312,7 @@ func (b *ViewBuilder) add(state Snapshot, address uint16, kind LocationKind) {
 				State:   shared,
 			},
 			open:             open,
+			handlers:         set.New[uint16](),
 			entries:          set.New[uint16](),
 			calls:            set.New[uint16](),
 			hints:            set.New[uint16](),
@@ -420,6 +426,14 @@ func (m *Mapper) searchMapping(state Snapshot, mapping Mapping) (Snapshot, bool)
 
 func (data *viewData) addLocation(address uint16, kind LocationKind, known bool) {
 	switch kind {
+	case HandlerLocation:
+		if known {
+			data.handlers.Add(address)
+			data.entries.Add(address)
+		} else {
+			data.speculative.Add(address)
+		}
+
 	case SpeculativeLocation:
 		data.speculative.Add(address)
 

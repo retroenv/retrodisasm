@@ -61,3 +61,18 @@ func TestRetainedEntriesFillGapsWithoutSplittingCode(t *testing.T) {
 	assert.False(t, dis.branchDestinations.Contains(0x8001))
 	assert.Empty(t, dis.protectedOperands)
 }
+
+func TestMappingRoundKeepsKnownHandlers(t *testing.T) {
+	previous := viewDiscovery{view: mapper.View{
+		Handlers: []uint16{0xe100, 0xe200},
+	}}
+	current := mapper.View{
+		Handlers: []uint16{0xe100, 0xe300},
+	}
+	assert.False(t, previous.matches(current, nil))
+	retained := previous.retainEntries(current)
+	assert.Equal(t, []uint16{0xe100, 0xe200, 0xe300}, retained.Handlers)
+	assert.Equal(t, []uint16{0xe100, 0xe300}, current.Handlers)
+	assert.Equal(t, []uint16{0xe100, 0xe200}, previous.view.Handlers)
+	assert.True(t, (viewDiscovery{view: retained}).matches(retained, nil))
+}

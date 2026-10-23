@@ -61,6 +61,24 @@ func TestCallStateKeepsBankGuesses(t *testing.T) {
 	assert.Equal(t, 0x2000, mem.Mapping(returned.WithoutGuesses())[4])
 }
 
+func TestViewHandlersRequireKnownBanks(t *testing.T) {
+	mem := latchMapper(t, 9, 0x10000)
+	state := mem.ResolveGuess(mem.PowerOn(), 0x8000)[2]
+	views := mem.NewViewBuilder()
+	views.Add(state, 0x8000, HandlerLocation)
+	result := views.Views()
+	assert.Len(t, result, 1)
+	assert.Empty(t, result[0].Handlers)
+	assert.Equal(t, []uint16{0x8000}, result[0].Speculative)
+	state, handled := mem.Write(state, 0xa000, 2)
+	assert.True(t, handled)
+	views.Add(state, 0x8000, HandlerLocation)
+	result = views.Views()
+	assert.Equal(t, []uint16{0x8000}, result[0].Handlers)
+	assert.Equal(t, []uint16{0x8000}, result[0].Entries)
+	assert.Empty(t, result[0].Speculative)
+}
+
 func TestSpeculativeViewEntriesKeepStrongerEvidence(t *testing.T) {
 	mem := latchMapper(t, 9, 0x10000)
 	state := mem.Snapshot()

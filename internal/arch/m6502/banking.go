@@ -1175,7 +1175,7 @@ func (ex *mappingExplorer) seedVectors(state mapper.Snapshot, vectors ...uint16)
 		high, _ := ex.mem.ReadSnapshot(state, vector+1)
 		entry := uint16(low) | uint16(high)<<8
 
-		ex.mark(state, entry, mapper.EntryLocation)
+		ex.mark(state, entry, mapper.HandlerLocation)
 		ex.enqueue(flowLocation{
 			context: rootContext,
 			state:   state,

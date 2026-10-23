@@ -306,6 +306,13 @@ func (dis *Disasm) newViewAnalysis(ctx context.Context, view mapper.View, index 
 	next.mappingStops = set.NewFromSlice(stops)
 	next.executed = dis.executed
 	next.speculativeCalls = set.NewFromSlice(view.Calls)
+	// Decode the vector paths before additional entries can claim their operands.
+	for _, address := range view.Handlers {
+		next.AddAddressToParse(address, address, 0, nil, false)
+	}
+	if err := next.followExecutionFlow(ctx); err != nil {
+		return nil, err
+	}
 	// A late call must not split an instruction already parsed in this view.
 	next.protectParsedOperands()
 	for _, address := range view.Calls {
@@ -498,6 +505,7 @@ func newExplorationIndex(exploration mapper.Exploration) *explorationIndex {
 // the explored code only grows and newEntries filters it again.
 func (vd viewDiscovery) matches(view mapper.View, stops []uint16) bool {
 	return vd.view.Mapping == view.Mapping && vd.view.State == view.State &&
+		slices.Equal(vd.view.Handlers, view.Handlers) &&
 		slices.Equal(vd.view.Entries, view.Entries) && slices.Equal(vd.view.Calls, view.Calls) &&
 		slices.Equal(vd.view.Hints, view.Hints) && slices.Equal(vd.view.Speculative, view.Speculative) &&
 		slices.Equal(vd.view.Retained, view.Retained) &&
