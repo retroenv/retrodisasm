@@ -114,3 +114,37 @@ func TestExploreStackSavedBankRegister(t *testing.T) {
 	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
 	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x4000 }, 0xa000))
 }
+
+func TestExploreStackReturnTarget(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 4,
+		PRG:    make([]byte, 0x10000),
+	}
+	copy(cart.PRG[0xe000:], []byte{0x20, 0, 0xe1, 0x4c, 0, 0xa0})
+	// Push $E1FF. RTS continues at $E200, which selects bank 3 and returns.
+	copy(cart.PRG[0xe100:], []byte{0xa9, 0xe1, 0x48, 0xa9, 0xff, 0x48, 0x60})
+	copy(cart.PRG[0xe200:], []byte{0xa9, 7, 0x8d, 0, 0x80, 0xa9, 3, 0x8d, 1, 0x80, 0x60})
+	cart.PRG[0x4000] = 0x60
+	cart.PRG[0x6000] = 0x60
+	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
+	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x4000 }, 0xa000))
+}
+
+func TestStackReturnTarget(t *testing.T) {
+	stack := unknownStack()
+	_, known := stack.returnTarget()
+	assert.False(t, known)
+	stack = stack.push(fullyKnown(0xff))
+	_, known = stack.returnTarget()
+	assert.False(t, known)
+	stack = stack.push(fullyKnown(0xff))
+	target, known := stack.returnTarget()
+	assert.True(t, known)
+	assert.Equal(t, uint16(0), target)
+	assert.Equal(t, uint8(2), stack.depth)
+	stack.values[0] = knownByte{}
+	_, known = stack.returnTarget()
+	assert.False(t, known)
+}

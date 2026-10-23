@@ -194,7 +194,7 @@ func (ar *Arch6502) ProcessOffset(address uint16, offsetInfo *offset.DisasmOffse
 
 	// KIL halts the CPU. Older dependency metadata omits it from this set.
 	if _, ok := cpu6502.NotExecutingFollowingOpcodeInstructions[name]; ok || name == cpu6502.KilName {
-		if err := ar.checkForJumpEngineJmp(pc, offsetInfo); err != nil {
+		if err := ar.checkForJumpEngineExit(pc, offsetInfo); err != nil {
 			return false, err
 		}
 	} else if !isSecondComplementaryBranch {

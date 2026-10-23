@@ -62,6 +62,14 @@ pointer. Both loads must use the same index register. The distance between
 the arrays limits the scan to at most 256 entries. A code byte or an invalid
 target ends the scan. The arrays remain byte data in the output.
 
+An RTS dispatcher can load a high byte, push it, load a low byte, push it,
+and execute `RTS`. Both loads must use the same X or Y index. The analysis
+follows separate byte arrays and interleaved words, then adds one to each
+stored address. The array distance bounds separate tables. Interleaved
+tables have at most 128 entries. An invalid entry or code byte stops the
+scan. A target after an interleaved table also bounds its size. Known local
+stack values supply RTS targets during mapping exploration.
+
 Each exploration round has a limit of 1,048,576 control-flow locations. If this
 limit is reached, the tool logs a warning and uses the results found so far.
 Jump-table discovery can add entries for the next round, up to eight rounds.

@@ -13,16 +13,22 @@ const (
 	jumpEngineMaxContextSize = 0x25
 )
 
-// checkForJumpEngineJmp checks if the current instruction is the jump instruction inside a jump engine function.
-// The function offsets after the call to the jump engine will be used as destinations to disassemble as code.
-// This can be found in some official games like Super Mario Bros.
-func (ar *Arch6502) checkForJumpEngineJmp(jumpAddress uint16, offsetInfo *offset.DisasmOffset) error {
+// checkForJumpEngineExit checks indirect JMP and RTS dispatchers. A table
+// supplies the destinations. Some helpers take their operands from the caller.
+func (ar *Arch6502) checkForJumpEngineExit(jumpAddress uint16, offsetInfo *offset.DisasmOffset) error {
 	instruction := offsetInfo.Opcode.Instruction()
+	if instruction.Name() == cpu6502.RtsName {
+		ar.followRTSJumpTable(jumpAddress, offsetInfo)
+		return nil
+	}
 	addressing := cpu6502.AddressingMode(offsetInfo.Opcode.Addressing())
 	if instruction.Name() != cpu6502.JmpName || addressing != cpu6502.IndirectAddressing {
 		return nil
 	}
+	return ar.checkForIndirectJumpEngine(jumpAddress, offsetInfo)
+}
 
+func (ar *Arch6502) checkForIndirectJumpEngine(jumpAddress uint16, offsetInfo *offset.DisasmOffset) error {
 	contextOffsets, contextAddresses := ar.jumpEngine.JumpContextInfo(jumpAddress, offsetInfo)
 	if ar.followSplitJumpTable(jumpAddress, offsetInfo, contextOffsets, contextAddresses) {
 		return nil

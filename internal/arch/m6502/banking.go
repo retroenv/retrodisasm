@@ -544,7 +544,7 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 		ex.call(loc, next.pc, ins.operand, regs)
 
 	case cpu6502.RtsName:
-		ex.ret(loc, regs)
+		ex.followReturn(loc, regs)
 
 	case cpu6502.JmpName:
 		target, known := ins.jumpTarget(ex.mem, loc.state, regs)

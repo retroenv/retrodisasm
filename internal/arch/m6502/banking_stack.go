@@ -1,6 +1,9 @@
 package m6502
 
-import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+import (
+	"github.com/retroenv/retrodisasm/internal/mapper"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+)
 
 // stackConstants holds up to eight local saves. Unknown marks an overflow,
 // underflow, direct stack write, or stack-pointer change. Later pushes can
@@ -9,6 +12,22 @@ type stackConstants struct {
 	values  [8]knownByte
 	depth   uint8
 	unknown bool
+}
+
+// followReturn uses two known local pushes as an RTS target. RTS pulls the
+// low byte first and adds one. Other returns use the function summary.
+func (ex *mappingExplorer) followReturn(loc flowLocation, regs registers) {
+	target, known := regs.stack.returnTarget()
+	if !known {
+		ex.ret(loc, regs)
+		return
+	}
+	regs.stack = regs.stack.pop().pop()
+	if !ex.isExecutable(target) {
+		return
+	}
+	ex.mark(loc.state, target, mapper.EntryLocation)
+	ex.jump(loc, target, regs)
 }
 
 // applyStack tracks local saves above the return address of a function.
@@ -63,6 +82,17 @@ func (st stackConstants) peek() knownByte {
 		return knownByte{}
 	}
 	return st.values[st.depth-1]
+}
+
+func (st stackConstants) returnTarget() (uint16, bool) {
+	if st.depth < 2 {
+		return 0, false
+	}
+	low, high := st.values[st.depth-1], st.values[st.depth-2]
+	if !low.known() || !high.known() {
+		return 0, false
+	}
+	return (uint16(low.value) | uint16(high.value)<<8) + 1, true
 }
 
 func (st stackConstants) afterCall(exit stackConstants) stackConstants {
