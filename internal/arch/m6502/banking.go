@@ -579,19 +579,25 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 			ex.enqueueFrom(loc, next, regs)
 			return
 		}
+		ex.followBranch(loc, next, regs, ins)
+	}
+}
 
-		// A branch with known flags has one successor. The other successor
-		// can be code on another path, which the static analysis finds.
-		taken, known := branchTaken(ins.op.Instruction.Name, regs.nz, regs.carry)
-		if taken || !known {
-			branch := next
-			branch.pc += uint16(int16(int8(ins.operand)))
-			branch.branch = true
-			ex.enqueueFrom(loc, branch, regs)
-		}
-		if !taken || !known {
-			ex.enqueueFrom(loc, next, regs)
-		}
+func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, ins flowInstruction) {
+	if ex.followCopyLoop(loc, next, regs, ins) {
+		return
+	}
+	// A branch with known flags has one successor. The other successor
+	// can be code on another path, which the static analysis finds.
+	taken, known := branchTaken(ins.op.Instruction.Name, regs.nz, regs.carry)
+	if taken || !known {
+		branch := next
+		branch.pc += uint16(int16(int8(ins.operand)))
+		branch.branch = true
+		ex.enqueueFrom(loc, branch, regs)
+	}
+	if !taken || !known {
+		ex.enqueueFrom(loc, next, regs)
 	}
 }
 
