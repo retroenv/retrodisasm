@@ -45,6 +45,12 @@ a fixed bank does not make a later call use an unrelated bank from the view
 that found the entry. Unmapped entries keep the view's other windows for the
 code probe; their bank selection remains a guess.
 
+Forward loop exits that copy an indexed pointer run before the loop
+continuation. This order keeps an index value before a loop merge removes
+it. The loop continuation and the exit keep separate register values through
+calls and returns. Later loops reuse the two path tags, so each location has
+at most three paths. Both paths stay in the analysis.
+
 A path that depends on a guessed bank stays speculative across calls,
 returns, and bank changes. Later exploration rounds keep this distinction.
 These paths do not split instructions reached from known entries. A known

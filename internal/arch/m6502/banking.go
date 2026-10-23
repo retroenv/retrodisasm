@@ -54,6 +54,7 @@ type flowLocation struct {
 	context     int
 	state       mapper.Snapshot
 	pc          uint16
+	path        branchPath
 	branch      bool
 	speculative bool
 }
@@ -89,6 +90,7 @@ type callKey struct {
 type returnSite struct {
 	context   int
 	pc        uint16
+	path      branchPath
 	state     mapper.Snapshot
 	registers registers
 	// inlineSize is the number of operand bytes after the call instruction.
@@ -99,9 +101,10 @@ type returnSite struct {
 	speculative bool
 }
 
-// functionExit keeps guessed returns separate from known returns.
+// functionExit keeps guessed returns and loop paths separate.
 type functionExit struct {
 	state       mapper.Snapshot
+	path        branchPath
 	speculative bool
 }
 
@@ -135,6 +138,7 @@ type demand struct {
 type widenKey struct {
 	context     int
 	pc          uint16
+	path        branchPath
 	speculative bool
 }
 
@@ -648,16 +652,26 @@ func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, 
 	// A branch with known flags has one successor. The other successor
 	// can be code on another path, which the static analysis finds.
 	taken, known := branchTaken(ins.op.Instruction.Name, regs.nz, regs.carry)
+	exitFirst := !known && ex.forwardLoopExit(loc, next, ins)
+	if exitFirst {
+		// The work queue is a stack. Queue the loop continuation first.
+		// Its merge must not remove the index of an earlier loop exit.
+		next.path = loopContinuationPath
+		ex.enqueueFrom(loc, next, regs)
+	}
 	if taken || !known {
 		branch := next
 		branch.pc += uint16(int16(int8(ins.operand)))
 		branch.branch = true
+		if exitFirst {
+			branch.path = loopExitPath
+		}
 		if known {
 			regs = ex.pollingLoopRegisters(loc, branch.pc, regs)
 		}
 		ex.enqueueFrom(loc, branch, regs)
 	}
-	if !taken || !known {
+	if !exitFirst && (!taken || !known) {
 		ex.enqueueFrom(loc, next, regs)
 	}
 }
@@ -685,6 +699,7 @@ func (ex *mappingExplorer) jump(loc flowLocation, target uint16, regs registers)
 	}
 	ex.callFrom(target, returnSite{
 		context:     loc.context,
+		path:        loc.path,
 		pc:          target,
 		state:       state,
 		registers:   regs,
@@ -700,6 +715,7 @@ func (ex *mappingExplorer) call(loc flowLocation, returnPC, target uint16, regs 
 	inlineSize := ex.inlineCallDataSize(loc.state, target)
 	ex.callFrom(target, returnSite{
 		context:     loc.context,
+		path:        loc.path,
 		pc:          returnPC + inlineSize,
 		state:       loc.state,
 		registers:   regs,
@@ -851,6 +867,7 @@ func (ex *mappingExplorer) losesWidenedMapping(loc flowLocation) bool {
 	key := widenKey{
 		context:     loc.context,
 		pc:          loc.pc,
+		path:        loc.path,
 		speculative: loc.speculative,
 	}
 	state, ok := ex.widened[key]
@@ -893,6 +910,7 @@ func (ex *mappingExplorer) ret(loc flowLocation, regs registers) {
 	}
 	exit := functionExit{
 		state:       loc.state,
+		path:        loc.path,
 		speculative: loc.speculative,
 	}
 	if previous, ok := summary.exits[exit]; ok {
@@ -917,9 +935,11 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit functionExit, regs reg
 	if !ex.currentInputs(site.context) {
 		return
 	}
+	// A function without a local split returns to the caller's loop path.
 	if site.tail {
 		ex.ret(flowLocation{
 			context:     site.context,
+			path:        cmp.Or(exit.path, site.path),
 			state:       ex.mem.Compose(site.state, exit.state),
 			pc:          site.pc,
 			speculative: site.speculative || exit.speculative,
@@ -934,6 +954,7 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit functionExit, regs reg
 	}
 	loc := flowLocation{
 		context:     site.context,
+		path:        cmp.Or(exit.path, site.path),
 		state:       state,
 		pc:          site.pc,
 		speculative: site.speculative || exit.speculative,
@@ -1105,6 +1126,7 @@ func (ex *mappingExplorer) widen(loc flowLocation) flowLocation {
 	key := widenKey{
 		context:     loc.context,
 		pc:          loc.pc,
+		path:        loc.path,
 		speculative: loc.speculative,
 	}
 	if state, ok := ex.widened[key]; ok {

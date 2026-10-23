@@ -17,6 +17,7 @@ type bankCaller struct {
 // A new merge or call target can change which guessed entries must be marked.
 type bankRequest struct {
 	entry       callEntry
+	path        branchPath
 	widened     mapper.Snapshot
 	missing     uint8
 	hasWidened  bool
@@ -73,9 +74,11 @@ func (ex *mappingExplorer) repeatBankRequest(d demand, missing uint8) bool {
 	widened, known := ex.widened[widenKey{
 		context:     loc.context,
 		pc:          loc.pc,
+		path:        loc.path,
 		speculative: loc.speculative,
 	}]
 	key := bankRequest{
+		path: loc.path,
 		entry: callEntry{
 			state: loc.state,
 			pc:    loc.pc,
