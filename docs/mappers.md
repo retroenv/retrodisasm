@@ -12,6 +12,12 @@ has no model.
 | Serial-register banking | 16 KiB switching with either end fixed, or paired 32 KiB | Follows the serial control and PRG register writes; standard boards with 32-256 KiB PRG |
 | MMC2 (mapper 9) | Switchable 8 KiB at `$8000`, last 24 KiB fixed at `$A000` | Follows writes to `$A000-$AFFF`; 32-128 KiB PRG |
 | MMC4 (mapper 10) | Switchable 16 KiB at `$8000`, last 16 KiB fixed at `$C000` | Follows writes to `$A000-$AFFF`; 32-256 KiB PRG |
+| GxROM (mapper 66) | Switchable 32 KiB at `$8000-$FFFF` | Bits 4-5 of writes to `$8000-$FFFF` select PRG; standard boards with 32-128 KiB PRG |
+
+GxROM keeps all four 8 KiB CPU windows in the same 32 KiB bank. The low CHR
+bits do not change PRG. The analysis checks both the written value and the
+bus-conflict value. It does not support oversized GxROM boards above 128 KiB.
+The current emulator dependency does not provide GxROM emulation hints.
 
 MMC2 and MMC4 use the low four bits of the PRG register. CHR latch reads and
 CHR register writes do not change PRG mappings. The selected PRG bank is unknown

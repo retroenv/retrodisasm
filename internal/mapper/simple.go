@@ -15,6 +15,9 @@ const simpleBank = 0
 type simpleModel struct {
 	size int
 	mode banking
+	// bankMask and bankShift select the PRG bits of a 32 KiB bank register.
+	bankMask  byte
+	bankShift byte
 }
 
 // BankRegisters returns both bytes of the bank number.
@@ -106,7 +109,7 @@ func (sm simpleModel) Write(state Snapshot, address uint16, value byte) (Snapsho
 		return state, false
 	}
 	if sm.mode == switchWhole {
-		value &= 7
+		value = value >> sm.bankShift & sm.bankMask
 	}
 	return sm.Seed(int(value) % sm.SeedCount()), true
 }
@@ -119,7 +122,7 @@ func (sm simpleModel) WritePartial(state Snapshot, address uint16, value, mask b
 	count := sm.SeedCount()
 	bits := byte(count - 1)
 	if sm.mode == switchWhole {
-		bits &= 7
+		bits = (bits & sm.bankMask) << sm.bankShift
 	}
 	if count <= 0x100 && count&(count-1) == 0 && mask&bits == bits {
 		return sm.Write(state, address, value)
