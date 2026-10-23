@@ -14,6 +14,9 @@ import (
 func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstruction instruction.Instruction,
 	isABranchDestination bool) {
 
+	if dis.IsProtectedOperand(address) {
+		return
+	}
 	if currentInstruction != nil && !isABranchDestination && !dis.followsMappingFlow(address, from) {
 		return
 	}
@@ -23,10 +26,6 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 	if !dis.isValidCodeAddress(address) {
 		return
 	}
-	if dis.IsExecutedOperand(address) {
-		return
-	}
-
 	offsetInfo := dis.mapper.OffsetInfo(address)
 	isCall := isABranchDestination && currentInstruction != nil && currentInstruction.IsCall()
 	setOffsetContext(offsetInfo, address, context, isCall)
@@ -66,6 +65,12 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 // DeleteFunctionReturnToParse deletes a function return address from the list of addresses to parse.
 func (dis *Disasm) DeleteFunctionReturnToParse(address uint16) {
 	dis.functionReturnsToParseAdded.Remove(address)
+}
+
+// IsProtectedOperand keeps instruction operands out of both the parse queue
+// and the entries supplied to later exploration rounds.
+func (dis *Disasm) IsProtectedOperand(address uint16) bool {
+	return dis.protectedOperands.Contains(address) || dis.IsExecutedOperand(address)
 }
 
 // followsMappingFlow keeps an executed continuation after a possible bank

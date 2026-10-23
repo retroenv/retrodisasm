@@ -61,6 +61,41 @@ func TestCallStateKeepsBankGuesses(t *testing.T) {
 	assert.Equal(t, 0x2000, mem.Mapping(returned.WithoutGuesses())[4])
 }
 
+func TestSpeculativeViewEntriesKeepStrongerEvidence(t *testing.T) {
+	mem := latchMapper(t, 9, 0x10000)
+	state := mem.Snapshot()
+	views := mem.NewViewBuilder()
+	views.Add(state, 0xe010, SpeculativeLocation)
+	views.Add(state, 0xe020, SpeculativeLocation)
+	views.Add(state, 0xe010, EntryLocation)
+	result := views.Views()
+	assert.Len(t, result, 1)
+	assert.Equal(t, []uint16{0xe010}, result[0].Entries)
+	assert.Equal(t, []uint16{0xe020}, result[0].Speculative)
+	assert.Equal(t, []uint16{0xe010, 0xe020}, result[0].Code)
+}
+
+func TestGuessedViewEntriesCanBecomeKnown(t *testing.T) {
+	mem := latchMapper(t, 9, 0x10000)
+	state := mem.ResolveGuess(mem.PowerOn(), 0x8000)[2]
+	views := mem.NewViewBuilder()
+	views.Add(state, 0x8000, EntryLocation)
+	views.Add(state, 0x8010, CallLocation)
+	result := views.Views()
+	assert.Len(t, result, 1)
+	assert.Empty(t, result[0].Entries)
+	assert.Equal(t, []uint16{0x8010}, result[0].Calls)
+	assert.Equal(t, []uint16{0x8000, 0x8010}, result[0].Speculative)
+	state, _ = mem.Write(state, 0xa000, 2)
+	views.Add(state, 0x8000, EntryLocation)
+	views.Add(state, 0x8010, CallLocation)
+	result = views.Views()
+	assert.Len(t, result, 1)
+	assert.Equal(t, []uint16{0x8000}, result[0].Entries)
+	assert.Equal(t, []uint16{0x8010}, result[0].Calls)
+	assert.Empty(t, result[0].Speculative)
+}
+
 func TestResolveBoundMarksUnknownCallerBanksAsGuesses(t *testing.T) {
 	mem := latchMapper(t, 9, 0x20000)
 	caller := mem.PowerOn()

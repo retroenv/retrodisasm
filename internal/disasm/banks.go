@@ -302,10 +302,11 @@ func (dis *Disasm) newViewAnalysis(view mapper.View, index *explorationIndex, st
 	next.explorationComplete = index.complete
 	next.mappingStops = set.NewFromSlice(stops)
 	next.executed = dis.executed
+	next.speculativeCalls = set.NewFromSlice(view.Calls)
 	for _, address := range view.Calls {
 		// The exploration can call an operand byte of an executed
 		// instruction from code in a guessed bank.
-		if next.IsExecutedOperand(address) {
+		if next.IsExecutedOperand(address) || slices.Contains(view.Speculative, address) {
 			continue
 		}
 		if offsetInfo := next.mapper.OffsetInfo(address); offsetInfo != nil {
@@ -320,6 +321,7 @@ func (dis *Disasm) newViewAnalysis(view mapper.View, index *explorationIndex, st
 		next.AddAddressToParse(address, address, 0, nil, false)
 	}
 	next.emulated = view.Hints
+	next.speculative = view.Speculative
 	return next, nil
 }
 
@@ -331,14 +333,20 @@ func (dis *Disasm) discover(ctx context.Context) error {
 	return dis.traceConfiguredCode(ctx)
 }
 
-// followCode follows the execution flow from the entries, and then from the
-// emulated code starts that the flow did not reach. The order keeps the
-// function contexts of the reached code, which for example identify jump
-// engines.
+// followCode parses known entries, emulation hints, and speculative entries,
+// in that order. The order keeps the function contexts used to find jump
+// engines and protects earlier instructions from speculative overlaps.
 func (dis *Disasm) followCode(ctx context.Context) error {
 	if err := dis.followExecutionFlow(ctx); err != nil {
 		return err
 	}
+	if err := dis.followEmulatedCode(ctx); err != nil {
+		return err
+	}
+	return dis.followSpeculativeCode(ctx)
+}
+
+func (dis *Disasm) followEmulatedCode(ctx context.Context) error {
 	if len(dis.emulated) == 0 {
 		return nil
 	}
@@ -355,6 +363,42 @@ func (dis *Disasm) followCode(ctx context.Context) error {
 		// and keep their type.
 		info.ClearType(program.DataOffset)
 		dis.offsetsParsed.Remove(address)
+		dis.offsetsToParseAdded.Remove(address)
+		dis.AddAddressToParse(address, address, 0, nil, false)
+	}
+	return dis.followExecutionFlow(ctx)
+}
+
+// followSpeculativeCode fills gaps without splitting instructions that the
+// other entries reached. Its branches cannot create entries in these operands.
+func (dis *Disasm) followSpeculativeCode(ctx context.Context) error {
+	if len(dis.speculative) == 0 {
+		return nil
+	}
+	dis.protectedOperands = set.New[uint16]()
+	defer func() { dis.protectedOperands = nil }()
+	for address := range dis.offsetsParsed {
+		info := dis.mapper.OffsetInfo(address)
+		if info == nil || info.Code == "" {
+			continue
+		}
+		for i := 1; i < len(info.Data); i++ {
+			dis.protectedOperands.Add(address + uint16(i))
+		}
+	}
+	for _, address := range dis.speculative {
+		info := dis.mapper.OffsetInfo(address)
+		if info == nil || info.CodeHint == program.DataOffset ||
+			info.IsType(program.CodeOffset|program.CodeAsData|program.FunctionReference|program.JumpTable) {
+
+			continue
+		}
+		if dis.speculativeCalls.Contains(address) {
+			info.SetType(program.CallDestination)
+			dis.branchDestinations.Add(address)
+		}
+		dis.offsetsParsed.Remove(address)
+		dis.offsetsToParseAdded.Remove(address)
 		dis.AddAddressToParse(address, address, 0, nil, false)
 	}
 	return dis.followExecutionFlow(ctx)
@@ -443,7 +487,8 @@ func newExplorationIndex(exploration mapper.Exploration) *explorationIndex {
 func (vd viewDiscovery) matches(view mapper.View, stops []uint16) bool {
 	return vd.view.Mapping == view.Mapping && vd.view.State == view.State &&
 		slices.Equal(vd.view.Entries, view.Entries) && slices.Equal(vd.view.Calls, view.Calls) &&
-		slices.Equal(vd.view.Hints, view.Hints) && slices.Equal(vd.stops, stops)
+		slices.Equal(vd.view.Hints, view.Hints) && slices.Equal(vd.view.Speculative, view.Speculative) &&
+		slices.Equal(vd.stops, stops)
 }
 
 // viewStops returns the CPU addresses of the mapper writes that change a

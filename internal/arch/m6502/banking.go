@@ -837,10 +837,11 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit mapper.Snapshot, regs 
 	}
 	state := ex.mem.ForgetGuesses(ex.mem.Compose(site.state, exit), site.pc)
 	ex.addReturnStop(site, state)
-	if !ex.plausibleReturn(site, state) {
+	kind := ex.returnKind(site, state)
+	if kind == mapper.SpeculativeLocation && !ex.plausibleCode(state, site.pc) {
 		return
 	}
-	ex.mark(state, site.pc, mapper.EntryLocation)
+	ex.mark(state, site.pc, kind)
 	ex.enqueue(flowLocation{
 		context: site.context,
 		state:   state,
@@ -848,20 +849,19 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit mapper.Snapshot, regs 
 	}, composeRegisters(site.registers, regs))
 }
 
-// plausibleReturn checks a new return bank when the caller's bank was a
-// guess. The initial code probe did not check this bank's continuation.
-// Known calls and returns to the same bank keep their existing flow.
-func (ex *mappingExplorer) plausibleReturn(site returnSite, state mapper.Snapshot) bool {
+// returnKind marks a new return bank as speculative when the caller's bank
+// was a guess. The initial code probe did not check this bank's continuation.
+func (ex *mappingExplorer) returnKind(site returnSite, state mapper.Snapshot) mapper.LocationKind {
 	before, after := ex.views.Mapping(site.state), ex.views.Mapping(state)
 	window := site.pc / windowSize
 	if after[window] < 0 || before[window] == after[window] {
-		return true
+		return mapper.EntryLocation
 	}
 	address := site.pc - 3 - site.inlineSize
 	if _, known := ex.mem.ReadSnapshot(site.state.WithoutGuesses(), address); known {
-		return true
+		return mapper.EntryLocation
 	}
-	return ex.plausibleCode(state, site.pc)
+	return mapper.SpeculativeLocation
 }
 
 // addReturnStop records a call that returns into another physical bank.

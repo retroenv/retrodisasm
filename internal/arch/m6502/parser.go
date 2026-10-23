@@ -35,12 +35,11 @@ func (ar *Arch6502) initializeOffsetInfo(offsetInfo *offset.DisasmOffset) (bool,
 	offsetInfo.Data[0] = b
 
 	if offsetInfo.IsType(program.DataOffset) {
-		// An indexed load marks its base address as data. A branch or jump
-		// to the address shows that it is code, for example a return before
-		// a table that the program reads with an index of 1 or more. A CDL
-		// or a configured data range sets the code hint and stays data.
+		// An indexed load marks its base address as data. A branch or an
+		// executed instruction can show that the address is code. Explicit
+		// data hints stay data.
 		if offsetInfo.CodeHint == program.DataOffset || offsetInfo.IsType(program.CodeAsData) ||
-			!ar.dis.IsBranchDestination(pc) {
+			!ar.hasCodeEvidence(pc) {
 
 			return false, nil
 		}
@@ -48,7 +47,7 @@ func (ar *Arch6502) initializeOffsetInfo(offsetInfo *offset.DisasmOffset) (bool,
 	}
 
 	opcode := cpu6502.Opcodes[b]
-	if opcode.Instruction == nil || ar.branchesIntoExecutedCode(pc, opcode) {
+	if opcode.Instruction == nil || ar.branchesIntoProtectedCode(pc, opcode) {
 		// consider an unknown instruction as start of data
 		offsetInfo.SetType(program.DataOffset)
 		return false, nil
@@ -71,11 +70,15 @@ func (ar *Arch6502) initializeOffsetInfo(offsetInfo *offset.DisasmOffset) (bool,
 	return true, nil
 }
 
-// branchesIntoExecutedCode reports whether the instruction at the address
-// branches to an operand byte of an instruction that an emulator executed.
-// If the emulator did not execute the instruction, it is no code.
-func (ar *Arch6502) branchesIntoExecutedCode(address uint16, opcode cpu6502.Opcode) bool {
-	checker, ok := ar.dis.(executionChecker)
+func (ar *Arch6502) hasCodeEvidence(address uint16) bool {
+	checker, ok := ar.dis.(codeEvidence)
+	return ar.dis.IsBranchDestination(address) || ok && checker.IsExecutedOpcode(address)
+}
+
+// branchesIntoProtectedCode rejects unexecuted branches into operand bytes
+// owned by stronger code.
+func (ar *Arch6502) branchesIntoProtectedCode(address uint16, opcode cpu6502.Opcode) bool {
+	checker, ok := ar.dis.(codeEvidence)
 	if !ok || checker.IsExecutedOpcode(address) {
 		return false
 	}
@@ -102,7 +105,7 @@ func (ar *Arch6502) branchesIntoExecutedCode(address uint16, opcode cpu6502.Opco
 	default:
 		return false
 	}
-	return checker.IsExecutedOperand(target)
+	return checker.IsProtectedOperand(target)
 }
 
 // processParamInstruction processes an instruction with parameters.

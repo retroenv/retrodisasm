@@ -8,11 +8,13 @@ import (
 	"testing"
 
 	"github.com/retroenv/retrodisasm/internal/assembler"
+	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/arch/system/nes/codedatalog"
 	"github.com/retroenv/retrogolib/assert"
+	"github.com/retroenv/retrogolib/set"
 )
 
 func TestMappingTraceStopsAtUnofficial(t *testing.T) {
@@ -268,4 +270,75 @@ func TestEmulationHintKeepsJumpEngineContext(t *testing.T) {
 	assert.NoError(t, err)
 	assert.True(t, app.PRG[0].Offsets[0x1a].IsType(program.CodeOffset))
 	assert.True(t, app.PRG[0].Offsets[3].IsType(program.FunctionReference))
+}
+
+func TestSpeculativeCodeKeepsEarlierInstructions(t *testing.T) {
+	for _, branch := range [][]byte{{0x4c, 1, 0x80}, {0x20, 1, 0x80, 0x60}, {0xd0, 0xef, 0x60}} {
+		cart := &cartridge.Cartridge{
+			PRG: make([]byte, 0x8000),
+			CHR: make([]byte, 0x2000),
+		}
+		code := make([]byte, 0x30)
+		copy(code, []byte{0xa9, 0xea, 0x60})
+		copy(code[0x10:], branch)
+		copy(code[0x20:], []byte{0xa9, 0x42, 0x60})
+		dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, code)
+		dis.speculative = []uint16{0x8001, 0x8010, 0x8020}
+		dis.speculativeCalls = set.NewFromSlice([]uint16{0x8001, 0x8020})
+		app, err := dis.analyzeMappings(t.Context())
+		assert.NoError(t, err)
+		assert.Equal(t, "lda #$EA", app.PRG[0].Offsets[0].Code)
+		assert.Equal(t, "", app.PRG[0].Offsets[1].Code)
+		assert.Equal(t, "lda #$42", app.PRG[0].Offsets[0x20].Code)
+		assert.Equal(t, "_func_8020", app.PRG[0].Offsets[0x20].Label)
+		assert.False(t, dis.branchDestinations.Contains(0x8001))
+		assert.Empty(t, dis.protectedOperands)
+	}
+}
+
+func TestViewDiscoveryTracksSpeculativeEntries(t *testing.T) {
+	view := mapper.View{Speculative: []uint16{0x8010}}
+	discovery := viewDiscovery{view: view}
+	assert.True(t, discovery.matches(view, nil))
+	view.Speculative = []uint16{0x8011}
+	assert.False(t, discovery.matches(view, nil))
+}
+
+func TestLateCodeEntryRevisitsIndexedData(t *testing.T) {
+	for _, emulated := range []bool{false, true} {
+		cart := &cartridge.Cartridge{
+			PRG: make([]byte, 0x8000),
+			CHR: make([]byte, 0x2000),
+		}
+		code := []byte{0xbd, 3, 0x80, 0xea, 0x60}
+		dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, code)
+		if emulated {
+			dis.emulated = []uint16{0x8003}
+		} else {
+			dis.speculative = []uint16{0x8003}
+			dis.speculativeCalls = set.NewFromSlice([]uint16{0x8003})
+		}
+		app, err := dis.analyzeMappings(t.Context())
+		assert.NoError(t, err)
+		assert.Equal(t, "nop", app.PRG[0].Offsets[3].Code)
+		assert.Equal(t, "rts", app.PRG[0].Offsets[4].Code)
+	}
+}
+
+func TestExecutedFallthroughOverridesDataReference(t *testing.T) {
+	for _, configuredData := range []bool{false, true} {
+		cart := &cartridge.Cartridge{
+			PRG: make([]byte, 0x8000),
+			CHR: make([]byte, 0x2000),
+		}
+		code := []byte{0xbd, 3, 0x80, 0xea, 0x60}
+		dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, code)
+		dis.executed = &executedCode{opcodes: set.NewFromSlice([]int{0, 3, 4})}
+		if configuredData {
+			assert.NoError(t, dis.ApplyAnnotations(writeConfig(t, "[data]\n$8003=$8003")))
+		}
+		app, err := dis.analyzeMappings(t.Context())
+		assert.NoError(t, err)
+		assert.Equal(t, !configuredData, app.PRG[0].Offsets[3].Code == "nop")
+	}
 }

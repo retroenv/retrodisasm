@@ -23,6 +23,9 @@ type View struct {
 	Calls   []uint16 // addresses of called functions
 	Hints   []uint16 // addresses of code that an emulator executed
 	Code    []uint16 // addresses of all explored instructions
+	// Speculative entries come from guessed paths. They do not split code
+	// that the static analysis reaches from other entries.
+	Speculative []uint16
 
 	// Known is the number of explored instructions in states that select
 	// the bank of the view without a guess. A guessed bank can be data.
@@ -45,6 +48,8 @@ type LocationKind uint8
 const (
 	// CodeLocation is an instruction that the exploration decoded.
 	CodeLocation LocationKind = iota
+	// SpeculativeLocation is a continuation that depends on a bank guess.
+	SpeculativeLocation
 	// HintLocation is the start of code that an emulator executed. The
 	// static analysis follows it after the code that it reaches from the
 	// entries, so that the hint does not start a new function in known code.
@@ -68,13 +73,15 @@ type viewData struct {
 	view View
 	// open has a bit for each window that no state of the view maps yet,
 	// because the callers supply its bank.
-	open    uint8
-	entries set.Set[uint16]
-	calls   set.Set[uint16]
-	hints   set.Set[uint16]
-	code    set.Set[uint16]
-	known   set.Set[uint16]   // code in states that select the bank without a guess
-	modes   set.Set[Snapshot] // known and not guessed mode values of the states
+	open             uint8
+	entries          set.Set[uint16]
+	calls            set.Set[uint16]
+	hints            set.Set[uint16]
+	code             set.Set[uint16]
+	known            set.Set[uint16]   // code in states that select the bank without a guess
+	modes            set.Set[Snapshot] // known and not guessed mode values of the states
+	speculative      set.Set[uint16]
+	speculativeCalls set.Set[uint16]
 }
 
 // ViewBuilder groups the explored locations of a program by bank view. The
@@ -130,9 +137,17 @@ func (b *ViewBuilder) Views() []View {
 	for _, data := range b.views {
 		view := data.view
 		view.Entries = slices.Sorted(maps.Keys(data.entries))
-		view.Calls = slices.Sorted(maps.Keys(data.calls))
+		calls := maps.Clone(data.calls)
+		for address := range data.speculativeCalls {
+			calls.Add(address)
+		}
+		view.Calls = slices.Sorted(maps.Keys(calls))
 		view.Hints = slices.Sorted(maps.Keys(data.hints))
 		view.Code = slices.Sorted(maps.Keys(data.code))
+		view.Speculative = slices.Sorted(maps.Keys(data.speculative))
+		view.Speculative = slices.DeleteFunc(view.Speculative, func(address uint16) bool {
+			return data.entries.Contains(address) || data.calls.Contains(address)
+		})
 		view.Known = data.known.Size()
 		view.Modes = set.SortedFunc(data.modes, CompareSnapshots)
 		views = append(views, view)
@@ -290,13 +305,15 @@ func (b *ViewBuilder) add(state Snapshot, address uint16, kind LocationKind) {
 				Mapping: mapping,
 				State:   shared,
 			},
-			open:    open,
-			entries: set.New[uint16](),
-			calls:   set.New[uint16](),
-			hints:   set.New[uint16](),
-			code:    set.New[uint16](),
-			known:   set.New[uint16](),
-			modes:   set.New[Snapshot](),
+			open:             open,
+			entries:          set.New[uint16](),
+			calls:            set.New[uint16](),
+			hints:            set.New[uint16](),
+			code:             set.New[uint16](),
+			known:            set.New[uint16](),
+			modes:            set.New[Snapshot](),
+			speculative:      set.New[uint16](),
+			speculativeCalls: set.New[uint16](),
 		}
 		b.views[key] = data
 	} else {
@@ -304,20 +321,14 @@ func (b *ViewBuilder) add(state Snapshot, address uint16, kind LocationKind) {
 		data.view.State = data.view.State.share(shared)
 	}
 
-	if _, mapped := b.mem.ReadSnapshot(state.WithoutGuesses(), address); mapped {
+	_, known := b.mem.ReadSnapshot(state.WithoutGuesses(), address)
+	if known {
 		data.known.Add(address)
 	}
 	if b.mem.UnknownModes(state) == 0 && b.mem.GuessedModes(state) == 0 {
 		data.modes.Add(b.mem.Modes(state))
 	}
-	switch kind {
-	case EntryLocation:
-		data.entries.Add(address)
-	case CallLocation:
-		data.calls.Add(address)
-	case HintLocation:
-		data.hints.Add(address)
-	}
+	data.addLocation(address, kind, known)
 	data.code.Add(address)
 }
 
@@ -404,6 +415,31 @@ func (m *Mapper) searchMapping(state Snapshot, mapping Mapping) (Snapshot, bool)
 		}
 	}
 	return Snapshot{}, false
+}
+
+func (data *viewData) addLocation(address uint16, kind LocationKind, known bool) {
+	switch kind {
+	case SpeculativeLocation:
+		data.speculative.Add(address)
+
+	case EntryLocation:
+		if known {
+			data.entries.Add(address)
+		} else {
+			data.speculative.Add(address)
+		}
+
+	case CallLocation:
+		if known {
+			data.calls.Add(address)
+		} else {
+			data.speculative.Add(address)
+			data.speculativeCalls.Add(address)
+		}
+
+	case HintLocation:
+		data.hints.Add(address)
+	}
 }
 
 // addMapping adds the mapping of a state to the view. A window that the

@@ -308,10 +308,10 @@ func TestExploreUnknownBankSkipsData(t *testing.T) {
 		assert.False(t, markedEntry(mem, ex, lowerBank(bank*0x2000), 0x8000))
 	}
 
-	// Each explored bank is a view with its own entries.
+	// Each guessed bank is a view with speculative entries.
 	result := ex.results()
 	assert.True(t, slices.ContainsFunc(result.Views, func(view mapper.View) bool {
-		return view.Bank == 2 && view.Origin == 0x8000 && slices.Contains(view.Entries, 0x8000)
+		return view.Bank == 2 && view.Origin == 0x8000 && slices.Contains(view.Speculative, 0x8000)
 	}))
 }
 

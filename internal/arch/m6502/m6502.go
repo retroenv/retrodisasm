@@ -33,14 +33,13 @@ type registerChecker interface {
 	IsRegister(address uint16) bool
 }
 
-// executionChecker reports the instructions that an emulator executed.
-type executionChecker interface {
+// codeEvidence reports executed code and operands owned by stronger code.
+type codeEvidence interface {
 	// IsExecutedOpcode reports whether an emulator executed an instruction
 	// at the address.
 	IsExecutedOpcode(address uint16) bool
-	// IsExecutedOperand reports whether the address is an operand byte of
-	// an instruction that an emulator executed.
-	IsExecutedOperand(address uint16) bool
+	// IsProtectedOperand reports whether stronger code owns this operand byte.
+	IsProtectedOperand(address uint16) bool
 }
 
 // disasm defines the minimal interface needed from the disassembler.

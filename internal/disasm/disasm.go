@@ -120,6 +120,11 @@ type Disasm struct {
 	// emulated are the code starts that an emulator executed. The analysis
 	// follows them after the code that it reaches from the other entries.
 	emulated []uint16
+	// Speculative starts are parsed after other entries. Protected operands
+	// belong to the code parsed before these starts.
+	speculative       []uint16
+	speculativeCalls  set.Set[uint16]
+	protectedOperands set.Set[uint16]
 	// executed holds the instructions that an emulator executed, by ROM
 	// offset. It is nil if no emulation ran.
 	executed *executedCode
