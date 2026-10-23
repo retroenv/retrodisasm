@@ -34,7 +34,9 @@ different bank stop the continuation in the old bank.
 Functions keep the caller's bank registers until a mapper write changes them.
 If a state merge removes a bank value, the analysis requests that value from
 the callers again. Guessed banks use a bounded code check before they add
-new entry points.
+new entry points. This check stops at a call to a short linear dispatcher
+that removes the return address and ends with an indirect jump. The bytes
+after that call can contain an inline table.
 
 A path that depends on a guessed bank stays speculative across calls,
 returns, and bank changes. Later exploration rounds keep this distinction.

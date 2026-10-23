@@ -546,8 +546,11 @@ func (ex *mappingExplorer) plausiblePath(state mapper.Snapshot, pc uint16, seen 
 		if !ok || !plausibleInstruction(ins) {
 			return false
 		}
+		if ex.endsInlineCall(state, ins, followJumps) {
+			return true
+		}
 		followJumps = followJumps && !ex.changesJumpMapping(ins)
-		if followJumps && !ex.plausibleBranch(state, pc, ins, seen) {
+		if !ex.plausibleBranch(state, pc, ins, seen, followJumps) {
 			return false
 		}
 
@@ -567,10 +570,10 @@ func (ex *mappingExplorer) plausiblePath(state mapper.Snapshot, pc uint16, seen 
 	return true
 }
 
-func (ex *mappingExplorer) plausibleBranch(state mapper.Snapshot, pc uint16, ins flowInstruction,
-	seen set.Set[uint16]) bool {
+func (ex *mappingExplorer) plausibleBranch(state mapper.Snapshot, pc uint16, ins flowInstruction, seen set.Set[uint16],
+	follow bool) bool {
 
-	if ins.op.Addressing != cpu6502.RelativeAddressing {
+	if !follow || ins.op.Addressing != cpu6502.RelativeAddressing {
 		return true
 	}
 	target := pc + uint16(ins.size) + uint16(int16(int8(ins.operand)))
