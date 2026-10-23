@@ -5,16 +5,6 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-// branchPath keeps a loop's default pointer separate from its selected pointer.
-// Later loops reuse these tags, so each location has at most three paths.
-type branchPath uint8
-
-const (
-	unpartitionedPath branchPath = iota
-	loopContinuationPath
-	loopExitPath
-)
-
 // forwardLoopExit checks for a pointer copy after a forward loop exit.
 // The copy needs the index from before the next loop iteration.
 func (ex *mappingExplorer) forwardLoopExit(loc, next flowLocation, branch flowInstruction) bool {

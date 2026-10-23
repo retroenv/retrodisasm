@@ -48,8 +48,11 @@ code probe; their bank selection remains a guess.
 Forward loop exits that copy an indexed pointer run before the loop
 continuation. This order keeps an index value before a loop merge removes
 it. The loop continuation and the exit keep separate register values through
-calls and returns. Later loops reuse the two path tags, so each location has
-at most three paths. Both paths stay in the analysis.
+calls and returns. Paths also keep the helper analysis, ROM location, and
+known index separate. Each loop origin keeps at most 16 precise index values.
+Other indices use shared paths and the normal register merge. Each origin
+has at most 34 paths. Obsolete analyses release their index sets. Both paths
+stay in the analysis. If path IDs are exhausted, new origins use shared paths.
 
 A path that depends on a guessed bank stays speculative across calls,
 returns, and bank changes. Later exploration rounds keep this distinction.

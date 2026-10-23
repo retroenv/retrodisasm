@@ -210,11 +210,13 @@ type mappingExplorer struct {
 	hints            mapper.ExplorationHints
 	stopAtUnofficial bool
 
-	seen        map[flowLocation]registers
-	retiredCode set.Set[callEntry]
-	traces      map[mapper.Mapping]*mappingTrace
-	pending     []flowWork
-	probes      map[callEntry]codeProbe // ROM and mapper state do not change during a probe
+	seen         map[flowLocation]registers
+	retiredCode  set.Set[callEntry]
+	traces       map[mapper.Mapping]*mappingTrace
+	pending      []flowWork
+	probes       map[callEntry]codeProbe // ROM and mapper state do not change during a probe
+	loopPaths    map[loopOrigin]*loopPaths
+	nextLoopPath branchPath
 
 	views *mapper.ViewBuilder
 	marks map[callEntry]mapper.LocationKind // entries and calls of the static analysis
@@ -656,7 +658,7 @@ func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, 
 	if exitFirst {
 		// The work queue is a stack. Queue the loop continuation first.
 		// Its merge must not remove the index of an earlier loop exit.
-		next.path = loopContinuationPath
+		next.path = ex.loopBranchPath(loc, next, regs, ins)
 		ex.enqueueFrom(loc, next, regs)
 	}
 	if taken || !known {
@@ -664,7 +666,7 @@ func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, 
 		branch.pc += uint16(int16(int8(ins.operand)))
 		branch.branch = true
 		if exitFirst {
-			branch.path = loopExitPath
+			branch.path = next.path | 1
 		}
 		if known {
 			regs = ex.pollingLoopRegisters(loc, branch.pc, regs)

@@ -72,6 +72,7 @@ func (ex *mappingExplorer) retireAnalyses() {
 // retireCaches releases values that only obsolete analyses can use. Demand
 // IDs and source contexts stay valid for callers that still read an old list.
 func (ex *mappingExplorer) retireCaches() {
+	ex.retireLoopPaths()
 	for key := range ex.widened {
 		if !ex.currentInputs(key.context) {
 			delete(ex.widened, key)
