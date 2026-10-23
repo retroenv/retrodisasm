@@ -42,7 +42,7 @@ func (ex *mappingExplorer) currentRAMInputs(context int) bool {
 }
 
 func (ex *mappingExplorer) requireInputs(work flowWork, ins flowInstruction) bool {
-	if needs := ins.indirectCPUDepends(work.registers); needs != 0 {
+	if needs := ins.indirectCPUDepends(work.registers) | ins.mapperIndexInputs(ex.mem, work.registers); needs != 0 {
 		ex.depend(work.location.context, needs)
 		return true
 	}
@@ -82,7 +82,7 @@ func (ex *mappingExplorer) functionRAMInputs(loc flowLocation, ins flowInstructi
 	return ramInputs{}
 }
 
-// isRAMBankHelper checks a straight-line helper with a mapper store and RTS.
+// isRAMBankHelper checks a straight-line helper with a mapper store and a return or jump.
 func (ex *mappingExplorer) isRAMBankHelper(entry callEntry) bool {
 	store := false
 	for range 32 {
@@ -91,9 +91,9 @@ func (ex *mappingExplorer) isRAMBankHelper(entry callEntry) bool {
 			return false
 		}
 		switch ins.op.Instruction.Name {
-		case cpu6502.RtsName:
+		case cpu6502.RtsName, cpu6502.JmpName:
 			return store
-		case cpu6502.JsrName, cpu6502.JmpName, cpu6502.BrkName, cpu6502.RtiName:
+		case cpu6502.JsrName, cpu6502.BrkName, cpu6502.RtiName:
 			return false
 		}
 		if ins.op.Addressing == cpu6502.RelativeAddressing {

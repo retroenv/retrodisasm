@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/retroenv/retrodisasm/internal/assembler"
+	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
@@ -39,4 +40,35 @@ func TestFallbackEntriesKeepCompleteInstructionPaths(t *testing.T) {
 			assert.Empty(t, dis.protectedOperands)
 		})
 	}
+}
+
+func TestViewLateCallsKeepParsedInstructions(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	copy(cart.PRG[0xe000:], []byte{0xa2, 0xff, 0x8e, 0x33, 0x60, 0x60})
+	copy(cart.PRG[0xe010:], []byte{0xa2, 0x42, 0x60})
+	copy(cart.PRG[0xe020:], []byte{0xea, 0xea, 0xea, 0xea, 0xea, 0x20, 4, 0xe0, 0x60})
+	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	state := dis.mapper.PowerOn()
+	view := mapper.View{
+		Bank:    7,
+		Origin:  0xe000,
+		State:   state,
+		Mapping: dis.mapper.Mapping(state),
+		Calls:   []uint16{0xe010, 0xe020},
+		Entries: []uint16{0xe000},
+	}
+	next, err := dis.newViewAnalysis(t.Context(), view, newExplorationIndex(mapper.Exploration{}), nil)
+	assert.NoError(t, err)
+	app, err := next.analyze(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "stx a:$6033", app.PRG[7].Offsets[2].Code)
+	assert.Equal(t, "", app.PRG[7].Offsets[4].Code)
+	assert.Equal(t, "ldx #$42", app.PRG[7].Offsets[0x10].Code)
+	assert.Equal(t, "", app.PRG[7].Offsets[0x25].Code)
+	assert.False(t, next.branchDestinations.Contains(0xe004))
+	assert.Empty(t, next.protectedOperands)
 }

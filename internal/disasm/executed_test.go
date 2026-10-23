@@ -152,7 +152,7 @@ func TestViewAnalysisSkipsCallToExecutedOperand(t *testing.T) {
 		Calls:   []uint16{0xe001, 0xe003},
 	}
 
-	next, err := dis.newViewAnalysis(view, newExplorationIndex(mapper.Exploration{}), nil)
+	next, err := dis.newViewAnalysis(t.Context(), view, newExplorationIndex(mapper.Exploration{}), nil)
 	assert.NoError(t, err)
 	assert.False(t, next.branchDestinations.Contains(0xe001))
 	assert.True(t, next.branchDestinations.Contains(0xe003))

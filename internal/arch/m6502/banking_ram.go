@@ -118,6 +118,11 @@ func (ins flowInstruction) applyRAM(regs registers) ramConstants {
 	}
 	address, known := ins.address(regs)
 	if !known {
+		if (ins.op.Addressing == cpu6502.AbsoluteXAddressing || ins.op.Addressing == cpu6502.AbsoluteYAddressing) &&
+			!indexedZeroPageWrite(ins.operand) {
+
+			return regs.ram
+		}
 		return unknownRAM()
 	}
 	if address < 0x2000 && address&0x7ff < 0x100 {
@@ -125,6 +130,31 @@ func (ins flowInstruction) applyRAM(regs registers) ramConstants {
 		regs.ram.write(byte(address), value)
 	}
 	return regs.ram
+}
+
+// mapperIndexInputs requests the index of a possible mapper write.
+func (ins flowInstruction) mapperIndexInputs(mem *mapper.Mapper, regs registers) dependency {
+	if !ins.writesRAM() {
+		return 0
+	}
+	var index knownByte
+	switch ins.op.Addressing {
+	case cpu6502.AbsoluteXAddressing:
+		index = regs.x
+	case cpu6502.AbsoluteYAddressing:
+		index = regs.y
+	default:
+		return 0
+	}
+	if index.from == noEntry {
+		return 0
+	}
+	for offset := range uint16(256) {
+		if mem.IsRegister(ins.operand + offset) {
+			return cpuDependency(index.from)
+		}
+	}
+	return 0
 }
 
 // writesRAM excludes accumulator operations that only read their operand.
@@ -210,4 +240,16 @@ func (ins flowInstruction) jumpTarget(mem *mapper.Mapper, state mapper.Snapshot,
 
 func unknownRAM() ramConstants {
 	return ramConstants{written: [4]uint64{^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0)}}
+}
+
+// indexedZeroPageWrite checks all possible addresses of an indexed write.
+// NES RAM has four mirrors. An address can also wrap at $FFFF.
+func indexedZeroPageWrite(base uint16) bool {
+	start, end := uint32(base), uint32(base)+0xff
+	for _, page := range []uint32{0, 0x800, 0x1000, 0x1800, 0x10000} {
+		if start <= page+0xff && end >= page {
+			return true
+		}
+	}
+	return false
 }

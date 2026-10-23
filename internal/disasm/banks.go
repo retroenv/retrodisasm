@@ -244,7 +244,7 @@ func (dis *Disasm) mergeViews(ctx context.Context, exploration mapper.Exploratio
 		merger.vectors = physical
 	}
 	for _, view := range exploration.Views {
-		next, err := dis.newViewAnalysis(view, index, index.viewStops(view.Mapping))
+		next, err := dis.newViewAnalysis(ctx, view, index, index.viewStops(view.Mapping))
 		if err != nil {
 			return nil, err
 		}
@@ -270,7 +270,7 @@ func (dis *Disasm) mergeViews(ctx context.Context, exploration mapper.Exploratio
 func (dis *Disasm) discoverView(ctx context.Context, view mapper.View, index *explorationIndex,
 	stops []uint16) ([]uint16, error) {
 
-	next, err := dis.newViewAnalysis(view, index, stops)
+	next, err := dis.newViewAnalysis(ctx, view, index, stops)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +283,9 @@ func (dis *Disasm) discoverView(ctx context.Context, view mapper.View, index *ex
 // newViewAnalysis returns a disassembler for one view. Its mapper maps the
 // windows that all states of the view map equally. Its entry points are the
 // entries of the exploration in the view.
-func (dis *Disasm) newViewAnalysis(view mapper.View, index *explorationIndex, stops []uint16) (*Disasm, error) {
+func (dis *Disasm) newViewAnalysis(ctx context.Context, view mapper.View, index *explorationIndex,
+	stops []uint16) (*Disasm, error) {
+
 	opts := dis.options
 	opts.CodeDataLog = nil
 	next, err := newWithMapper(dis.logger, dis.newArchitecture(), dis.cart, opts,
@@ -304,10 +306,11 @@ func (dis *Disasm) newViewAnalysis(view mapper.View, index *explorationIndex, st
 	next.mappingStops = set.NewFromSlice(stops)
 	next.executed = dis.executed
 	next.speculativeCalls = set.NewFromSlice(view.Calls)
+	// A late call must not split an instruction already parsed in this view.
+	next.protectParsedOperands()
 	for _, address := range view.Calls {
-		// The exploration can call an operand byte of an executed
-		// instruction from code in a guessed bank.
-		if next.IsExecutedOperand(address) || slices.Contains(view.Speculative, address) {
+		// Code in a guessed bank can call an instruction operand.
+		if next.IsProtectedOperand(address) || slices.Contains(view.Speculative, address) {
 			continue
 		}
 		if offsetInfo := next.mapper.OffsetInfo(address); offsetInfo != nil {
@@ -324,6 +327,9 @@ func (dis *Disasm) newViewAnalysis(view mapper.View, index *explorationIndex, st
 	next.emulated = view.Hints
 	next.retained = view.Retained
 	next.speculative = view.Speculative
+	if err := next.followExecutionFlow(ctx); err != nil {
+		return nil, err
+	}
 	return next, nil
 }
 
@@ -342,6 +348,7 @@ func (dis *Disasm) followCode(ctx context.Context) error {
 	if err := dis.followExecutionFlow(ctx); err != nil {
 		return err
 	}
+	dis.protectedOperands = nil
 	if err := dis.followCodeHints(ctx, dis.emulated); err != nil {
 		return err
 	}

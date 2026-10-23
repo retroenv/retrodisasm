@@ -405,6 +405,12 @@ func andKnown(left, right knownByte) knownByte {
 // orKnown returns the bitwise or. A known one bit in one input gives a known
 // one bit.
 func orKnown(left, right knownByte) knownByte {
+	if right == fullyKnown(0) {
+		return left
+	}
+	if left == fullyKnown(0) {
+		return right
+	}
 	return knownByte{
 		value: left.value | right.value,
 		mask:  left.mask&right.mask | left.mask&left.value | right.mask&right.value,

@@ -606,6 +606,9 @@ func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, 
 		branch := next
 		branch.pc += uint16(int16(int8(ins.operand)))
 		branch.branch = true
+		if known {
+			regs = ex.pollingLoopRegisters(loc, branch.pc, regs)
+		}
 		ex.enqueueFrom(loc, branch, regs)
 	}
 	if !taken || !known {
