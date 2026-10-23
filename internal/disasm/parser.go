@@ -23,7 +23,7 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 	if !dis.isValidCodeAddress(address) {
 		return
 	}
-	if dis.splitsExecutedInstruction(address, from, currentInstruction) {
+	if dis.IsExecutedOperand(address) {
 		return
 	}
 

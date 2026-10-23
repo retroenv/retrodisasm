@@ -78,6 +78,32 @@ func TestDisasmKeepsExecutedInstructions(t *testing.T) {
 	}
 }
 
+func TestExecutedBranchDoesNotProveTargetExecution(t *testing.T) {
+	for _, targetExecuted := range []bool{false, true} {
+		t.Run(strconv.FormatBool(targetExecuted), func(t *testing.T) {
+			// BNE points into the operand of LDA. The trace can contain BNE
+			// without taking that branch. A second run can execute both starts.
+			input := []byte{0xa5, 0, 0xd0, 1, 0xa9, 0x60, 0x60}
+			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cartridge.New(), input)
+			dis.executed = &executedCode{
+				opcodes:  set.NewFromSlice([]int{0, 2, 4, 6}),
+				operands: set.NewFromSlice([]int{1, 3}),
+			}
+			if targetExecuted {
+				dis.executed.opcodes.Add(5)
+			} else {
+				dis.executed.operands.Add(5)
+			}
+			assert.NoError(t, dis.followCode(t.Context()))
+			assert.Equal(t, targetExecuted, len(dis.mapper.OffsetInfo(0x8005).Data) > 0)
+			if !targetExecuted {
+				assert.Equal(t, []byte{0xa9, 0x60}, dis.mapper.OffsetInfo(0x8004).Data)
+				assert.Equal(t, "lda #$60", dis.mapper.OffsetInfo(0x8004).Code)
+			}
+		})
+	}
+}
+
 func TestDisasmCutsInstructionOverExecutedOpcode(t *testing.T) {
 	// The program takes the branch at $8002 and jumps from $8007 to $8006
 	// through a pointer in RAM. The analysis decodes the instruction at
