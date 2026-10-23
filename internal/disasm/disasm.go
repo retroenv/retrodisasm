@@ -119,6 +119,9 @@ type Disasm struct {
 	// emulated are the code starts that an emulator executed. The analysis
 	// follows them after the code that it reaches from the other entries.
 	emulated []uint16
+	// executed holds the instructions that an emulator executed, by ROM
+	// offset. It is nil if no emulation ran.
+	executed *executedCode
 }
 
 // New creates a new disassembler that uses the passed architecture to implement system

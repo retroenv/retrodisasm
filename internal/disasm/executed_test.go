@@ -1,0 +1,109 @@
+package disasm
+
+import (
+	"testing"
+
+	"github.com/retroenv/retrodisasm/internal/assembler"
+	"github.com/retroenv/retrodisasm/internal/mapper"
+	"github.com/retroenv/retrodisasm/internal/options"
+	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/arch"
+	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
+	"github.com/retroenv/retrogolib/assert"
+	"github.com/retroenv/retrogolib/set"
+)
+
+func TestDisasmKeepsExecutedInstructions(t *testing.T) {
+	// The emulator executed the code from $8000 to $8006. The branch at
+	// $8007 is in code that the program does not run, and its destination
+	// is the operand byte of the executed instruction at $8004.
+	tests := []struct {
+		name   string
+		branch []byte
+	}{
+		{
+			name:   "jump",
+			branch: []byte{0x4c, 0x05, 0x80}, // jmp $8005
+		},
+		{
+			name:   "relative branch",
+			branch: []byte{0x30, 0xfc}, // bmi $8005
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			input := append([]byte{
+				0xa5, 0x00, // $8000: lda $00
+				0xf0, 0x03, // $8002: beq $8007
+				0xa9, 0x30, // $8004: lda #$30
+				0x60, // $8006: rts
+			}, tt.branch...)
+			opts := options.NewDisassembler(assembler.Ca65, arch.NES.String())
+			disasm := testProgram(t, opts, cartridge.New(), input)
+			disasm.executed = &executedCode{
+				opcodes:  set.NewFromSlice([]int{0, 2, 4, 6}),
+				operands: set.NewFromSlice([]int{1, 3, 5}),
+			}
+
+			assert.NoError(t, disasm.followCode(t.Context()))
+
+			assert.Equal(t, []byte{0xa9, 0x30}, disasm.mapper.OffsetInfo(0x8004).Data)
+			assert.True(t, disasm.mapper.OffsetInfo(0x8004).IsType(program.CodeOffset))
+			assert.False(t, disasm.mapper.OffsetInfo(0x8007).IsType(program.CodeOffset))
+		})
+	}
+}
+
+func TestDisasmCutsInstructionOverExecutedOpcode(t *testing.T) {
+	// The program takes the branch at $8002 and jumps from $8007 to $8006
+	// through a pointer in RAM. The analysis decodes the instruction at
+	// $8004 first, but the emulator executed an instruction in its bytes.
+	input := []byte{
+		0xa5, 0x00, // $8000: lda $00
+		0xf0, 0x03, // $8002: beq $8007
+		0x20, 0xea, // $8004: jsr $60EA
+		0x60,             // $8006: rts
+		0x6c, 0x00, 0x02, // $8007: jmp ($0200)
+	}
+	opts := options.NewDisassembler(assembler.Ca65, arch.NES.String())
+	disasm := testProgram(t, opts, cartridge.New(), input)
+	disasm.executed = &executedCode{
+		opcodes:  set.NewFromSlice([]int{0, 2, 6, 7}),
+		operands: set.NewFromSlice([]int{1, 3, 8, 9}),
+	}
+	disasm.emulated = []uint16{0x8006}
+
+	assert.NoError(t, disasm.followCode(t.Context()))
+
+	// The instruction at $8004 becomes data that ends before $8006.
+	assert.Equal(t, []byte{0x20, 0xea}, disasm.mapper.OffsetInfo(0x8004).Data)
+	assert.True(t, disasm.mapper.OffsetInfo(0x8004).IsType(program.CodeAsData))
+	assert.Equal(t, []byte{0x60}, disasm.mapper.OffsetInfo(0x8006).Data)
+	assert.True(t, disasm.mapper.OffsetInfo(0x8006).IsType(program.CodeOffset))
+}
+
+func TestViewAnalysisSkipsCallToExecutedOperand(t *testing.T) {
+	// The exploration found calls to $E001 and $E003 in code of a guessed
+	// bank. $E001 is the operand byte of an executed instruction.
+	cart := &cartridge.Cartridge{
+		Mapper: 4,
+		PRG:    make([]byte, 0x10000),
+	}
+	opts := options.NewDisassembler(assembler.Ca65, arch.NES.String())
+	dis := testProgram(t, opts, cart, nil)
+	dis.executed = &executedCode{
+		opcodes:  set.NewFromSlice([]int{0xe000}),
+		operands: set.NewFromSlice([]int{0xe001}),
+	}
+	state := dis.mapper.PowerOn()
+	view := mapper.View{
+		State:   state,
+		Mapping: dis.mapper.Mapping(state),
+		Calls:   []uint16{0xe001, 0xe003},
+	}
+
+	next, err := dis.newViewAnalysis(view, newExplorationIndex(mapper.Exploration{}), nil)
+	assert.NoError(t, err)
+	assert.False(t, next.branchDestinations.Contains(0xe001))
+	assert.True(t, next.branchDestinations.Contains(0xe003))
+}

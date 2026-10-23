@@ -33,6 +33,16 @@ type registerChecker interface {
 	IsRegister(address uint16) bool
 }
 
+// executionChecker reports the instructions that an emulator executed.
+type executionChecker interface {
+	// IsExecutedOpcode reports whether an emulator executed an instruction
+	// at the address.
+	IsExecutedOpcode(address uint16) bool
+	// IsExecutedOperand reports whether the address is an operand byte of
+	// an instruction that an emulator executed.
+	IsExecutedOperand(address uint16) bool
+}
+
 // disasm defines the minimal interface needed from the disassembler.
 type disasm interface {
 	// AddAddressToParse adds an address to the list to be processed.

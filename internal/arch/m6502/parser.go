@@ -48,7 +48,7 @@ func (ar *Arch6502) initializeOffsetInfo(offsetInfo *offset.DisasmOffset) (bool,
 	}
 
 	opcode := cpu6502.Opcodes[b]
-	if opcode.Instruction == nil {
+	if opcode.Instruction == nil || ar.branchesIntoExecutedCode(pc, opcode) {
 		// consider an unknown instruction as start of data
 		offsetInfo.SetType(program.DataOffset)
 		return false, nil
@@ -69,6 +69,40 @@ func (ar *Arch6502) initializeOffsetInfo(offsetInfo *offset.DisasmOffset) (bool,
 	}
 	offsetInfo.Opcode = op
 	return true, nil
+}
+
+// branchesIntoExecutedCode reports whether the instruction at the address
+// branches to an operand byte of an instruction that an emulator executed.
+// If the emulator did not execute the instruction, it is no code.
+func (ar *Arch6502) branchesIntoExecutedCode(address uint16, opcode cpu6502.Opcode) bool {
+	checker, ok := ar.dis.(executionChecker)
+	if !ok || checker.IsExecutedOpcode(address) {
+		return false
+	}
+	if _, ok := cpu6502.BranchingInstructions[opcode.Instruction.Name]; !ok {
+		return false
+	}
+
+	var target uint16
+	switch opcode.Addressing {
+	case cpu6502.RelativeAddressing:
+		offset, err := ar.dis.ReadMemory(address + 1)
+		if err != nil {
+			return false
+		}
+		target = address + 2 + uint16(int8(offset))
+
+	case cpu6502.AbsoluteAddressing:
+		word, err := ar.dis.ReadMemoryWord(address + 1)
+		if err != nil {
+			return false
+		}
+		target = word
+
+	default:
+		return false
+	}
+	return checker.IsExecutedOperand(target)
 }
 
 // processParamInstruction processes an instruction with parameters.

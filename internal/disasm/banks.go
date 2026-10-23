@@ -198,6 +198,10 @@ func (dis *Disasm) emulationEntries(ctx context.Context) ([]mapper.Entry, error)
 	if err != nil {
 		return nil, fmt.Errorf("emulating program: %w", err)
 	}
+	dis.executed = &executedCode{
+		opcodes:  set.NewFromSlice(result.Code),
+		operands: set.NewFromSlice(result.Operands),
+	}
 
 	states := make(map[mapper.Mapping]mapper.Snapshot)
 	var entries []mapper.Entry
@@ -296,7 +300,13 @@ func (dis *Disasm) newViewAnalysis(view mapper.View, index *explorationIndex, st
 
 	next.explored = index.code
 	next.mappingStops = set.NewFromSlice(stops)
+	next.executed = dis.executed
 	for _, address := range view.Calls {
+		// The exploration can call an operand byte of an executed
+		// instruction from code in a guessed bank.
+		if next.IsExecutedOperand(address) {
+			continue
+		}
 		if offsetInfo := next.mapper.OffsetInfo(address); offsetInfo != nil {
 			offsetInfo.SetType(program.CallDestination)
 			// The caller can be in another view. The function gets its

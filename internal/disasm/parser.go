@@ -23,6 +23,9 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 	if !dis.isValidCodeAddress(address) {
 		return
 	}
+	if dis.splitsExecutedInstruction(address, from, currentInstruction) {
+		return
+	}
 
 	offsetInfo := dis.mapper.OffsetInfo(address)
 	isCall := isABranchDestination && currentInstruction != nil && currentInstruction.IsCall()
@@ -193,8 +196,11 @@ func (dis *Disasm) checkInstructionOverlap(address uint16, offsetInfo *offset.Di
 
 		// Check for regular code overlap or CodeAsData that's a branch destination
 		// (CodeAsData that's NOT a branch destination can be consumed by this instruction)
+		// An instruction that the emulator did not execute does not own the
+		// opcode of an executed instruction.
 		isOverlap := offsetInfoFollowing.IsType(program.CodeOffset) ||
-			(offsetInfoFollowing.IsType(program.CodeAsData) && dis.isBranchDestination(followingAddress))
+			(offsetInfoFollowing.IsType(program.CodeAsData) && dis.isBranchDestination(followingAddress)) ||
+			(dis.IsExecutedOpcode(followingAddress) && !dis.IsExecutedOpcode(address))
 
 		if !isOverlap {
 			continue

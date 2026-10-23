@@ -8,7 +8,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/retroenv/nesgoemu/pkg/controller"
@@ -25,9 +27,23 @@ const (
 
 	// frameCycles is more than the CPU cycles of one frame.
 	frameCycles = 40000
-	// startFrames is the number of frames that the input holds Start.
+	// startFrames is the number of frames that the input holds Start or
+	// Select.
 	startFrames = 5
+	// menuFrames is the number of frames at the start of a run in which the
+	// menu scripts press Start. Most games pause on Start after the menus.
+	menuFrames = 20 * 60
 )
+
+// inputScripts are the controller inputs of the runs. Each script reaches
+// code that the other scripts do not reach, for example other menu entries,
+// game modes, or levels.
+var inputScripts = []func(frames uint64) []nes.InputEvent{
+	inputScript,
+	menuInputScript,
+	randomInputScript(false),
+	randomInputScript(true),
+}
 
 // Options bounds an emulator run.
 type Options struct {
@@ -50,21 +66,34 @@ type Result struct {
 	// the result, because the exploration follows them.
 	Starts []Location
 	// Code holds the ROM offsets of the executed opcodes.
-	Code   []int
+	Code []int
+	// Operands holds the ROM offsets of the operand bytes of the executed
+	// instructions. An offset that the emulator also executed as an opcode
+	// is not part of it.
+	Operands []int
+	// Frames is the number of frames of the longest run.
 	Frames uint64
 }
 
-// Run executes the cartridge from power-on for the frames of the options. The
-// input presses Start at regular intervals and changes the other buttons,
-// so that the program leaves title screens and runs game code. A panic of the
-// emulator is returned as an error.
-func Run(ctx context.Context, cart *cartridge.Cartridge, opts Options) (result Result, err error) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			result, err = Result{}, fmt.Errorf("emulator failed: %v", recovered)
-		}
-	}()
-	return run(ctx, cart, opts)
+// Run executes the cartridge from power-on for the frames of the options,
+// once for each input script. The runs execute in parallel, and the result
+// holds the code of all runs. The inputs press Start and change the other
+// buttons, so that the program leaves title screens and runs game code. A
+// panic of the emulator is returned as an error.
+func Run(ctx context.Context, cart *cartridge.Cartridge, opts Options) (Result, error) {
+	results := make([]Result, len(inputScripts))
+	errs := make([]error, len(inputScripts))
+	var wg sync.WaitGroup
+	for i, script := range inputScripts {
+		wg.Go(func() {
+			results[i], errs[i] = runScript(ctx, cart, opts, script(opts.Frames))
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return Result{}, err
+	}
+	return mergeResults(results), nil
 }
 
 // prgMapper reports the ROM offset that the emulated mapper maps at an address.
@@ -82,8 +111,9 @@ type recorder struct {
 	direct  bool // the previous instruction is a direct transfer in its window
 	recheck bool // the previous instruction can change the mapping
 
-	starts set.Set[Location]
-	code   set.Set[int]
+	starts   set.Set[Location]
+	code     set.Set[int]
+	operands set.Set[int]
 }
 
 // hook records the instruction at the program counter. An emulator error
@@ -121,6 +151,12 @@ func (r *recorder) hook(cpu *cpu6502.CPU, ins *cpu6502.Instruction, _ ...any) {
 
 	opcode := cpu6502.Opcodes[r.rom[physical]]
 	size := uint16(instructionSize(opcode.Addressing))
+	for i := 1; i < int(size); i++ {
+		// The next window can map another bank.
+		if operand := physical + i; operand/windowSize == physical/windowSize {
+			r.operands.Add(operand)
+		}
+	}
 	r.next = pc + size
 	r.direct = !isTransfer(ins)
 	if isStore(ins) {
@@ -143,11 +179,24 @@ func (r *recorder) currentMapping() mapper.Mapping {
 	return mapping
 }
 
-func run(ctx context.Context, cart *cartridge.Cartridge, opts Options) (Result, error) {
+// runScript executes the cartridge with one controller input.
+func runScript(ctx context.Context, cart *cartridge.Cartridge, opts Options,
+	inputs []nes.InputEvent) (result Result, err error) {
+
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			result, err = Result{}, fmt.Errorf("emulator failed: %v", recovered)
+		}
+	}()
+	return run(ctx, cart, opts, inputs)
+}
+
+func run(ctx context.Context, cart *cartridge.Cartridge, opts Options, inputs []nes.InputEvent) (Result, error) {
 	rec := &recorder{
-		rom:    cart.PRG,
-		starts: set.New[Location](),
-		code:   set.New[int](),
+		rom:      cart.PRG,
+		starts:   set.New[Location](),
+		code:     set.New[int](),
+		operands: set.New[int](),
 	}
 	// The emulator can write to the cartridge memory, for example to CHR RAM.
 	// It runs on a copy, so that the output keeps the ROM data.
@@ -175,16 +224,17 @@ func run(ctx context.Context, cart *cartridge.Cartridge, opts Options) (Result, 
 		Frames:    opts.Frames,
 		MaxCycles: opts.Frames * frameCycles,
 		Timeout:   opts.Timeout,
-		Inputs:    inputScript(opts.Frames),
+		Inputs:    inputs,
 	})
 	if outcome.Reason == nes.ExitInvalidOptions {
 		return Result{}, fmt.Errorf("running emulator: %s", outcome.Error)
 	}
 
 	return Result{
-		Starts: set.SortedFunc(rec.starts, compareLocations),
-		Code:   set.Sorted(rec.code),
-		Frames: outcome.CompletedFrames,
+		Starts:   set.SortedFunc(rec.starts, compareLocations),
+		Code:     set.Sorted(rec.code),
+		Operands: operandsWithoutCode(rec.operands, rec.code),
+		Frames:   outcome.CompletedFrames,
 	}, nil
 }
 
@@ -221,38 +271,143 @@ func instructionSize(addressing cpu6502.AddressingMode) int {
 	}
 }
 
-// inputScript returns the controller input for a run. Start is pressed for
-// a few frames every two seconds. In between, the other buttons change every
-// half second.
+// gameButtons are the buttons of the scripts that do not use random values.
+var gameButtons = []controller.Button{
+	controller.Right,
+	controller.Right | controller.A,
+	controller.A,
+	controller.Left | controller.B,
+	controller.Down,
+	controller.Up | controller.A,
+	controller.Right | controller.B,
+	0,
+}
+
+// inputScript returns an input that presses Start for a few frames every two
+// seconds. In between, the other buttons change every half second.
 func inputScript(frames uint64) []nes.InputEvent {
-	pattern := []controller.Button{
-		controller.Right,
-		controller.Right | controller.A,
-		controller.A,
-		controller.Left | controller.B,
-		controller.Down,
-		controller.Up | controller.A,
-		controller.Right | controller.B,
-		0,
-	}
 	var events []nes.InputEvent
 	for frame := uint64(60); frame+startFrames < frames; frame += 30 {
-		if frame%120 != 0 {
-			events = append(events, nes.InputEvent{
-				Frame:   frame,
-				Buttons: pattern[(frame/30)%uint64(len(pattern))],
-			})
+		if frame%120 == 0 {
+			events = append(events, press(frame, controller.Start)...)
 			continue
 		}
-		events = append(events,
-			nes.InputEvent{
-				Frame:   frame,
-				Buttons: controller.Start,
-			},
-			nes.InputEvent{Frame: frame + startFrames},
-		)
+		events = append(events, nes.InputEvent{
+			Frame:   frame,
+			Buttons: gameButtons[(frame/30)%uint64(len(gameButtons))],
+		})
 	}
 	return events
+}
+
+// menuInputScript returns an input that presses Start only in the menus at
+// the start of a run, so that the game does not pause later. In between, and
+// after the menus, the other buttons change every half second.
+func menuInputScript(frames uint64) []nes.InputEvent {
+	var events []nes.InputEvent
+	for frame := uint64(60); frame+startFrames < frames; frame += 30 {
+		if frame < menuFrames && frame%120 == 0 {
+			events = append(events, press(frame, controller.Start)...)
+			continue
+		}
+		events = append(events, nes.InputEvent{
+			Frame:   frame,
+			Buttons: gameButtons[(frame/30)%uint64(len(gameButtons))],
+		})
+	}
+	return events
+}
+
+// randomInputScript returns an input that presses Start in the menus and
+// then changes the other buttons to random values every few frames. With
+// menu selection, the input also presses Select in the menus, which selects
+// other menu entries in many games. The random values are the same in each
+// run, so that the output does not change.
+func randomInputScript(menuSelection bool) func(frames uint64) []nes.InputEvent {
+	return func(frames uint64) []nes.InputEvent {
+		rng := rand.New(rand.NewPCG(1, 2))
+		var events []nes.InputEvent
+		for frame := uint64(60); frame+startFrames < frames; frame += 6 {
+			switch {
+			case frame < menuFrames && frame%120 == 0:
+				events = append(events, press(frame, controller.Start)...)
+
+			case menuSelection && frame < menuFrames && frame%240 == 90:
+				events = append(events, press(frame, controller.Select)...)
+
+			case frame >= menuFrames:
+				events = append(events, nes.InputEvent{
+					Frame:   frame,
+					Buttons: randomButtons(rng),
+				})
+			}
+		}
+		return events
+	}
+}
+
+// randomButtons returns random direction and action buttons. Opposite
+// directions are not pressed together.
+func randomButtons(rng *rand.Rand) controller.Button {
+	buttons := controller.Button(rng.IntN(256)) &^ (controller.Start | controller.Select)
+	if buttons&controller.Left != 0 {
+		buttons &^= controller.Right
+	}
+	if buttons&controller.Up != 0 {
+		buttons &^= controller.Down
+	}
+	return buttons
+}
+
+// press returns the events that press the button for a few frames.
+func press(frame uint64, button controller.Button) []nes.InputEvent {
+	return []nes.InputEvent{
+		{
+			Frame:   frame,
+			Buttons: button,
+		},
+		{Frame: frame + startFrames},
+	}
+}
+
+// mergeResults returns the code of all results.
+func mergeResults(results []Result) Result {
+	starts := set.New[Location]()
+	code := set.New[int]()
+	operands := set.New[int]()
+	var frames uint64
+	for _, result := range results {
+		for _, start := range result.Starts {
+			starts.Add(start)
+		}
+		for _, offset := range result.Code {
+			code.Add(offset)
+		}
+		for _, offset := range result.Operands {
+			operands.Add(offset)
+		}
+		frames = max(frames, result.Frames)
+	}
+	return Result{
+		Starts:   set.SortedFunc(starts, compareLocations),
+		Code:     set.Sorted(code),
+		Operands: operandsWithoutCode(operands, code),
+		Frames:   frames,
+	}
+}
+
+// operandsWithoutCode returns the sorted operand offsets that are no opcode
+// offsets. A program can execute an operand byte as an opcode, for example
+// after a branch into an instruction.
+func operandsWithoutCode(operands, code set.Set[int]) []int {
+	var result []int
+	for offset := range operands {
+		if !code.Contains(offset) {
+			result = append(result, offset)
+		}
+	}
+	slices.Sort(result)
+	return result
 }
 
 func compareLocations(a, b Location) int {
