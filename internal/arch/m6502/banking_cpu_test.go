@@ -131,7 +131,10 @@ func TestFlowInstructionApplyRegisters(t *testing.T) {
 				x: knownValue(0x06),
 				y: knownValue(0x07),
 			},
-			want: registers{stack: unknownStack()},
+			want: registers{
+				ram:   unknownRAM(),
+				stack: unknownStack(),
+			},
 		},
 	})
 }

@@ -7,9 +7,12 @@ import (
 
 // ramConstants keeps up to eight zero-page constants in address order.
 // An empty slot has no known bits. When the array is full, a new address
-// clears the old constants. A call starts with no RAM constants. Returns
-// keep the constants that the called function writes. Unknown writes clear them.
-type ramConstants [8]ramConstant
+// clears the old constants. A call starts with no RAM constants. The written
+// bits record all possible writes, including writes with unknown values.
+type ramConstants struct {
+	values  [8]ramConstant
+	written [4]uint64
+}
 
 type ramConstant struct {
 	address byte
@@ -17,7 +20,7 @@ type ramConstant struct {
 }
 
 func (ram *ramConstants) read(address byte) knownByte {
-	for _, entry := range ram {
+	for _, entry := range ram.values {
 		if entry.value.mask != 0 && entry.address == address {
 			return entry.value
 		}
@@ -26,27 +29,29 @@ func (ram *ramConstants) read(address byte) knownByte {
 }
 
 func (ram *ramConstants) write(address byte, value knownByte) {
+	ram.written[address/64] |= uint64(1) << (address % 64)
 	value.from = noEntry
 	value.value &= value.mask
-	for i, entry := range ram {
+	values := &ram.values
+	for i, entry := range values {
 		if entry.value.mask == 0 || entry.address >= address {
 			if entry.value.mask != 0 && entry.address == address {
 				if value.mask == 0 {
-					copy(ram[i:], ram[i+1:])
-					ram[len(ram)-1] = ramConstant{}
+					copy(values[i:], values[i+1:])
+					values[len(values)-1] = ramConstant{}
 				} else {
-					ram[i].value = value
+					values[i].value = value
 				}
 				return
 			}
 			if value.mask == 0 {
 				return
 			}
-			if ram[len(ram)-1].value.mask != 0 {
+			if values[len(values)-1].value.mask != 0 {
 				break
 			}
-			copy(ram[i+1:], ram[i:len(ram)-1])
-			ram[i] = ramConstant{
+			copy(values[i+1:], values[i:len(values)-1])
+			values[i] = ramConstant{
 				address: address,
 				value:   value,
 			}
@@ -54,16 +59,39 @@ func (ram *ramConstants) write(address byte, value knownByte) {
 		}
 	}
 	if value.mask != 0 {
-		*ram = ramConstants{{address: address, value: value}}
+		*values = [8]ramConstant{{address: address, value: value}}
 	}
 }
 
 func (ram *ramConstants) join(other ramConstants) ramConstants {
 	var result ramConstants
-	for _, entry := range ram {
+	for _, entry := range ram.values {
 		if entry.value.mask != 0 {
 			result.write(entry.address, joinKnown(entry.value, other.read(entry.address)))
 		}
+	}
+	for i := range result.written {
+		result.written[i] = ram.written[i] | other.written[i]
+	}
+	return result
+}
+
+// afterCall keeps caller constants that the called function cannot change.
+// The combined write set also applies when the caller returns to its caller.
+func (ram *ramConstants) afterCall(exit ramConstants) ramConstants {
+	var result ramConstants
+	for _, entry := range ram.values {
+		if entry.value.mask != 0 && exit.written[entry.address/64]&(uint64(1)<<(entry.address%64)) == 0 {
+			result.write(entry.address, entry.value)
+		}
+	}
+	for _, entry := range exit.values {
+		if entry.value.mask != 0 {
+			result.write(entry.address, entry.value)
+		}
+	}
+	for i := range result.written {
+		result.written[i] = ram.written[i] | exit.written[i]
 	}
 	return result
 }
@@ -91,7 +119,7 @@ func (ins flowInstruction) applyRAM(regs registers) ramConstants {
 	}
 	address, known := ins.address(regs)
 	if !known {
-		return ramConstants{}
+		return unknownRAM()
 	}
 	if address < 0x2000 && address&0x7ff < 0x100 {
 		_, value, _ := ins.store(regs)
@@ -132,4 +160,8 @@ func (ins flowInstruction) jumpTarget(mem *mapper.Mapper, state mapper.Snapshot,
 	highAddress := ins.operand&0xff00 | uint16(byte(ins.operand+1))
 	high := regs.readMemory(mem, state, highAddress)
 	return uint16(low.value) | uint16(high.value)<<8, low.known() && high.known()
+}
+
+func unknownRAM() ramConstants {
+	return ramConstants{written: [4]uint64{^uint64(0), ^uint64(0), ^uint64(0), ^uint64(0)}}
 }

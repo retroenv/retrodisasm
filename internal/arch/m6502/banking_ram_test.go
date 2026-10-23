@@ -23,7 +23,7 @@ func TestRAMConstantsJoinAndCapacity(t *testing.T) {
 		mask:  0xfe,
 	}, joined.read(0x14))
 	assert.Equal(t, fullyKnown(0xe7), joined.read(0x15))
-	assert.Equal(t, ramConstants{}, left.join(ramConstants{}))
+	assert.Equal(t, ramConstants{written: left.written}, left.join(ramConstants{}))
 	left.write(0x14, knownByte{})
 	assert.Equal(t, knownByte{}, left.read(0x14))
 	assert.Equal(t, fullyKnown(0xe7), left.read(0x15))
@@ -66,7 +66,26 @@ func TestRAMConstantsWritesAndCalls(t *testing.T) {
 	}
 	callee, _ := inheritRegisters(regs, 0)
 	assert.Equal(t, ramConstants{}, callee.ram)
-	assert.Equal(t, ramConstants{}, composeRegisters(regs, callee).ram)
+	assert.Equal(t, regs.ram, composeRegisters(regs, callee).ram)
+}
+
+func TestExplorePreservedRAMBankPointer(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 4,
+		PRG:    make([]byte, 0x10000),
+	}
+	copy(cart.PRG[0xe000:], []byte{
+		0xa9, 0, 0x85, 0x16, 0xa9, 0xa0, 0x85, 0x17,
+		0x20, 0, 0xe1, 0x6c, 0x16, 0,
+	})
+	copy(cart.PRG[0xe100:], []byte{0x20, 0, 0xe2, 0x60})
+	copy(cart.PRG[0xe200:], []byte{
+		0xa9, 7, 0x8d, 0, 0x80, 0xa9, 3, 0x85, 0x18, 0x8d, 1, 0x80, 0x60,
+	})
+	cart.PRG[0x6000] = 0x60
+	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
 }
 
 func TestKnownIndirectJumpPointers(t *testing.T) {

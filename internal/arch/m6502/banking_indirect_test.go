@@ -54,14 +54,14 @@ func TestIndirectXPointerIndexWrap(t *testing.T) {
 	assert.Equal(t, uint16(0x9234), address)
 }
 
-func TestReturnedRAMDoesNotKeepCallerConstants(t *testing.T) {
+func TestReturnedRAMKeepsUnchangedCallerConstants(t *testing.T) {
 	caller, exit := registers{}, registers{}
 	caller.ram.write(0x10, fullyKnown(1))
 	caller.ram.write(0x11, fullyKnown(2))
 	exit.ram.write(0x10, fullyKnown(3))
 	returned := composeRegisters(caller, exit)
 	assert.Equal(t, fullyKnown(3), returned.ram.read(0x10))
-	assert.Equal(t, knownByte{}, returned.ram.read(0x11))
+	assert.Equal(t, fullyKnown(2), returned.ram.read(0x11))
 	assert.Equal(t, caller, composeRegisters(caller, caller))
 }
 
@@ -82,7 +82,7 @@ func TestIndirectStoreKeepsUnchangedConstants(t *testing.T) {
 	assert.Equal(t, fullyKnown(0x55), next.ram.read(0x30))
 	regs.ram.write(0x11, knownByte{})
 	next = ins.apply(nil, mapper.Snapshot{}, regs)
-	assert.Equal(t, ramConstants{}, next.ram)
+	assert.Equal(t, unknownRAM(), next.ram)
 }
 
 func TestExploreReturnedRAMBankPointer(t *testing.T) {

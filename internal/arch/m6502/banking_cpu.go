@@ -98,7 +98,10 @@ func (ins flowInstruction) address(regs registers) (uint16, bool) {
 
 func (ins flowInstruction) apply(mem *mapper.Mapper, state mapper.Snapshot, regs registers) registers {
 	if ins.op.Instruction.Unofficial {
-		return registers{stack: unknownStack()}
+		return registers{
+			ram:   unknownRAM(),
+			stack: unknownStack(),
+		}
 	}
 	value := ins.value(mem, state, regs)
 	before := regs
@@ -377,7 +380,7 @@ func composeRegisters(caller, exit registers) registers {
 		y:     resolve(exit.y),
 		nz:    resolve(exit.nz),
 		carry: exit.carry,
-		ram:   exit.ram,
+		ram:   caller.ram.afterCall(exit.ram),
 		stack: caller.stack.afterCall(exit.stack),
 	}
 }
