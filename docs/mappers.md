@@ -36,6 +36,12 @@ If a state merge removes a bank value, the analysis requests that value from
 the callers again. Guessed banks use a bounded code check before they add
 new entry points.
 
+The analysis tracks up to eight zero-page constants. It uses known pointers
+and indexes for `(zero-page,X)` and `(zero-page),Y` memory accesses, including
+address wrap. A called function starts with unknown RAM. Its return supplies
+the constants that it wrote, so a caller can use a returned pointer to read
+a bank number. A write to an unknown address clears the tracked constants.
+
 An indirect jump alone does not identify an inline jump table. A short
 dispatcher must remove the return address before bytes after its calls can
 be treated as table entries. External tables keep the normal call return.

@@ -341,7 +341,7 @@ func (ex *mappingExplorer) step(work flowWork) {
 		}
 	}
 
-	if depends := ex.readDepends(loc.state, ins); depends != 0 {
+	if depends := ex.readDepends(loc.state, ins, work.registers); depends != 0 {
 		// The callers supply the bank of the data, for example a jump table
 		// in another window.
 		ex.suspend(work, depends)
@@ -363,15 +363,15 @@ func (ex *mappingExplorer) step(work flowWork) {
 }
 
 // readDepends returns the inherited registers that select the bank of the
-// ROM data that an instruction reads with an absolute address. An indexed
-// read uses the window of its base address.
-func (ex *mappingExplorer) readDepends(state mapper.Snapshot, ins flowInstruction) uint8 {
-	if state.Inherited() == 0 || ins.operand < prgStartAddress {
+// ROM data that an instruction reads. A known indexed pointer uses its
+// effective address. An unknown absolute index uses the base address.
+func (ex *mappingExplorer) readDepends(state mapper.Snapshot, ins flowInstruction, regs registers) uint8 {
+	if state.Inherited() == 0 {
 		return 0
 	}
 	switch ins.op.Addressing {
 	case cpu6502.AbsoluteAddressing, cpu6502.AbsoluteXAddressing, cpu6502.AbsoluteYAddressing,
-		cpu6502.IndirectAddressing:
+		cpu6502.IndirectAddressing, cpu6502.IndirectXAddressing, cpu6502.IndirectYAddressing:
 	default:
 		return 0
 	}
@@ -381,7 +381,11 @@ func (ex *mappingExplorer) readDepends(state mapper.Snapshot, ins flowInstructio
 			return 0
 		}
 	}
-	return ex.mem.Depends(state, ins.operand)
+	address, known := ins.address(regs)
+	if !known {
+		address = ins.operand
+	}
+	return ex.mem.Depends(state, address)
 }
 
 // resolve continues at a program counter in a window that an unknown bank

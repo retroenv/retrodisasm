@@ -88,6 +88,8 @@ func (ins flowInstruction) address(regs registers) (uint16, bool) {
 		return uint16(byte(ins.operand) + regs.x.value), regs.x.known()
 	case cpu6502.ZeroPageYAddressing:
 		return uint16(byte(ins.operand) + regs.y.value), regs.y.known()
+	case cpu6502.IndirectXAddressing, cpu6502.IndirectYAddressing:
+		return ins.indirectAddress(regs)
 	default:
 		return 0, false
 	}
@@ -361,6 +363,7 @@ func composeRegisters(caller, exit registers) registers {
 		y:     resolve(exit.y),
 		nz:    resolve(exit.nz),
 		carry: exit.carry,
+		ram:   exit.ram,
 	}
 }
 

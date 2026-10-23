@@ -7,7 +7,8 @@ import (
 
 // ramConstants keeps up to eight zero-page constants in address order.
 // An empty slot has no known bits. When the array is full, a new address
-// clears the old constants. Calls and unknown writes also clear them.
+// clears the old constants. A call starts with no RAM constants. Returns
+// keep the constants that the called function writes. Unknown writes clear them.
 type ramConstants [8]ramConstant
 
 type ramConstant struct {
@@ -97,6 +98,26 @@ func (ins flowInstruction) applyRAM(regs registers) ramConstants {
 		regs.ram.write(byte(address), value)
 	}
 	return regs.ram
+}
+
+// indirectAddress resolves an indexed pointer in zero page. Pointer-byte
+// reads wrap in zero page; addition of Y wraps in the full address space.
+func (ins flowInstruction) indirectAddress(regs registers) (uint16, bool) {
+	pointer := byte(ins.operand)
+	index := regs.y
+	if ins.op.Addressing == cpu6502.IndirectXAddressing {
+		index = regs.x
+		pointer += index.value
+	}
+	if !index.known() {
+		return 0, false
+	}
+	low, high := regs.ram.read(pointer), regs.ram.read(pointer+1)
+	address := uint16(low.value) | uint16(high.value)<<8
+	if ins.op.Addressing == cpu6502.IndirectYAddressing {
+		address += uint16(index.value)
+	}
+	return address, low.known() && high.known()
 }
 
 // jumpTarget reads a known indirect pointer with the 6502 page-wrap behavior.
