@@ -85,6 +85,8 @@ type returnSite struct {
 	pc        uint16
 	state     mapper.Snapshot
 	registers registers
+	// inlineSize is the number of operand bytes after the call instruction.
+	inlineSize uint16
 	// tail marks the site of a jump. The exits of the jumped-to code are
 	// exits of the call context of the jump.
 	tail bool
@@ -571,7 +573,7 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 
 		// A branch with known flags has one successor. The other successor
 		// can be code on another path, which the static analysis finds.
-		taken, known := branchTaken(ins.op.Instruction.Name, regs.nz)
+		taken, known := branchTaken(ins.op.Instruction.Name, regs.nz, regs.carry)
 		if taken || !known {
 			branch := next
 			branch.pc += uint16(int16(int8(ins.operand)))
@@ -617,11 +619,13 @@ func (ex *mappingExplorer) jump(loc flowLocation, target uint16, regs registers)
 // The exits of the analysis continue at the return site of every caller.
 func (ex *mappingExplorer) call(loc flowLocation, returnPC, target uint16, regs registers) {
 	ex.callTarget.Add(target)
+	inlineSize := ex.inlineCallDataSize(loc.state, target)
 	ex.callFrom(target, returnSite{
-		context:   loc.context,
-		pc:        returnPC,
-		state:     loc.state,
-		registers: regs,
+		context:    loc.context,
+		pc:         returnPC + inlineSize,
+		state:      loc.state,
+		registers:  regs,
+		inlineSize: inlineSize,
 	})
 }
 
@@ -832,7 +836,7 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit mapper.Snapshot, regs 
 // An unknown return bank or a return to the old bank keeps the continuation.
 func (ex *mappingExplorer) addReturnStop(site returnSite, state mapper.Snapshot) {
 	before := ex.views.Mapping(site.state)
-	address := site.pc - 3
+	address := site.pc - 3 - site.inlineSize
 	physical, ok := before.Physical(address)
 	if !ok {
 		return

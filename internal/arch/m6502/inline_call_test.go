@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/retroenv/retrodisasm/internal/mapper"
+	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
 
@@ -21,6 +23,30 @@ func TestReturnAddressAdvance(t *testing.T) {
 				assert.Equal(t, uint16(size), returnAddressAdvance(code[4:]))
 				assert.Equal(t, uint16(0), returnAddressAdvance(code[:len(code)-1]))
 			}
+		}
+	}
+}
+
+func TestExploreInlineReturnMapping(t *testing.T) {
+	for _, size := range []byte{2, 3} {
+		cart := &cartridge.Cartridge{
+			Mapper: 4,
+			PRG:    make([]byte, 0x10000),
+		}
+		copy(cart.PRG[0xe000:], []byte{0x20, 0, 0xe1, 0, 0xa0, 3})
+		copy(cart.PRG[0xe003+int(size):], []byte{0xa9, 3, 0x8d, 1, 0x80, 0x4c, 0, 0xa0})
+		copy(cart.PRG[0xe100:], []byte{
+			0x68, 0x85, 0x16, 0x68, 0x85, 0x17,
+			0xa5, 0x16, 0x18, 0x69, size, 0xa8,
+			0xa5, 0x17, 0x69, 0, 0x48, 0x98, 0x48,
+			0xa9, 7, 0x8d, 0, 0x80, 0x60,
+		})
+		cart.PRG[0x6000] = 0x60
+		copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+		assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
+		for loc := range ex.seen {
+			assert.False(t, loc.pc >= 0xe003 && loc.pc < 0xe003+uint16(size))
 		}
 	}
 }

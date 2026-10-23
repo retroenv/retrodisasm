@@ -214,6 +214,7 @@ func TestBranchTaken(t *testing.T) {
 	tests := []struct {
 		name  string
 		nz    knownByte
+		carry knownByte
 		taken bool
 		known bool
 	}{
@@ -226,9 +227,15 @@ func TestBranchTaken(t *testing.T) {
 		{name: cpu6502.BplName, nz: knownByte{mask: 0x80}, taken: true, known: true},
 		{name: cpu6502.BplName, nz: knownByte{mask: 0x7f}, known: false},
 		{name: cpu6502.BccName, nz: knownValue(0), known: false},
+		{name: cpu6502.BccName, carry: knownValue(0), taken: true, known: true},
+		{name: cpu6502.BccName, carry: knownValue(1), known: true},
+		{name: cpu6502.BcsName, carry: knownValue(1), taken: true, known: true},
+		{name: cpu6502.BcsName, carry: knownValue(0), known: true},
+		{name: cpu6502.BcsName, carry: knownByte{}, known: false},
+		{name: cpu6502.BvsName, carry: knownValue(1), known: false},
 	}
 	for _, tt := range tests {
-		taken, known := branchTaken(tt.name, tt.nz)
+		taken, known := branchTaken(tt.name, tt.nz, tt.carry)
 		assert.Equal(t, tt.known, known, tt.name)
 		assert.Equal(t, tt.taken, taken, tt.name)
 	}

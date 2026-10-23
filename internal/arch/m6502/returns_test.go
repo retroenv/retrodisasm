@@ -38,3 +38,22 @@ func TestReturnStopKeepsOtherReturnPaths(t *testing.T) {
 		})
 	}
 }
+
+func TestInlineReturnStopAddress(t *testing.T) {
+	mem, err := mapper.New(&Arch6502{}, &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	})
+	assert.NoError(t, err)
+	caller, _ := mem.Write(mem.PowerOn(), 0xa000, 0)
+	switched, _ := mem.Write(caller, 0xa000, 1)
+	for _, size := range []uint16{2, 3} {
+		ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
+		ex.addReturnStop(returnSite{
+			state:      caller,
+			pc:         0x8003 + size,
+			inlineSize: size,
+		}, switched)
+		assert.Equal(t, []mapper.Stop{{Physical: 0, Address: 0x8000, Windows: 0x10}}, ex.results().Stops)
+	}
+}

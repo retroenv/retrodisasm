@@ -198,8 +198,12 @@ func (ins flowInstruction) applyAccumulator(regs registers, value knownByte) reg
 		regs.a, _ = addKnown(regs.a, value, regs.carry, ins.op.Instruction.Name == cpu6502.SbcName)
 	case cpu6502.PlaName:
 		regs.a = regs.stack.peek()
+
 	case cpu6502.RolName, cpu6502.RorName:
-		regs.a = knownByte{}
+		if ins.op.Addressing == cpu6502.AccumulatorAddressing {
+			regs.a = rotateKnown(regs.a, regs.carry, ins.op.Instruction.Name == cpu6502.RolName)
+		}
+
 	case cpu6502.TsxName:
 		regs.x = knownByte{}
 
@@ -252,11 +256,17 @@ func compareKnown(register, value knownByte) knownByte {
 	return fullyKnown(register.value - value.value)
 }
 
-// branchTaken reports whether a branch on the N or Z flag is taken. The
+// branchTaken reports whether a branch on the N, Z, or C flag is taken. The
 // boolean known is false if the flag is unknown or the branch tests another
 // flag.
-func branchTaken(name string, nz knownByte) (taken, known bool) {
+func branchTaken(name string, nz, carry knownByte) (taken, known bool) {
 	switch name {
+	case cpu6502.BccName, cpu6502.BcsName:
+		if carry.mask&1 == 0 {
+			return false, false
+		}
+		return (carry.value&1 != 0) == (name == cpu6502.BcsName), true
+
 	case cpu6502.BplName, cpu6502.BmiName:
 		if nz.mask&0x80 == 0 {
 			return false, false

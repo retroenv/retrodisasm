@@ -1,6 +1,10 @@
 package m6502
 
-import "bytes"
+import (
+	"bytes"
+
+	"github.com/retroenv/retrodisasm/internal/mapper"
+)
 
 // inlineCallDataSize recognizes a dispatcher that replaces the return
 // address with that address plus the size of its inline operands.
@@ -14,6 +18,27 @@ func (ar *Arch6502) inlineCallDataSize(start uint16) uint16 {
 		data = append(data, value)
 	}
 	return returnAddressAdvance(data)
+}
+
+func (ex *mappingExplorer) inlineCallDataSize(state mapper.Snapshot, start uint16) uint16 {
+	first, ok := ex.mem.ReadSnapshot(state, start)
+	if !ok || first != 0x68 && first != 0x85 && first != 0x86 && first != 0x84 {
+		return 0
+	}
+	var data [32]byte
+	count := 0
+	for i := range uint16(len(data)) {
+		if start+i < start {
+			break
+		}
+		value, mapped := ex.mem.ReadSnapshot(state, start+i)
+		if !mapped {
+			break
+		}
+		data[i] = value
+		count++
+	}
+	return returnAddressAdvance(data[:count])
 }
 
 // returnAddressAdvance matches two return-address pulls followed by an

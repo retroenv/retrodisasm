@@ -20,26 +20,47 @@ func (ins flowInstruction) carryValue(before registers, value knownByte) knownBy
 	case cpu6502.CpyName:
 		return compareCarry(before.y, value)
 
-	case cpu6502.AslName, cpu6502.LsrName:
+	case cpu6502.AslName, cpu6502.LsrName, cpu6502.RolName, cpu6502.RorName:
 		if ins.op.Addressing == cpu6502.AccumulatorAddressing {
 			value = before.a
 		}
-		bit := byte(1)
-		if ins.op.Instruction.Name == cpu6502.AslName {
-			bit = 0x80
-		}
-		if value.mask&bit == 0 {
-			return knownByte{}
-		}
-		if value.value&bit != 0 {
-			return fullyKnown(1)
-		}
-		return fullyKnown(0)
+		left := ins.op.Instruction.Name == cpu6502.AslName || ins.op.Instruction.Name == cpu6502.RolName
+		return shiftCarry(value, left)
 
-	case cpu6502.RolName, cpu6502.RorName, cpu6502.PlpName, cpu6502.RtiName:
+	case cpu6502.PlpName, cpu6502.RtiName:
 		return knownByte{}
 	default:
 		return before.carry
+	}
+}
+
+// shiftCarry reads the bit that a shift or rotation moves into carry.
+func shiftCarry(value knownByte, left bool) knownByte {
+	bit := byte(1)
+	if left {
+		bit = 0x80
+	}
+	if value.mask&bit == 0 {
+		return knownByte{}
+	}
+	if value.value&bit != 0 {
+		return fullyKnown(1)
+	}
+	return fullyKnown(0)
+}
+
+// rotateKnown moves carry into the free bit. The result keeps each known bit
+// even when other input bits are unknown.
+func rotateKnown(value, carry knownByte, left bool) knownByte {
+	if left {
+		return knownByte{
+			value: value.value<<1 | carry.value&1,
+			mask:  value.mask<<1 | carry.mask&1,
+		}
+	}
+	return knownByte{
+		value: value.value>>1 | (carry.value&1)<<7,
+		mask:  value.mask>>1 | (carry.mask&1)<<7,
 	}
 }
 

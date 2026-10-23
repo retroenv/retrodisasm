@@ -54,7 +54,7 @@ be treated as table entries. External tables keep the normal call return.
 The analysis also recognizes call helpers that pull the return address,
 add two or three bytes, and push the adjusted address through X or Y.
 These calls have one inline target word and an optional extra byte. Code
-continues after these operands.
+continues after these operands in both mapping exploration and output decoding.
 
 Indirect jumps can use separate low-byte and high-byte target arrays. The
 analysis checks that two indexed loads write the two bytes of the jump
@@ -76,8 +76,10 @@ addresses apply to every mapping; bank-specific annotations are not supported.
 Static analysis keeps up to eight zero-page RAM constants on each path. It
 clears these constants at calls, at writes with unknown addresses, and when
 the storage limit is reached. At a join, it keeps only bits that agree on both
-paths. Known carry values permit binary `ADC` and `SBC` calculations. An
-indirect `JMP` is followed when both pointer bytes are known, including the
+paths. Known carry values permit binary `ADC` and `SBC` calculations and
+`BCC`/`BCS` branch selection. Accumulator `ROL` and `ROR` operations keep known
+bits and transfer the shifted bit to carry. An indirect `JMP` is followed
+when both pointer bytes are known, including the
 6502 page-wrap behavior.
 
 Other RAM values, indirect stores, and read-modify-write mapper operations
