@@ -67,7 +67,7 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 			mode: switchWhole,
 		}, nil
 
-	case 1, 4:
+	case 1, 4, 9, 10:
 		return mmcLayout(cart)
 	default:
 		return nil, fmt.Errorf("unsupported NES mapper %d: no PRG mapping model", cart.Mapper)
@@ -77,14 +77,27 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 func mmcLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 	size := len(cart.PRG)
 	limit := 0x40000
-	if cart.Mapper == 4 {
+	switch cart.Mapper {
+	case 4:
 		limit = 0x80000
+	case 9:
+		limit = 0x20000
 	}
 	if size < 0x8000 || size > limit || size&(size-1) != 0 {
 		return nil, fmt.Errorf("invalid PRG size %d for mapper %d: expected a power of two from 32 to %d KiB", size, cart.Mapper, limit/1024)
 	}
 	if cart.Mapper == 1 {
 		return mmc1{size: size}, nil
+	}
+	if cart.Mapper == 9 || cart.Mapper == 10 {
+		bankSize := 0x2000
+		if cart.Mapper == 10 {
+			bankSize = 0x4000
+		}
+		return mmc2{
+			size:     size,
+			bankSize: bankSize,
+		}, nil
 	}
 	return mmc3{size: size}, nil
 }

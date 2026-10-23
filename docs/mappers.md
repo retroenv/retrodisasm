@@ -10,6 +10,14 @@ has no model.
 | Switchable 32 KiB | Switchable 32 KiB at `$8000-$FFFF` | Each bank is traced with its own vectors |
 | Independent 8 KiB windows | Two selected 8 KiB windows and two fixed banks, with a swap mode for `$8000` and `$C000` | Follows the bank-select and bank-data writes; seeds cover each selectable bank without enumerating every pair; 32-512 KiB PRG |
 | Serial-register banking | 16 KiB switching with either end fixed, or paired 32 KiB | Follows the serial control and PRG register writes; standard boards with 32-256 KiB PRG |
+| MMC2 (mapper 9) | Switchable 8 KiB at `$8000`, last 24 KiB fixed at `$A000` | Follows writes to `$A000-$AFFF`; 32-128 KiB PRG |
+| MMC4 (mapper 10) | Switchable 16 KiB at `$8000`, last 16 KiB fixed at `$C000` | Follows writes to `$A000-$AFFF`; 32-256 KiB PRG |
+
+MMC2 and MMC4 use the low four bits of the PRG register. CHR latch reads and
+CHR register writes do not change PRG mappings. The selected PRG bank is unknown
+at power-on. The fixed banks remain available for vector and code analysis.
+These models require a power-of-two PRG size. Emulation hints for these mappers
+require emulator support; the current emulator dependency does not provide it.
 
 For banked mappers, retrodisasm follows direct control flow and known register
 values at `STA`, `STX`, and `STY` writes to find the bank mappings to trace.
