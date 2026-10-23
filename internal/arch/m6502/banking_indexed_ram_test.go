@@ -10,7 +10,7 @@ import (
 )
 
 func TestUnknownIndexedStoresKeepUnrelatedZeroPage(t *testing.T) {
-	for _, opcode := range []byte{0x9d, 0x99, 0x1e} {
+	for _, opcode := range []byte{0x9d, 0x99, 0x1e, 0x91} {
 		for _, test := range []struct {
 			base uint16
 			keep bool
@@ -25,6 +25,7 @@ func TestUnknownIndexedStoresKeepUnrelatedZeroPage(t *testing.T) {
 			{base: 0x0fff},
 			{base: 0x17ff},
 			{base: 0x1fff, keep: true},
+			{base: 0x6000, keep: true},
 			{base: 0x8000, keep: true},
 			{base: 0xff00, keep: true},
 			{base: 0xff01},
@@ -36,6 +37,11 @@ func TestUnknownIndexedStoresKeepUnrelatedZeroPage(t *testing.T) {
 			ins := flowInstruction{
 				op:      cpu6502.Opcodes[opcode],
 				operand: test.base,
+			}
+			if opcode == 0x91 {
+				ins.operand = 0xff
+				regs.ram.write(0xff, fullyKnown(byte(test.base)))
+				regs.ram.write(0, fullyKnown(byte(test.base>>8)))
 			}
 			want := unknownRAM()
 			if test.keep {
@@ -75,4 +81,21 @@ func TestExploreIndexedMapperStoreRequestsIndex(t *testing.T) {
 		assert.True(t, markedEntry(mem, ex, lowerBank(0x8000), 0x9000))
 		assert.False(t, markedEntry(mem, ex, lowerBank(0), 0x9000))
 	}
+}
+
+func TestExploreIndirectStoreKeepsOtherPointer(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	copy(cart.PRG[0xe000:], []byte{
+		0xa9, 0, 0x85, 0, 0xa9, 0x60, 0x85, 1,
+		0xa9, 0x80, 0x85, 0x10, 0xa9, 0xe1, 0x85, 0x11,
+		0xa9, 1, 0x91, 0, 0x6c, 0x10, 0,
+	})
+	copy(cart.PRG[0xe180:], []byte{0xa9, 2, 0x8d, 0, 0xa0, 0x4c, 0, 0x80})
+	cart.PRG[0x4000] = 0x60
+	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+	assert.True(t, markedEntry(mem, ex, lowerBank(0x4000), 0x8000))
 }

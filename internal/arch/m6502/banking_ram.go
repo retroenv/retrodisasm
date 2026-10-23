@@ -118,9 +118,7 @@ func (ins flowInstruction) applyRAM(regs registers) ramConstants {
 	}
 	address, known := ins.address(regs)
 	if !known {
-		if (ins.op.Addressing == cpu6502.AbsoluteXAddressing || ins.op.Addressing == cpu6502.AbsoluteYAddressing) &&
-			!indexedZeroPageWrite(ins.operand) {
-
+		if base, known := ins.indexedWriteBase(regs); known && !indexedZeroPageWrite(base) {
 			return regs.ram
 		}
 		return unknownRAM()
@@ -130,6 +128,20 @@ func (ins flowInstruction) applyRAM(regs registers) ramConstants {
 		regs.ram.write(byte(address), value)
 	}
 	return regs.ram
+}
+
+// indexedWriteBase returns the address before the unknown index is added.
+func (ins flowInstruction) indexedWriteBase(regs registers) (uint16, bool) {
+	switch ins.op.Addressing {
+	case cpu6502.AbsoluteXAddressing, cpu6502.AbsoluteYAddressing:
+		return ins.operand, true
+
+	case cpu6502.IndirectYAddressing:
+		pointer := byte(ins.operand)
+		low, high := regs.ram.read(pointer), regs.ram.read(pointer+1)
+		return uint16(low.value) | uint16(high.value)<<8, low.known() && high.known()
+	}
+	return 0, false
 }
 
 // mapperIndexInputs requests the index of a possible mapper write.
