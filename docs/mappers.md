@@ -27,10 +27,14 @@ require emulator support; the current emulator dependency does not provide it.
 
 For banked mappers, retrodisasm follows direct control flow and known register
 values at `STA`, `STX`, and `STY` writes to find the bank mappings to trace.
-Each mapping is traced independently, so identical vector addresses in different
-banks do not hide code. The exploration is limited to 100,000 control-flow
-locations and 64 additional mappings. When a limit is reached, a warning is
-logged and tracing continues in the mappings found so far.
+The results are grouped by physical bank and CPU origin, so identical vector
+addresses in different banks do not hide code. A view maps another CPU window
+only when its explored states agree on that window. Calls that return into a
+different bank stop the continuation in the old bank.
+
+Each exploration round has a limit of 1,048,576 control-flow locations. If this
+limit is reached, the tool logs a warning and uses the results found so far.
+Jump-table discovery can add entries for the next round, up to eight rounds.
 
 Output contains each physical bank once, also with `-split-banks`. Labels in
 banked ROMs get a `_bankN_atXXXX` suffix. If mappings disagree about a
@@ -39,7 +43,15 @@ byte range, the output keeps the original bytes and adds a comment.
 CDL data and configured code ranges also provide entry points. Annotation
 addresses apply to every mapping; bank-specific annotations are not supported.
 
-This is static analysis, not CPU emulation. RAM values, indirect stores,
-read-modify-write mapper operations, and computed jumps are not modeled.
-Untraced bytes remain data. Boards that reuse CHR register bits to select more
-than 256 KiB of PRG need additional board models.
+Static analysis keeps up to eight zero-page RAM constants on each path. It
+clears these constants at calls, at writes with unknown addresses, and when
+the storage limit is reached. At a join, it keeps only bits that agree on both
+paths. Known carry values permit binary `ADC` and `SBC` calculations. An
+indirect `JMP` is followed when both pointer bytes are known, including the
+6502 page-wrap behavior.
+
+Other RAM values, indirect stores, and read-modify-write mapper operations
+are not modeled. Unknown indirect jumps stop static exploration. The
+`-emulate` option can add executed code starts for mappers that the emulator
+supports. Untraced bytes remain data. MMC1 boards that reuse CHR register bits
+to select more than 256 KiB of PRG need additional board models.

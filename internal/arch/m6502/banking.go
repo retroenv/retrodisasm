@@ -525,14 +525,18 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 		ex.ret(loc, regs)
 
 	case cpu6502.JmpName:
-		if ins.op.Addressing != cpu6502.AbsoluteAddressing {
+		target, known := ins.jumpTarget(ex.mem, loc.state, regs)
+		if !known {
 			return
 		}
-		if ins.operand/windowSize != loc.pc/windowSize {
-			ex.jump(loc, ins.operand, regs)
+		if target/windowSize != loc.pc/windowSize {
+			ex.jump(loc, target, regs)
 			return
 		}
-		next.pc = ins.operand
+		if ins.op.Addressing == cpu6502.IndirectAddressing {
+			ex.mark(loc.state, target, mapper.EntryLocation)
+		}
+		next.pc = target
 		next.branch = true
 		ex.enqueueFrom(loc, next, regs)
 

@@ -31,6 +31,8 @@ type knownByte struct {
 type registers struct {
 	a, x, y knownByte
 	nz      knownByte
+	carry   knownByte
+	ram     ramConstants
 }
 
 // flowInstruction is a decoded instruction with its operand, read from a mapper state.
@@ -82,16 +84,25 @@ func (ins flowInstruction) address(regs registers) (uint16, bool) {
 		return ins.operand + uint16(regs.x.value), regs.x.known()
 	case cpu6502.AbsoluteYAddressing:
 		return ins.operand + uint16(regs.y.value), regs.y.known()
+	case cpu6502.ZeroPageXAddressing:
+		return uint16(byte(ins.operand) + regs.x.value), regs.x.known()
+	case cpu6502.ZeroPageYAddressing:
+		return uint16(byte(ins.operand) + regs.y.value), regs.y.known()
 	default:
 		return 0, false
 	}
 }
 
 func (ins flowInstruction) apply(mem *mapper.Mapper, state mapper.Snapshot, regs registers) registers {
+	if ins.op.Instruction.Unofficial {
+		return registers{}
+	}
 	value := ins.value(mem, state, regs)
 	before := regs
 	regs = ins.applyRegisters(regs, value)
 	regs.nz = ins.flagValue(before, regs, value)
+	regs.carry = ins.carryValue(before, value)
+	regs.ram = ins.applyRAM(before)
 	return normalizeRegisters(regs)
 }
 
@@ -179,7 +190,9 @@ func (ins flowInstruction) applyAccumulator(regs registers, value knownByte) reg
 
 	case cpu6502.LsrName, cpu6502.AslName:
 		regs.a = ins.shiftAccumulator(regs.a)
-	case cpu6502.AdcName, cpu6502.SbcName, cpu6502.PlaName, cpu6502.RolName, cpu6502.RorName:
+	case cpu6502.AdcName, cpu6502.SbcName:
+		regs.a, _ = addKnown(regs.a, value, regs.carry, ins.op.Instruction.Name == cpu6502.SbcName)
+	case cpu6502.PlaName, cpu6502.RolName, cpu6502.RorName:
 		regs.a = knownByte{}
 	case cpu6502.TsxName:
 		regs.x = knownByte{}
@@ -203,11 +216,7 @@ func (ins flowInstruction) value(mem *mapper.Mapper, state mapper.Snapshot, regs
 		return knownByte{}
 	}
 
-	value, ok := mem.ReadSnapshot(state, address)
-	if !ok {
-		return knownByte{}
-	}
-	return fullyKnown(value)
+	return regs.readMemory(mem, state, address)
 }
 
 func (ins flowInstruction) shiftAccumulator(value knownByte) knownByte {
@@ -347,10 +356,11 @@ func composeRegisters(caller, exit registers) registers {
 	}
 
 	return registers{
-		a:  resolve(exit.a),
-		x:  resolve(exit.x),
-		y:  resolve(exit.y),
-		nz: resolve(exit.nz),
+		a:     resolve(exit.a),
+		x:     resolve(exit.x),
+		y:     resolve(exit.y),
+		nz:    resolve(exit.nz),
+		carry: exit.carry,
 	}
 }
 
@@ -376,10 +386,12 @@ func orKnown(left, right knownByte) knownByte {
 // known and equal in both paths.
 func joinRegisters(left, right registers) registers {
 	return registers{
-		a:  joinKnown(left.a, right.a),
-		x:  joinKnown(left.x, right.x),
-		y:  joinKnown(left.y, right.y),
-		nz: joinKnown(left.nz, right.nz),
+		a:     joinKnown(left.a, right.a),
+		x:     joinKnown(left.x, right.x),
+		y:     joinKnown(left.y, right.y),
+		nz:    joinKnown(left.nz, right.nz),
+		carry: joinKnown(left.carry, right.carry),
+		ram:   left.ram.join(right.ram),
 	}
 }
 

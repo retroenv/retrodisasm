@@ -33,6 +33,7 @@ func runApplyTests(t *testing.T, tests []applyTest) {
 			got := ins.apply(nil, mapper.Snapshot{}, tt.regs)
 			// TestFlowInstructionFlags tests the flag value.
 			got.nz = knownByte{}
+			got.carry = knownByte{}
 			assert.Equal(t, tt.want, got)
 		})
 	}
