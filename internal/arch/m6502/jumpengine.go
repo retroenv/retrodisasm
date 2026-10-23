@@ -24,6 +24,9 @@ func (ar *Arch6502) checkForJumpEngineJmp(jumpAddress uint16, offsetInfo *offset
 	}
 
 	contextOffsets, contextAddresses := ar.jumpEngine.JumpContextInfo(jumpAddress, offsetInfo)
+	if ar.followSplitJumpTable(jumpAddress, offsetInfo, contextOffsets, contextAddresses) {
+		return nil
+	}
 	if size := ar.inlineCallDataSize(offsetInfo.Context); size != 0 {
 		if err := ar.jumpEngine.HandleInlineCallers(offsetInfo.Context, size, ar.codeBaseAddress); err != nil {
 			return fmt.Errorf("handling inline call operands: %w", err)

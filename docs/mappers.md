@@ -44,6 +44,12 @@ add two or three bytes, and push the adjusted address through X or Y.
 These calls have one inline target word and an optional extra byte. Code
 continues after these operands.
 
+Indirect jumps can use separate low-byte and high-byte target arrays. The
+analysis checks that two indexed loads write the two bytes of the jump
+pointer. Both loads must use the same index register. The distance between
+the arrays limits the scan to at most 256 entries. A code byte or an invalid
+target ends the scan. The arrays remain byte data in the output.
+
 Each exploration round has a limit of 1,048,576 control-flow locations. If this
 limit is reached, the tool logs a warning and uses the results found so far.
 Jump-table discovery can add entries for the next round, up to eight rounds.
