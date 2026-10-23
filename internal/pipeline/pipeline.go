@@ -23,7 +23,6 @@ import (
 	"github.com/retroenv/retrodisasm/internal/loader"
 	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
-	"github.com/retroenv/retrodisasm/internal/quality"
 	"github.com/retroenv/retrodisasm/internal/verification"
 	"github.com/retroenv/retrogolib/arch"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
@@ -85,6 +84,9 @@ func (p *Pipeline) ExecuteWithCartridge(ctx context.Context, cart *cartridge.Car
 	disasmOpts.System = system
 	disasmOpts.Binary = opts.Binary
 	disasmOpts.OutputFilename = filepath.Base(opts.Output)
+	if err := validateQualitySampling(opts, system); err != nil {
+		return nil, err
+	}
 
 	// When using binary mode, only output code without NES-specific segments
 	if opts.Binary {
@@ -119,8 +121,8 @@ func (p *Pipeline) ExecuteWithCartridge(ctx context.Context, cart *cartridge.Car
 		return nil, fmt.Errorf("disassembling: %w", err)
 	}
 
-	if opts.Quality && system == arch.NES {
-		if err := quality.Analyze(result).Write(p.report); err != nil {
+	if (opts.Quality || opts.QualityFrames != 0) && system == arch.NES {
+		if err := p.writeQualityReport(ctx, dis, result, cart, opts); err != nil {
 			return nil, fmt.Errorf("writing quality report: %w", err)
 		}
 	}

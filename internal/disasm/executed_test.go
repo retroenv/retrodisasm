@@ -14,6 +14,29 @@ import (
 	"github.com/retroenv/retrogolib/set"
 )
 
+func TestExecutedCodeSample(t *testing.T) {
+	dis := &Disasm{}
+	assert.False(t, dis.HasExecutionHints())
+	opcodes, operands, frames := dis.ExecutedCode()
+	assert.Len(t, opcodes, 0)
+	assert.Len(t, operands, 0)
+	assert.Equal(t, uint64(0), frames)
+	dis.executed = &executedCode{
+		opcodes:  set.NewFromSlice([]int{3, 0}),
+		operands: set.NewFromSlice([]int{4, 1}),
+		frames:   120,
+	}
+	assert.True(t, dis.HasExecutionHints())
+	opcodes, operands, frames = dis.ExecutedCode()
+	assert.Equal(t, []int{0, 3}, opcodes)
+	assert.Equal(t, []int{1, 4}, operands)
+	assert.Equal(t, uint64(120), frames)
+	opcodes[0], operands[0] = 99, 99
+	opcodes, operands, _ = dis.ExecutedCode()
+	assert.Equal(t, []int{0, 3}, opcodes)
+	assert.Equal(t, []int{1, 4}, operands)
+}
+
 func TestExecutedContinuationAfterMappingStop(t *testing.T) {
 	for _, executed := range []bool{false, true} {
 		t.Run(strconv.FormatBool(executed), func(t *testing.T) {

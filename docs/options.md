@@ -154,17 +154,17 @@ Note: Not compatible with `-output-unofficial`. Retroasm is not supported for ve
 
 #### `-quality`
 
-Write heuristic quality signals of the NES output to stderr, also in quiet
-mode. Use the signals to compare two outputs of the same ROM. A signal does
-not prove an error.
+Write NES quality signals to stderr, also in quiet mode. Heuristic signals
+do not prove an error. With an execution sample, the report also shows
+sampled coverage. It labels output that used `-emulate` or `-cdl` as hinted.
 
 The report counts the code bytes, the data bytes, and the instructions. It
 counts the suspicious instructions, which often are data that the analysis
 decoded as code:
 
 * `brk`, `decimal` (`sed`), and `unofficial` instructions.
-* `unused-address`: an access to an address with no device, for example a
-  mirror of a PPU register.
+* `unused-address`: an access to the unused CPU test or expansion area.
+  PPU register mirrors use the access rules of their base register.
 * `write-only-read` and `read-only-write`: a read of a write-only register,
   or a write to the PPU status register.
 * `rom-write`: a write to ROM on a cartridge with mapper 0.
@@ -173,18 +173,50 @@ decoded as code:
 * `code-as-data`: an official instruction that the output writes as data
   bytes. `bit` instructions are not part of this count.
 
-The report also counts the missed code: data runs that decode to plausible
-code. Plausible code has valid instructions, accesses a hardware register or
-calls a subroutine, and ends with a return or jump.
+The report also counts possible missed code. The scan checks inside data
+runs, including packed byte records and runs with initial padding. It caches
+suffix results and decodes each byte once, without a candidate length limit.
+A candidate must access hardware or call a subroutine, and end with a return
+or jump. These are heuristic candidates.
 
 ```bash
 retrodisasm -quality -o output.asm input.nes
-# quality: code 22798 bytes, data 9970 bytes, instructions 10703, suspicious 7 (0.07%), missed code 0 bytes in 0 runs
+# quality: code 22798 bytes, data 9970 bytes, instructions 10703, suspicious 7 (0.07%), possible missed code 0 bytes in 0 runs
 # quality:   unofficial       6
 # quality:   code-as-data     1
 # quality:   bank 0 $F349: code-as-data
 # quality:   bank 0 $F34A: unofficial
 ```
+
+#### `-quality-frames uint`
+
+Measure the output against this many emulated frames and print the quality
+report. This option does not add execution hints to the analysis. Use it to
+measure static output. `-emulate` or `-cdl` can still be used separately to
+produce hinted output; the report identifies that output. This option
+requires a NES cartridge and cannot be used with `-binary`.
+The emulator must support the mapper. A failed run returns an error.
+Each input script runs for the requested frame count.
+
+```bash
+retrodisasm -quality-frames 120 -o output.asm input.nes
+```
+
+Sampled coverage counts decoded instructions, traced instructions emitted
+as raw bytes, missing instructions, and operand conflicts. A raw instruction
+does not count as decoded. A conflict is a traced instruction start at an
+executed operand byte. A byte that also executed as an opcode is valid
+overlapping code and is excluded from conflicts. Examples use physical ROM
+offsets, so banks at the same CPU address remain distinct.
+
+The percentages apply only to executed instructions. Unobserved traced
+starts can be valid code. Exact reassembly is a separate check and does not
+prove that code and data were classified correctly.
+
+The `quality.Measure` and `quality.Compare` APIs support before/after checks
+with one shared sample. Comparison requires matching PRG sizes, checksums,
+and samples. It reports gained and lost decoded locations, newly missing
+locations, and added or removed conflicts. A net gain does not hide a loss.
 
 ### Output Formatting
 

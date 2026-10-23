@@ -1,0 +1,152 @@
+package quality
+
+import (
+	"fmt"
+	"io"
+	"slices"
+
+	"github.com/retroenv/retrodisasm/internal/program"
+)
+
+// Sample contains executed opcode and operand locations in physical PRG ROM.
+// Frames is the longest input run. The sample does not describe unexecuted code.
+type Sample struct {
+	Frames   uint64
+	Opcodes  []int
+	Operands []int
+}
+
+// Coverage separates decoded instructions, traced raw bytes, and missing code.
+// All location lists use physical ROM offsets and have no duplicates.
+type Coverage struct {
+	Sample      Sample
+	PRGChecksum uint32
+	ROMSize     int
+	Decoded     []int
+	Raw         []int
+	Missing     []int
+	Conflicts   []int
+
+	// Unobserved counts traced starts outside the sample. These can be valid code.
+	Unobserved int
+	Hinted     bool
+}
+
+// DecodedPercent returns decoded coverage of the executed sample only.
+func (c Coverage) DecodedPercent() float64 {
+	if len(c.Sample.Opcodes) == 0 {
+		return 0
+	}
+	return 100 * float64(len(c.Decoded)) / float64(len(c.Sample.Opcodes))
+}
+
+// Write writes sample counts and bounded lists of physical ROM locations.
+func (c Coverage) Write(w io.Writer) error {
+	mode := "static output"
+	if c.Hinted {
+		mode = "hinted output"
+	}
+	if _, err := fmt.Fprintf(w, "quality: sample (%s): %d frames, observed %d instructions, decoded %d (%.2f%%), "+
+		"raw %d, missing %d, operand conflicts %d, unobserved traced starts %d\n",
+		mode, c.Sample.Frames, len(c.Sample.Opcodes), len(c.Decoded), c.DecodedPercent(),
+		len(c.Raw), len(c.Missing), len(c.Conflicts), c.Unobserved); err != nil {
+		return fmt.Errorf("writing sample report: %w", err)
+	}
+	for _, group := range []struct {
+		name    string
+		offsets []int
+	}{
+		{name: "raw code", offsets: c.Raw},
+		{name: "missing", offsets: c.Missing},
+		{name: "operand conflict", offsets: c.Conflicts},
+	} {
+		for _, physical := range group.offsets[:min(len(group.offsets), maxExamples)] {
+			if _, err := fmt.Fprintf(w, "quality:   %s ROM $%06X\n", group.name, physical); err != nil {
+				return fmt.Errorf("writing sample location: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
+// Measure compares an output with executed locations. A raw instruction does
+// not count as decoded. An operand that also executed as an opcode is valid
+// overlapping code and is not a conflict.
+func Measure(app *program.Program, sample Sample) Coverage {
+	sample = normalizeSample(sample)
+	coverage := Coverage{
+		Sample:      sample,
+		PRGChecksum: app.Checksums.PRG,
+	}
+	starts, size := instructionStarts(app)
+	coverage.ROMSize = size
+	for _, physical := range sample.Opcodes {
+		kind, found := starts[physical]
+		switch {
+		case kind == decodedStart:
+			coverage.Decoded = append(coverage.Decoded, physical)
+		case found:
+			coverage.Raw = append(coverage.Raw, physical)
+		default:
+			coverage.Missing = append(coverage.Missing, physical)
+		}
+	}
+	for _, physical := range sample.Operands {
+		if _, found := starts[physical]; found {
+			coverage.Conflicts = append(coverage.Conflicts, physical)
+		}
+	}
+	for physical := range starts {
+		if _, found := slices.BinarySearch(sample.Opcodes, physical); !found {
+			coverage.Unobserved++
+		}
+	}
+	return coverage
+}
+
+type codeKind uint8
+
+const (
+	rawStart codeKind = iota
+	decodedStart
+)
+
+func instructionStarts(app *program.Program) (map[int]codeKind, int) {
+	starts := make(map[int]codeKind)
+	size := 0
+	for _, bank := range app.PRG {
+		size = max(size, bank.ROMOffset+len(bank.Offsets))
+		for i, info := range bank.Offsets {
+			if len(info.Data) == 0 || !info.IsType(program.CodeOffset|program.CodeAsData) {
+				continue
+			}
+			physical := bank.ROMOffset + i
+			kind := rawStart
+			if info.Code != "" && !info.IsType(program.CodeAsData) {
+				kind = decodedStart
+			}
+			if previous, found := starts[physical]; !found || kind > previous {
+				starts[physical] = kind
+			}
+		}
+	}
+	return starts, size
+}
+
+func normalizeSample(sample Sample) Sample {
+	sample.Opcodes = sortedUnique(sample.Opcodes)
+	operands := sortedUnique(sample.Operands)
+	sample.Operands = nil
+	for _, physical := range operands {
+		if _, opcode := slices.BinarySearch(sample.Opcodes, physical); !opcode {
+			sample.Operands = append(sample.Operands, physical)
+		}
+	}
+	return sample
+}
+
+func sortedUnique(values []int) []int {
+	values = slices.Clone(values)
+	slices.Sort(values)
+	return slices.Compact(values)
+}

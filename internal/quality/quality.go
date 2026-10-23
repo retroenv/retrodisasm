@@ -1,7 +1,6 @@
-// Package quality measures heuristic quality signals of a disassembled NES
-// program. The signals do not prove an error. They show code that is
-// probably data, and data that is probably code, so that two outputs of the
-// same ROM can be compared.
+// Package quality measures heuristic signals and sampled execution coverage
+// of a disassembled NES program. Heuristic signals do not prove an error.
+// Execution samples describe only the code that the input runs reached.
 package quality
 
 import (
@@ -28,9 +27,7 @@ const (
 	Unofficial Reason = "unofficial"
 	// Decimal is a sed instruction. The NES CPU has no decimal mode.
 	Decimal Reason = "decimal"
-	// UnusedAddress is an access to an address that has no device: the
-	// mirrors of the PPU registers and the unused CPU test and expansion
-	// area.
+	// UnusedAddress is an access to the unused CPU test and expansion area.
 	UnusedAddress Reason = "unused-address"
 	// WriteOnlyRead is a read of a register that only accepts writes.
 	WriteOnlyRead Reason = "write-only-read"
@@ -80,6 +77,7 @@ type Report struct {
 	// Examples are the first suspicious instructions, ordered by bank and
 	// address.
 	Examples []Example
+	Coverage *Coverage
 }
 
 // Example is a suspicious instruction.
@@ -108,7 +106,7 @@ func (r Report) SortedReasons() []Reason {
 func (r Report) Write(w io.Writer) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "quality: code %d bytes, data %d bytes, instructions %d, suspicious %d (%.2f%%), "+
-		"missed code %d bytes in %d runs\n",
+		"possible missed code %d bytes in %d runs\n",
 		r.CodeBytes, r.DataBytes, r.Instructions, r.Suspicious, r.SuspiciousPercent(),
 		r.MissedCodeBytes, r.MissedCodeRuns)
 	for _, reason := range r.SortedReasons() {
@@ -123,6 +121,9 @@ func (r Report) Write(w io.Writer) error {
 	}
 	if _, err := io.WriteString(w, b.String()); err != nil {
 		return fmt.Errorf("writing report: %w", err)
+	}
+	if r.Coverage != nil {
+		return r.Coverage.Write(w)
 	}
 	return nil
 }
@@ -144,6 +145,12 @@ type instruction struct {
 	opcode     cpu6502.Opcode
 	data       []byte
 	codeAsData bool // the output writes the instruction as data bytes
+}
+
+type codeCandidate struct {
+	size         int
+	instructions int
+	hardware     bool
 }
 
 func analyzeBank(report *Report, bank *program.PRGBank, mapperID uint16) {
@@ -228,6 +235,9 @@ func instructionReasons(ins instruction, mapperID uint16) []Reason {
 // accessReason returns the reason that a data access of the instruction looks
 // like data.
 func accessReason(name string, address, mapperID uint16) (Reason, bool) {
+	if address >= 0x2000 && address < 0x4000 {
+		address = 0x2000 | address&7
+	}
 	switch {
 	case unusedAddress(address, mapperID):
 		return UnusedAddress, true
@@ -243,10 +253,10 @@ func accessReason(name string, address, mapperID uint16) (Reason, bool) {
 
 // findMissedCode adds the data runs of the bank that decode to plausible code.
 func findMissedCode(report *Report, bank *program.PRGBank, mapperID uint16) {
+	data, untraced := bankData(bank)
 	start := -1
 	for i := 0; i <= len(bank.Offsets); i++ {
-		isData := i < len(bank.Offsets) && len(bank.Offsets[i].Data) > 0 &&
-			!bank.Offsets[i].IsType(program.CodeOffset|program.CodeAsData)
+		isData := i < len(untraced) && untraced[i]
 		if isData {
 			if start < 0 {
 				start = i
@@ -254,58 +264,90 @@ func findMissedCode(report *Report, bank *program.PRGBank, mapperID uint16) {
 			continue
 		}
 		if start >= 0 && i-start >= minMissedCodeRun {
-			if size := plausibleCode(bank, start, i, mapperID); size > 0 {
-				report.MissedCodeBytes += size
-				report.MissedCodeRuns++
-			}
+			addMissedCode(report, data[start:i], bank.BaseAddress+uint16(start), mapperID)
 		}
 		start = -1
 	}
 }
 
-// plausibleCode decodes the data bytes from start to end as instructions. It
-// returns the size of the decoded code if the code is plausible, or 0.
-func plausibleCode(bank *program.PRGBank, start, end int, mapperID uint16) int {
-	data := make([]byte, 0, end-start)
-	for _, info := range bank.Offsets[start:end] {
-		data = append(data, info.Data...)
+func addMissedCode(report *Report, data []byte, start, mapperID uint16) {
+	candidates := codeCandidates(data, start, mapperID)
+	for i := 0; len(data)-i >= minMissedCodeRun; {
+		candidate := candidates[i]
+		if candidate.instructions >= minMissedCodeInstructions && candidate.hardware {
+			report.MissedCodeBytes += candidate.size
+			report.MissedCodeRuns++
+			i += candidate.size
+		} else {
+			i++
+		}
 	}
+}
 
-	count := 0
-	hardware := false
-	for i := 0; i < len(data); {
+// bankData expands packed records and excludes traced code and its operands.
+func bankData(bank *program.PRGBank) ([]byte, []bool) {
+	data := make([]byte, len(bank.Offsets))
+	untraced := make([]bool, len(bank.Offsets))
+	for i, info := range bank.Offsets {
+		end := min(len(bank.Offsets), i+len(info.Data))
+		copy(data[i:end], info.Data)
+		if !info.IsType(program.CodeOffset | program.CodeAsData) {
+			for j := i; j < end; j++ {
+				untraced[j] = true
+			}
+		}
+	}
+	for i, info := range bank.Offsets {
+		if info.IsType(program.CodeOffset | program.CodeAsData) {
+			for j := i; j < min(len(bank.Offsets), i+max(1, len(info.Data))); j++ {
+				untraced[j] = false
+			}
+		}
+	}
+	return data, untraced
+}
+
+// codeCandidates decodes each start once. A valid instruction uses the cached
+// suffix at its next address. An invalid suffix excludes the candidate.
+func codeCandidates(data []byte, start, mapperID uint16) []codeCandidate {
+	candidates := make([]codeCandidate, len(data))
+	for i := len(data) - 1; i >= 0; i-- {
 		opcode := cpu6502.Opcodes[data[i]]
 		if opcode.Instruction == nil {
-			return 0
+			continue
 		}
-		size := int(opcode.Instruction.Addressing[opcode.Addressing].Size)
-		if size == 0 || i+size > len(data) {
-			return 0
+		size := opcodeSize(opcode)
+		if i+size > len(data) {
+			continue
 		}
 		ins := instruction{
-			address: bank.BaseAddress + uint16(start+i),
+			address: start + uint16(i),
 			opcode:  opcode,
 			data:    data[i : i+size],
 		}
 		if len(instructionReasons(ins, mapperID)) > 0 {
-			return 0
+			continue
 		}
-		count++
+		candidate := codeCandidate{
+			size:         size,
+			instructions: 1,
+			hardware:     opcode.Instruction.Name == cpu6502.JsrName,
+		}
 		if address, ok := dataAddress(ins); ok && address >= 0x2000 && address < 0x4018 {
-			hardware = true
+			candidate.hardware = true
 		}
-		if opcode.Instruction.Name == cpu6502.JsrName {
-			hardware = true
-		}
-		i += size
-		if endsFlow(opcode) {
-			if count >= minMissedCodeInstructions && hardware {
-				return i
+		if !endsFlow(opcode) {
+			if i+size >= len(data) || candidates[i+size].size == 0 {
+				continue
 			}
-			return 0
+			suffix := candidates[i+size]
+			candidate.size += suffix.size
+			candidate.instructions += suffix.instructions
+			candidate.hardware = candidate.hardware || suffix.hardware
 		}
+		candidates[i] = candidate
 	}
-	return 0
+	return candidates
 }
 
 // dataAddress returns the absolute data address of the instruction. Zero page
@@ -337,8 +379,6 @@ func transferTarget(ins instruction) (uint16, bool) {
 
 func unusedAddress(address, mapperID uint16) bool {
 	switch {
-	case address >= 0x2008 && address < 0x4000:
-		return true
 	case address >= 0x4018 && address < 0x4020:
 		return true
 	case address >= 0x4020 && address < 0x6000:
@@ -380,7 +420,18 @@ func endsFlow(opcode cpu6502.Opcode) bool {
 	case cpu6502.RtsName, cpu6502.RtiName:
 		return true
 	case cpu6502.JmpName:
-		return opcode.Addressing == cpu6502.AbsoluteAddressing
+		return opcode.Addressing == cpu6502.AbsoluteAddressing || opcode.Addressing == cpu6502.IndirectAddressing
 	}
 	return false
+}
+
+func opcodeSize(opcode cpu6502.Opcode) int {
+	switch opcode.Addressing {
+	case cpu6502.ImpliedAddressing, cpu6502.AccumulatorAddressing:
+		return 1
+	case cpu6502.AbsoluteAddressing, cpu6502.AbsoluteXAddressing, cpu6502.AbsoluteYAddressing, cpu6502.IndirectAddressing:
+		return 3
+	default:
+		return 2
+	}
 }

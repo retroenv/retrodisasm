@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 
@@ -80,7 +81,7 @@ func TestAnalyzeSuspiciousCode(t *testing.T) {
 		code(0x00),             // $8000 brk
 		code(0x02),             // $8001 kil
 		code(0xf8),             // $8002 sed
-		code(0xad, 0x00, 0x30), // $8003 lda $3000
+		code(0xad, 0x00, 0x30), // $8003 lda $3000, a write-only PPU mirror.
 		code(0xad, 0x00, 0x20), // $8006 lda $2000
 		code(0x8d, 0x02, 0x20), // $8009 sta $2002
 		code(0x8d, 0x00, 0x80), // $800C sta $8000
@@ -106,8 +107,8 @@ func TestAnalyzeSuspiciousCode(t *testing.T) {
 	assert.Equal(t, 1, report.Reasons[Brk])
 	assert.Equal(t, 2, report.Reasons[Unofficial])
 	assert.Equal(t, 1, report.Reasons[Decimal])
-	assert.Equal(t, 1, report.Reasons[UnusedAddress])
-	assert.Equal(t, 1, report.Reasons[WriteOnlyRead])
+	assert.Equal(t, 0, report.Reasons[UnusedAddress])
+	assert.Equal(t, 2, report.Reasons[WriteOnlyRead])
 	assert.Equal(t, 1, report.Reasons[ReadOnlyWrite])
 	assert.Equal(t, 1, report.Reasons[ROMWrite])
 	assert.Equal(t, 1, report.Reasons[BadTarget])
@@ -173,4 +174,52 @@ func TestReportWrite(t *testing.T) {
 	assert.True(t, strings.Contains(lines[1], "brk"))
 	assert.True(t, strings.Contains(lines[2], "bad-target"))
 	assert.Equal(t, "quality:   bank 2 $8123: brk, bad-target", lines[3])
+}
+
+func TestAnalyzePPUMirrors(t *testing.T) {
+	bank := testBank(
+		code(0xad, 0x0a, 0x20), // Read the PPU status mirror.
+		code(0x8d, 0x08, 0x20), // Write the PPU control mirror.
+		code(0x8d, 0xfa, 0x3f), // Write a read-only status mirror.
+		code(0xad, 0xf8, 0x3f), // Read a write-only control mirror.
+	)
+	report := Analyze(&program.Program{PRG: []*program.PRGBank{bank}})
+	assert.Equal(t, 0, report.Reasons[UnusedAddress])
+	assert.Equal(t, 1, report.Reasons[ReadOnlyWrite])
+	assert.Equal(t, 1, report.Reasons[WriteOnlyRead])
+}
+
+func TestAnalyzePackedDataRun(t *testing.T) {
+	encoded := []byte{0xa9, 0x80, 0x8d, 0, 0x20, 0x20, 0, 0x80, 0xa2, 0, 0x60}
+	bank := testBank(data(encoded...))
+	bank.Offsets[0].Data = encoded
+	for i := 1; i < len(bank.Offsets); i++ {
+		bank.Offsets[i].Data = nil
+	}
+	report := Analyze(&program.Program{PRG: []*program.PRGBank{bank}})
+	assert.Len(t, encoded, report.DataBytes)
+	assert.Len(t, encoded, report.MissedCodeBytes)
+	assert.Equal(t, 1, report.MissedCodeRuns)
+}
+
+func TestAnalyzeCodeAfterDataPadding(t *testing.T) {
+	bank := testBank(data(0xff, 0xff, 0xff, 0xa9, 0x80, 0x8d, 0, 0x20, 0x20, 0, 0x80, 0xa2, 0, 0x60))
+	report := Analyze(&program.Program{PRG: []*program.PRGBank{bank}})
+	assert.Equal(t, 11, report.MissedCodeBytes)
+	assert.Equal(t, 1, report.MissedCodeRuns)
+}
+
+func TestAnalyzeCodeEndingInIndirectJump(t *testing.T) {
+	bank := testBank(data(0xa9, 0x80, 0x8d, 0, 0x20, 0xa2, 0, 0xa0, 0, 0x6c, 0x10, 0))
+	report := Analyze(&program.Program{PRG: []*program.PRGBank{bank}})
+	assert.Equal(t, 12, report.MissedCodeBytes)
+	assert.Equal(t, 1, report.MissedCodeRuns)
+}
+
+func TestAnalyzeLongCodeCandidate(t *testing.T) {
+	encoded := append([]byte{0xa9, 0, 0x8d, 0, 0x20}, bytes.Repeat([]byte{0xea}, 128)...)
+	encoded = append(encoded, 0x60)
+	report := Analyze(&program.Program{PRG: []*program.PRGBank{testBank(data(encoded...))}})
+	assert.Len(t, encoded, report.MissedCodeBytes)
+	assert.Equal(t, 1, report.MissedCodeRuns)
 }

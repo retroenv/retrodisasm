@@ -1,6 +1,27 @@
 package disasm
 
-import "github.com/retroenv/retrogolib/set"
+import (
+	"maps"
+	"slices"
+
+	"github.com/retroenv/retrogolib/set"
+)
+
+// ExecutedCode returns copies of the executed opcode and operand ROM offsets.
+// Zero frames means that no execution sample is available.
+func (dis *Disasm) ExecutedCode() (opcodes, operands []int, frames uint64) {
+	if dis.executed == nil {
+		return nil, nil, 0
+	}
+	return slices.Sorted(maps.Keys(dis.executed.opcodes)),
+		slices.Sorted(maps.Keys(dis.executed.operands)), dis.executed.frames
+}
+
+// HasExecutionHints reports whether emulation or a Code/Data Log supplied
+// analysis inputs.
+func (dis *Disasm) HasExecutionHints() bool {
+	return dis.executed != nil || dis.options.CodeDataLog != nil
+}
 
 // IsExecutedOpcode reports whether an emulator executed an instruction at
 // the address in the mapped bank.
@@ -29,4 +50,5 @@ func (dis *Disasm) IsExecutedOperand(address uint16) bool {
 type executedCode struct {
 	opcodes  set.Set[int]
 	operands set.Set[int] // operand bytes that are no executed opcode
+	frames   uint64
 }
