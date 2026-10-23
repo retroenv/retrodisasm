@@ -26,6 +26,29 @@ func (ar *Arch6502) followRTSJumpTable(address uint16, ret *offset.DisasmOffset)
 		return
 	}
 	ar.followRTSTableEntries(table)
+	ar.followRTSContinuation(address, ret)
+}
+
+// followRTSContinuation follows a return address pushed before the table
+// target. Both bytes must come from immediate loads and complete pushes.
+func (ar *Arch6502) followRTSContinuation(address uint16, ret *offset.DisasmOffset) {
+	if int(address) < int(max(ar.codeBaseAddress, ret.Context))+14 {
+		return
+	}
+	previous := address - 14
+	var code []byte
+	for _, size := range []int{2, 1, 2, 1} {
+		info := ar.mapper.OffsetInfo(previous)
+		if info == nil || info.Opcode == nil || len(info.Data) != size {
+			return
+		}
+		code = append(code, info.Data...)
+		previous += uint16(size)
+	}
+	target, ok := rtsContinuationTarget(code)
+	if ok && target >= ar.codeBaseAddress && target < ar.LastCodeAddress() {
+		ar.dis.AddAddressToParse(target, target, address-14, nil, true)
+	}
 }
 
 func (ar *Arch6502) followRTSTableEntries(table rtsJumpTable) {
@@ -103,4 +126,11 @@ func rtsTableSources(code []byte) (rtsJumpTable, bool) {
 		table.count, table.stride = 128, 2
 	}
 	return table, true
+}
+
+func rtsContinuationTarget(code []byte) (uint16, bool) {
+	if len(code) != 6 || code[0] != 0xa9 || code[2] != 0x48 || code[3] != 0xa9 || code[5] != 0x48 {
+		return 0, false
+	}
+	return (uint16(code[1])<<8 | uint16(code[4])) + 1, true
 }

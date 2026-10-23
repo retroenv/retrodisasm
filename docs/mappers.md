@@ -137,6 +137,9 @@ stored address. The array distance bounds separate tables. Interleaved
 tables have at most 128 entries. An invalid entry or code byte stops the
 scan. A target after an interleaved table also bounds its size. Known local
 stack values supply RTS targets during mapping exploration.
+Two immediate loads and pushes directly before the table loads can supply
+a return address. The analysis adds one to that address and follows the
+continuation. The ordinary caller continuation also remains code.
 
 Each exploration round has a limit of 1,048,576 active control-flow locations.
 Replaced function analyses release their states and keep their code addresses.

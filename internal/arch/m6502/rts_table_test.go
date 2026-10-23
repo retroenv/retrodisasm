@@ -70,3 +70,26 @@ func TestRTSTableTargetLimit(t *testing.T) {
 	assert.Equal(t, 0, split.targetLimit(0xe103, 0xfffa))
 	assert.Equal(t, 0xfffa, split.targetLimit(0xe104, 0xfffa))
 }
+
+func TestRTSContinuationTarget(t *testing.T) {
+	for _, target := range []uint16{0, 0x8000, 0xe100, 0xe180, 0xfffa} {
+		stored := target - 1
+		code := []byte{0xa9, byte(stored >> 8), 0x48, 0xa9, byte(stored), 0x48}
+		actual, ok := rtsContinuationTarget(code)
+		assert.True(t, ok)
+		assert.Equal(t, target, actual)
+	}
+	code := []byte{0xa9, 0xe1, 0x48, 0xa9, 0x7f, 0x48}
+	for _, index := range []int{0, 2, 3, 5} {
+		invalid := bytes.Clone(code)
+		invalid[index] = 0x08
+		_, ok := rtsContinuationTarget(invalid)
+		assert.False(t, ok)
+	}
+	for size := range code {
+		_, ok := rtsContinuationTarget(code[:size])
+		assert.False(t, ok)
+	}
+	_, ok := rtsContinuationTarget(append(code, 0xea))
+	assert.False(t, ok)
+}
