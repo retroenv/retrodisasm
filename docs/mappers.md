@@ -78,6 +78,13 @@ returns, and bank changes. Later exploration rounds keep this distinction.
 These paths do not split instructions reached from known entries. A known
 path to the same address can establish it as a known entry.
 
+An indexed ROM read can mark a byte as data before the output parser reaches
+it as code. An explored instruction takes priority over this inferred data.
+The evidence must match both the physical ROM offset and the CPU address.
+Code reached through a bank guess supplies evidence only during speculative
+analysis. That phase protects instructions from stronger paths. Explicit
+data annotations and jump-table records keep their type.
+
 The analysis tracks all 2 KiB of CPU RAM, including zero page and its mirrors.
 It also tracks one unbanked cartridge RAM chip up to 8 KiB for supported
 NROM, CNROM, MMC1, MMC3, MMC2, and MMC4 boards. NES 2.0 RAM sizes are used

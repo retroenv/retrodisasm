@@ -33,11 +33,13 @@ type registerChecker interface {
 	IsRegister(address uint16) bool
 }
 
-// codeEvidence reports executed code and operands owned by stronger code.
+// codeEvidence reports known code and operands owned by stronger code.
 type codeEvidence interface {
 	// IsExecutedOpcode reports whether an emulator executed an instruction
 	// at the address.
 	IsExecutedOpcode(address uint16) bool
+	// IsExploredOpcode reports code reached with the current analysis strength.
+	IsExploredOpcode(address uint16) bool
 	// IsProtectedOperand reports whether stronger code owns this operand byte.
 	IsProtectedOperand(address uint16) bool
 }

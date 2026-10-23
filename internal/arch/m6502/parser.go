@@ -72,7 +72,8 @@ func (ar *Arch6502) initializeOffsetInfo(offsetInfo *offset.DisasmOffset) (bool,
 
 func (ar *Arch6502) hasCodeEvidence(address uint16) bool {
 	checker, ok := ar.dis.(codeEvidence)
-	return ar.dis.IsBranchDestination(address) || ok && checker.IsExecutedOpcode(address)
+	return ar.dis.IsBranchDestination(address) ||
+		ok && (checker.IsExecutedOpcode(address) || checker.IsExploredOpcode(address))
 }
 
 // branchesIntoProtectedCode rejects unexecuted branches into operand bytes

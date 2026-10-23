@@ -342,3 +342,28 @@ func TestExecutedFallthroughOverridesDataReference(t *testing.T) {
 		assert.Equal(t, !configuredData, app.PRG[0].Offsets[3].Code == "nop")
 	}
 }
+
+func TestExploredFallthroughOverridesDataReference(t *testing.T) {
+	for _, mapperID := range []uint16{2, 30} {
+		for _, configuredData := range []bool{false, true} {
+			t.Run(fmt.Sprintf("mapper%d/data%t", mapperID, configuredData), func(t *testing.T) {
+				cart := &cartridge.Cartridge{
+					Mapper: mapperID,
+					PRG:    make([]byte, 0x10000),
+				}
+				// The indexed read marks the next instruction as data before
+				// the parser reaches it. Mapping exploration reaches both.
+				copy(cart.PRG[0xc000:], []byte{0xbd, 3, 0xc0, 0xea, 0x60})
+				copy(cart.PRG[0xfffc:], []byte{0, 0xc0})
+				dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+				if configuredData {
+					assert.NoError(t, dis.ApplyAnnotations(writeConfig(t, "[data]\n$C003=$C003")))
+				}
+				app, err := dis.analyzeMappings(t.Context())
+				assert.NoError(t, err)
+				assert.Equal(t, !configuredData, app.PRG[3].Offsets[3].Code == "nop")
+				assert.Equal(t, !configuredData, app.PRG[3].Offsets[4].Code == "rts")
+			})
+		}
+	}
+}

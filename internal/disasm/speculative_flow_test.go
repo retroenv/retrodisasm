@@ -42,6 +42,38 @@ func TestFallbackEntriesKeepCompleteInstructionPaths(t *testing.T) {
 	}
 }
 
+func TestSpeculativeFlowUsesExploredCodeEvidence(t *testing.T) {
+	for _, explored := range []bool{false, true} {
+		cart := &cartridge.Cartridge{
+			Mapper: 9,
+			PRG:    make([]byte, 0x10000),
+		}
+		cart.PRG[0xe000] = 0x60
+		copy(cart.PRG[0xe100:], []byte{0xbd, 3, 0xe1, 0xea, 0x60})
+		copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+		dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+		state := dis.mapper.PowerOn()
+		view := mapper.View{
+			Bank:        7,
+			Origin:      0xe000,
+			State:       state,
+			Mapping:     dis.mapper.Mapping(state),
+			Entries:     []uint16{0xe000},
+			Speculative: []uint16{0xe100},
+		}
+		if explored {
+			view.Code = []uint16{0xe100, 0xe103, 0xe104}
+		}
+		index := newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
+		next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
+		assert.NoError(t, err)
+		app, err := next.analyze(t.Context())
+		assert.NoError(t, err)
+		assert.Equal(t, explored, app.PRG[7].Offsets[0x103].Code == "nop")
+		assert.Equal(t, explored, app.PRG[7].Offsets[0x104].Code == "rts")
+	}
+}
+
 func TestViewLateCallsKeepParsedInstructions(t *testing.T) {
 	cart := &cartridge.Cartridge{
 		Mapper: 9,

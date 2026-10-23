@@ -90,3 +90,40 @@ func TestKnownDestinationCanUpgradeExploredGuess(t *testing.T) {
 	index = newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
 	assert.Empty(t, index.newEntries(dis.mapper, view, known, set.New[explorationKey]()))
 }
+
+func TestExploredOpcodeKeepsLocationAndProvenance(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 2,
+		PRG:    make([]byte, 0x10000),
+	}
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	physical, ok := dis.mapper.Resolve(0x8003)
+	assert.True(t, ok)
+	dis.explored = set.NewFromSlice([]uint64{codeKey(physical, 0x8003)})
+	dis.knownExplored = set.New[uint64]()
+	assert.False(t, dis.IsExploredOpcode(0x8003))
+	dis.speculativeFlow = true
+	assert.True(t, dis.IsExploredOpcode(0x8003))
+	dis.knownExplored = set.NewFromSlice([]uint64{codeKey(physical, 0x8003)})
+	for _, speculative := range []bool{false, true} {
+		dis.speculativeFlow = speculative
+		assert.True(t, dis.IsExploredOpcode(0x8003))
+		assert.False(t, dis.IsExploredOpcode(0x8004))
+		assert.False(t, dis.IsExploredOpcode(0x6003))
+	}
+	assert.NoError(t, dis.mapper.SelectState(1))
+	other, ok := dis.mapper.Resolve(0x8003)
+	assert.True(t, ok)
+	assert.NotEqual(t, physical, other)
+	assert.False(t, dis.IsExploredOpcode(0x8003))
+	assert.NoError(t, dis.mapper.SelectState(3))
+	physical, ok = dis.mapper.Resolve(0x8003)
+	assert.True(t, ok)
+	alias, ok := dis.mapper.Resolve(0xc003)
+	assert.True(t, ok)
+	assert.Equal(t, physical, alias)
+	dis.explored.Add(codeKey(physical, 0x8003))
+	dis.knownExplored.Add(codeKey(physical, 0x8003))
+	assert.True(t, dis.IsExploredOpcode(0x8003))
+	assert.False(t, dis.IsExploredOpcode(0xc003))
+}

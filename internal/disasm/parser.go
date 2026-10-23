@@ -69,6 +69,12 @@ func (dis *Disasm) DeleteFunctionReturnToParse(address uint16) {
 	dis.functionReturnsToParseAdded.Remove(address)
 }
 
+// IsExploredOpcode reports code reached in this physical bank and CPU address.
+// Guessed paths supply evidence only during speculative analysis.
+func (dis *Disasm) IsExploredOpcode(address uint16) bool {
+	return dis.isExplored(address)
+}
+
 // IsProtectedOperand keeps instruction operands out of both the parse queue
 // and the entries supplied to later exploration rounds. In fallback phases,
 // it also checks instructions parsed after the phase started.
