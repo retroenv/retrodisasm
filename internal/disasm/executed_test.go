@@ -1,6 +1,7 @@
 package disasm
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/retroenv/retrodisasm/internal/assembler"
@@ -12,6 +13,29 @@ import (
 	"github.com/retroenv/retrogolib/assert"
 	"github.com/retroenv/retrogolib/set"
 )
+
+func TestExecutedContinuationAfterMappingStop(t *testing.T) {
+	for _, executed := range []bool{false, true} {
+		t.Run(strconv.FormatBool(executed), func(t *testing.T) {
+			// A mapper write can change another window or keep the mapping.
+			// The emulator then executes the next instruction in this bank.
+			input := []byte{0x8d, 0, 0x80, 0xa9, 0x42, 0x60}
+			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cartridge.New(), input)
+			dis.mappingStops = set.NewFromSlice([]uint16{0x8000})
+			if executed {
+				dis.executed = &executedCode{
+					opcodes:  set.NewFromSlice([]int{0, 3, 5}),
+					operands: set.NewFromSlice([]int{1, 2, 4}),
+				}
+			}
+			assert.NoError(t, dis.followCode(t.Context()))
+			assert.Equal(t, executed, dis.mapper.OffsetInfo(0x8003).IsType(program.CodeOffset))
+			if executed {
+				assert.Equal(t, "lda #$42", dis.mapper.OffsetInfo(0x8003).Code)
+			}
+		})
+	}
+}
 
 func TestDisasmKeepsExecutedInstructions(t *testing.T) {
 	// The emulator executed the code from $8000 to $8006. The branch at

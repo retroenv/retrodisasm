@@ -14,7 +14,7 @@ import (
 func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstruction instruction.Instruction,
 	isABranchDestination bool) {
 
-	if currentInstruction != nil && !isABranchDestination && dis.mappingStops.Contains(from) {
+	if currentInstruction != nil && !isABranchDestination && !dis.followsMappingFlow(address, from) {
 		return
 	}
 	if isABranchDestination {
@@ -66,6 +66,12 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 // DeleteFunctionReturnToParse deletes a function return address from the list of addresses to parse.
 func (dis *Disasm) DeleteFunctionReturnToParse(address uint16) {
 	dis.functionReturnsToParseAdded.Remove(address)
+}
+
+// followsMappingFlow keeps an executed continuation after a possible bank
+// change. The execution must refer to the physical bank mapped here.
+func (dis *Disasm) followsMappingFlow(address, from uint16) bool {
+	return !dis.mappingStops.Contains(from) || dis.IsExecutedOpcode(address)
 }
 
 // followsExploredFlow checks direct branches against the mapped instructions.
