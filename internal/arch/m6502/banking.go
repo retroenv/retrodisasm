@@ -71,10 +71,12 @@ type callEntry struct {
 type codeProbe bool
 
 // callKey identifies one analysis of a function. Callers with equal entry
-// registers share the analysis and receive all of its exits.
+// registers share the analysis and receive all of its exits. Inline operand
+// readers also need the caller's return address.
 type callKey struct {
 	entry     callEntry
 	registers registers
+	returnPC  uint16
 }
 
 // returnSite is the instruction after a call, in the call context of the
@@ -97,6 +99,7 @@ type returnSite struct {
 // discovery, so that the exploration order does not depend on map order.
 type callSummary struct {
 	entry     uint16
+	returnPC  uint16
 	callers   []returnSite
 	callerSet set.Set[returnSite]
 	exits     map[mapper.Snapshot]registers
@@ -649,6 +652,12 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 		},
 		registers: regs,
 	}
+	if site.inlineSize != 0 {
+		address := site.pc - site.inlineSize - 1
+		regs.stack = regs.stack.push(fullyKnown(byte(address >> 8))).push(fullyKnown(byte(address)))
+		key.registers = regs
+		key.returnPC = site.pc
+	}
 	id, ok := ex.contexts[key]
 	if !ok {
 		id = len(ex.summaries)
@@ -656,6 +665,7 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 		ex.functions[target] = append(ex.functions[target], id)
 		ex.summaries = append(ex.summaries, &callSummary{
 			entry:     target,
+			returnPC:  key.returnPC,
 			callerSet: set.New[returnSite](),
 			exits:     make(map[mapper.Snapshot]registers),
 		})
@@ -795,6 +805,9 @@ func (ex *mappingExplorer) ret(loc flowLocation, regs registers) {
 	}
 
 	summary := ex.summaries[loc.context]
+	if target, known := regs.stack.returnTarget(); known && summary.returnPC != 0 && target == summary.returnPC {
+		regs.stack = regs.stack.pop().pop()
+	}
 	if previous, ok := summary.exits[loc.state]; ok {
 		regs = joinRegisters(previous, regs)
 		if regs == previous {

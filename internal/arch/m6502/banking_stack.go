@@ -18,7 +18,7 @@ type stackConstants struct {
 // low byte first and adds one. Other returns use the function summary.
 func (ex *mappingExplorer) followReturn(loc flowLocation, regs registers) {
 	target, known := regs.stack.returnTarget()
-	if !known {
+	if !known || target != 0 && loc.context != rootContext && target == ex.summaries[loc.context].returnPC {
 		ex.ret(loc, regs)
 		return
 	}
@@ -30,8 +30,8 @@ func (ex *mappingExplorer) followReturn(loc flowLocation, regs registers) {
 	ex.jump(loc, target, regs)
 }
 
-// applyStack tracks local saves above the return address of a function.
-// Calls use a separate stack. A balanced return keeps the caller's saves.
+// applyStack tracks local saves. Calls use a separate stack. Inline operand
+// readers also receive the return address. A balanced return keeps the caller's saves.
 func (ins flowInstruction) applyStack(regs registers) stackConstants {
 	stack := regs.stack
 	if ins.op.Addressing == cpu6502.AccumulatorAddressing {
