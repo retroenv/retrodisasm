@@ -48,9 +48,9 @@ func (mm mmc2) Seed(index int) Snapshot {
 
 func (mm mmc2) SeedCount() int { return mm.size / mm.bankSize }
 
-func (mm mmc2) Windows(state Snapshot) []window {
+func (mm mmc2) Windows(state Snapshot) windowSet {
 	fixedSize := 0x8000 - mm.bankSize
-	windows := []window{
+	windows := windowSet{
 		{
 			address:   uint16(0x8000 + mm.bankSize),
 			size:      fixedSize,
@@ -58,11 +58,11 @@ func (mm mmc2) Windows(state Snapshot) []window {
 		},
 	}
 	if state.known(mmc2Bank) {
-		windows = append(windows, window{
+		windows[1] = window{
 			address:   0x8000,
 			size:      mm.bankSize,
 			romOffset: int(state.registers[mmc2Bank]) * mm.bankSize,
-		})
+		}
 	}
 	return windows
 }

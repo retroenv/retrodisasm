@@ -12,9 +12,13 @@ type window struct {
 	romOffset int
 }
 
+// windowSet holds at most four PRG windows. Unused entries have size zero.
+// A value avoids heap allocation for each ROM read.
+type windowSet [4]window
+
 // model separates hardware register behavior from storage and trace scheduling.
 // Seeds are representative static mappings, not hardware power-on guarantees.
-// Windows returns only the windows that known registers select.
+// Windows returns the windows that known registers select and unused entries.
 // BankRegisters returns the registers that only select windows.
 // InheritRegisters returns the registers that a called function can inherit
 // from its caller: the bank numbers and the latches that only change the
@@ -32,7 +36,7 @@ type model interface {
 	Resolve(Snapshot, uint16) []Snapshot
 	Seed(index int) Snapshot
 	SeedCount() int
-	Windows(Snapshot) []window
+	Windows(Snapshot) windowSet
 	Write(Snapshot, uint16, byte) (Snapshot, bool)
 	WritePartial(state Snapshot, address uint16, value, mask byte) (Snapshot, bool)
 }

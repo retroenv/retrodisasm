@@ -90,9 +90,9 @@ func (mm mmc1) Seed(index int) Snapshot {
 
 func (mm mmc1) SeedCount() int { return mm.size / 0x4000 }
 
-func (mm mmc1) Windows(state Snapshot) []window {
+func (mm mmc1) Windows(state Snapshot) windowSet {
 	if !state.known(mmc1Control) {
-		return nil
+		return windowSet{}
 	}
 
 	bank := int(state.registers[mmc1PRG]&0x0f) % (mm.size / 0x4000)
@@ -101,22 +101,22 @@ func (mm mmc1) Windows(state Snapshot) []window {
 	switch (state.registers[mmc1Control] >> 2) & 3 {
 	case 0, 1:
 		if !known {
-			return nil
+			return windowSet{}
 		}
-		return []window{{0x8000, 0x8000, (bank &^ 1) * 0x4000}}
+		return windowSet{{0x8000, 0x8000, (bank &^ 1) * 0x4000}}
 
 	case 2:
 		if !known {
-			return []window{{0x8000, 0x4000, 0}}
+			return windowSet{{0x8000, 0x4000, 0}}
 		}
-		return []window{{0x8000, 0x4000, 0}, {0xc000, 0x4000, bank * 0x4000}}
+		return windowSet{{0x8000, 0x4000, 0}, {0xc000, 0x4000, bank * 0x4000}}
 
 	default:
 		last := window{0xc000, 0x4000, mm.size - 0x4000}
 		if !known {
-			return []window{last}
+			return windowSet{last}
 		}
-		return []window{{0x8000, 0x4000, bank * 0x4000}, last}
+		return windowSet{{0x8000, 0x4000, bank * 0x4000}, last}
 	}
 }
 

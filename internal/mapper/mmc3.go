@@ -104,10 +104,10 @@ func (mm mmc3) Seed(index int) Snapshot {
 
 func (mm mmc3) SeedCount() int { return 2 * (mm.size / 0x2000) }
 
-func (mm mmc3) Windows(state Snapshot) []window {
-	windows := []window{{0xe000, 0x2000, mm.size - 0x2000}}
+func (mm mmc3) Windows(state Snapshot) windowSet {
+	windows := windowSet{{0xe000, 0x2000, mm.size - 0x2000}}
 	if state.known(mmc3R7) {
-		windows = append(windows, window{0xa000, 0x2000, int(state.registers[mmc3R7]) * 0x2000})
+		windows[1] = window{0xa000, 0x2000, int(state.registers[mmc3R7]) * 0x2000}
 	}
 	if !state.known(mmc3Swap) {
 		return windows
@@ -117,9 +117,9 @@ func (mm mmc3) Windows(state Snapshot) []window {
 	if state.registers[mmc3Swap] != 0 {
 		switchable, fixedAddress = fixedAddress, switchable
 	}
-	windows = append(windows, window{fixedAddress, 0x2000, mm.size - 0x4000})
+	windows[2] = window{fixedAddress, 0x2000, mm.size - 0x4000}
 	if state.known(mmc3R6) {
-		windows = append(windows, window{switchable, 0x2000, int(state.registers[mmc3R6]) * 0x2000})
+		windows[3] = window{switchable, 0x2000, int(state.registers[mmc3R6]) * 0x2000}
 	}
 	return windows
 }

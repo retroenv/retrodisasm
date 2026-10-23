@@ -79,26 +79,26 @@ func (sm simpleModel) SeedCount() int {
 	return sm.size / sm.BankSize()
 }
 
-func (sm simpleModel) Windows(state Snapshot) []window {
+func (sm simpleModel) Windows(state Snapshot) windowSet {
 	off := (int(state.registers[0]) | int(state.registers[1])<<8) * sm.BankSize()
 	switch sm.mode {
 	case switchLower:
 		fixedBank := window{0xc000, 0x4000, sm.size - 0x4000}
 		if !state.known(simpleBank) {
-			return []window{fixedBank}
+			return windowSet{fixedBank}
 		}
-		return []window{{0x8000, 0x4000, off}, fixedBank}
+		return windowSet{{0x8000, 0x4000, off}, fixedBank}
 
 	case switchWhole:
 		if !state.known(simpleBank) {
-			return nil
+			return windowSet{}
 		}
-		return []window{{0x8000, 0x8000, off}}
+		return windowSet{{0x8000, 0x8000, off}}
 
 	default:
-		windows := []window{{0x8000, sm.size, 0}}
+		windows := windowSet{{0x8000, sm.size, 0}}
 		if sm.size == 0x4000 {
-			windows = append(windows, window{0xc000, sm.size, 0})
+			windows[1] = window{0xc000, sm.size, 0}
 		}
 		return windows
 	}
