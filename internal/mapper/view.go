@@ -27,6 +27,10 @@ type View struct {
 	// Known is the number of explored instructions in states that select
 	// the bank of the view without a guess. A guessed bank can be data.
 	Known int
+
+	// Modes are the values of the mode registers of the states of the
+	// view, without unknown and guessed values, in ascending order.
+	Modes []Snapshot
 }
 
 // ViewKey identifies a bank view.
@@ -69,7 +73,8 @@ type viewData struct {
 	calls   set.Set[uint16]
 	hints   set.Set[uint16]
 	code    set.Set[uint16]
-	known   set.Set[uint16] // code in states that select the bank without a guess
+	known   set.Set[uint16]   // code in states that select the bank without a guess
+	modes   set.Set[Snapshot] // known and not guessed mode values of the states
 }
 
 // ViewBuilder groups the explored locations of a program by bank view. The
@@ -129,6 +134,7 @@ func (b *ViewBuilder) Views() []View {
 		view.Hints = slices.Sorted(maps.Keys(data.hints))
 		view.Code = slices.Sorted(maps.Keys(data.code))
 		view.Known = data.known.Size()
+		view.Modes = set.SortedFunc(data.modes, CompareSnapshots)
 		views = append(views, view)
 	}
 	slices.SortFunc(views, func(a, b View) int {
@@ -153,10 +159,20 @@ func (m *Mapper) NewView(state Snapshot, mapping Mapping) *Mapper {
 // no known value. A mode register only selects windows, and a called function
 // does not inherit it.
 func (m *Mapper) UnknownModes(state Snapshot) uint8 {
-	if m.layout == nil {
-		return 0
-	}
-	return state.unknown & m.layout.BankRegisters() &^ m.layout.InheritRegisters()
+	return state.unknown & m.modeRegisters()
+}
+
+// GuessedModes returns the registers of the state that select a mode and have
+// a guessed value. The program did not write the value.
+func (m *Mapper) GuessedModes(state Snapshot) uint8 {
+	return state.guessed & m.modeRegisters()
+}
+
+// GuessModes returns the state with guessed values in its known mode
+// registers. Code in a guessed bank can be data, and its writes are guesses.
+func (m *Mapper) GuessModes(state Snapshot) Snapshot {
+	state.guessed |= m.modeRegisters() &^ state.unknown
+	return state
 }
 
 // Modes returns the values of the mode registers of the state. The other
@@ -325,6 +341,7 @@ func (b *ViewBuilder) add(state Snapshot, address uint16, kind LocationKind) {
 			hints:   set.New[uint16](),
 			code:    set.New[uint16](),
 			known:   set.New[uint16](),
+			modes:   set.New[Snapshot](),
 		}
 		b.views[key] = data
 	} else {
@@ -334,6 +351,9 @@ func (b *ViewBuilder) add(state Snapshot, address uint16, kind LocationKind) {
 
 	if _, mapped := b.mem.ReadSnapshot(state.WithoutGuesses(), address); mapped {
 		data.known.Add(address)
+	}
+	if b.mem.UnknownModes(state) == 0 && b.mem.GuessedModes(state) == 0 {
+		data.modes.Add(b.mem.Modes(state))
 	}
 	switch kind {
 	case EntryLocation:
@@ -401,6 +421,14 @@ func (b *ViewBuilder) openWindows(state Snapshot, mapping Mapping) uint8 {
 		}
 	}
 	return open
+}
+
+// modeRegisters returns the registers that select a mode.
+func (m *Mapper) modeRegisters() uint8 {
+	if m.layout == nil {
+		return 0
+	}
+	return m.layout.BankRegisters() &^ m.layout.InheritRegisters()
 }
 
 // searchMapping resolves the first window that the state does not map like

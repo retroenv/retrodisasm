@@ -279,10 +279,11 @@ func (ex *mappingExplorer) deferMode(work flowWork) {
 }
 
 // observeModes records the modes of a state that a register write produced.
-// The deferred code continues in new modes.
+// The deferred code continues in new modes. A guessed mode is no evidence
+// of a mode that the program writes.
 func (ex *mappingExplorer) observeModes(state mapper.Snapshot) {
 	modes := ex.mem.Modes(state)
-	if ex.mem.UnknownModes(modes) != 0 || ex.modeSet.Contains(modes) {
+	if ex.mem.UnknownModes(modes) != 0 || ex.mem.GuessedModes(state) != 0 || ex.modeSet.Contains(modes) {
 		return
 	}
 	ex.modeSet.Add(modes)
@@ -793,7 +794,12 @@ func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, a
 
 	before := ex.views.Mapping(loc.state)
 	var changed uint8
+	// Code in a guessed bank can be data. Its mode writes are guesses.
+	_, knownCode := ex.mem.ReadSnapshot(loc.state.WithoutGuesses(), loc.pc)
 	for _, state := range ex.writeStates(loc.state, address, value) {
+		if !knownCode {
+			state = ex.mem.GuessModes(state)
+		}
 		ex.observeModes(state)
 		changed |= before.Changed(ex.views.Mapping(state))
 		next.state = state

@@ -1,6 +1,7 @@
 package disasm
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 
@@ -25,6 +26,7 @@ type programMerger struct {
 	physical []*program.PRGBank
 	views    map[mapper.ViewKey]*program.PRGBank
 	known    map[mapper.ViewKey]int // explored instructions of each view in a known bank
+	hints    map[mapper.ViewKey]int // instructions of each view that an emulator executed
 	vectors  int                    // ROM offset of the interrupt vectors at power-on, or -1
 	labels   map[mapper.ViewKey][]bankLabel
 	origins  map[int][]uint16 // origins of each physical bank in order of discovery
@@ -33,10 +35,17 @@ type programMerger struct {
 	variables map[int]map[string]uint16 // bank variables by physical bank
 }
 
+// viewScore is the score of a view for the choice of the output origin.
+type viewScore struct {
+	hints int // instructions that an emulator executed
+	code  int // code bytes, plus two for each instruction in a known bank
+}
+
 func newProgramMerger() *programMerger {
 	return &programMerger{
 		views:     make(map[mapper.ViewKey]*program.PRGBank),
 		known:     make(map[mapper.ViewKey]int),
+		hints:     make(map[mapper.ViewKey]int),
 		vectors:   -1,
 		labels:    make(map[mapper.ViewKey][]bankLabel),
 		origins:   make(map[int][]uint16),
@@ -47,9 +56,10 @@ func newProgramMerger() *programMerger {
 
 // add merges the analysis of a view into the result. Known is the number of
 // explored instructions of the view in states that select the bank without
-// a guess.
-func (pm *programMerger) add(next *program.Program, owned mapper.ViewKey, known int) {
+// a guess, and hints is the number of instructions that an emulator executed.
+func (pm *programMerger) add(next *program.Program, owned mapper.ViewKey, known, hints int) {
 	pm.known[owned] = known
+	pm.hints[owned] = hints
 	if pm.app == nil || holdsVectors(next, owned) {
 		pm.setBase(next)
 	} else {
@@ -156,7 +166,7 @@ func (pm *programMerger) baseView(canonical *program.PRGBank) *program.PRGBank {
 		Origin: canonical.BaseAddress,
 	}
 	base := pm.views[key]
-	score := -1
+	score := viewScore{code: -1}
 	if base != nil {
 		score = pm.viewScore(key, base)
 	}
@@ -172,20 +182,28 @@ func (pm *programMerger) baseView(canonical *program.PRGBank) *program.PRGBank {
 		if pm.holdsPowerOnVectors(canonical) && bankHoldsVectors(view) {
 			return view
 		}
-		if next := pm.viewScore(key, view); next > score {
+		if next := pm.viewScore(key, view); next.compare(score) > 0 {
 			base, score = view, next
 		}
 	}
 	return base
 }
 
-// viewScore returns the score of a view for the choice of the output origin.
-// The score is the number of code bytes, plus two for each instruction that
-// the exploration reached in a known bank. An instruction has approximately
+// compare orders the scores. The code that an emulator executed shows the
+// origin of the bank, and the other code only decides between views with the
+// same number of hints.
+func (s viewScore) compare(other viewScore) int {
+	return cmp.Or(cmp.Compare(s.hints, other.hints), cmp.Compare(s.code, other.code))
+}
+
+// viewScore returns the score of a view. An instruction has approximately
 // two bytes. Code in a guessed bank can be data that decodes as code at the
 // wrong origin.
-func (pm *programMerger) viewScore(key mapper.ViewKey, view *program.PRGBank) int {
-	return codeBytes(view) + 2*pm.known[key]
+func (pm *programMerger) viewScore(key mapper.ViewKey, view *program.PRGBank) viewScore {
+	return viewScore{
+		hints: pm.hints[key],
+		code:  codeBytes(view) + 2*pm.known[key],
+	}
 }
 
 // holdsPowerOnVectors reports whether the physical bank holds the interrupt

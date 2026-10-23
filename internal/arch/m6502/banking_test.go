@@ -331,3 +331,22 @@ func TestExploreUnknownBankSkipsKIL(t *testing.T) {
 	assert.True(t, markedEntry(mem, ex, lowerBank(2*0x2000), 0x8000))
 	assert.False(t, markedEntry(mem, ex, lowerBank(3*0x2000), 0x8000))
 }
+
+func TestExploreGuessedBankModeWrite(t *testing.T) {
+	// The program selects swap mode 1 and branches to $DFF0 with an unknown
+	// R6 bank. The guessed bank 2 holds code that selects swap mode 0, but the
+	// code can be data, so swap mode 0 is no mode of the program.
+	cart := mmc3TestCart([]byte{
+		0xa9, 0x46, 0x8d, 0, 0x80, // lda #$46, sta $8000: target R6, swap mode 1
+		0xa9, 0, 0xf0, 0xe7, // lda #0, beq $dff0
+	})
+	copy(cart.PRG[2*0x2000+0x1ff0:], []byte{0xa9, 6, 0x8d, 0, 0x80, 0x60}) // lda #6, sta $8000, rts
+
+	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[6] == 2*0x2000
+	}, 0xdff0))
+	assert.Len(t, ex.modes, 1)
+	written, _ := mem.Write(mem.PowerOn(), 0x8000, 0x46)
+	assert.Equal(t, mem.Modes(written), ex.modes[0])
+}

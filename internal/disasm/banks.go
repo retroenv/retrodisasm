@@ -250,7 +250,7 @@ func (dis *Disasm) mergeViews(ctx context.Context, exploration mapper.Exploratio
 		if err := qualifyBankSymbols(app); err != nil {
 			return nil, err
 		}
-		merger.add(app, view.Key(), view.Known)
+		merger.add(app, view.Key(), view.Known, len(view.Hints))
 	}
 
 	app := merger.result(dis.cart.PRG)
@@ -474,7 +474,7 @@ func (ei *explorationIndex) newEntries(mem *mapper.Mapper, view mapper.View, des
 				physical: physical,
 				address:  address,
 			}
-			states = mem.ResolveROM(view.State, address, physical)
+			states = resolveEntry(mem, view, address, physical)
 		}
 		if seeded.Contains(key) {
 			continue
@@ -488,6 +488,21 @@ func (ei *explorationIndex) newEntries(mem *mapper.Mapper, view mapper.View, des
 		}
 	}
 	return entries
+}
+
+// resolveEntry returns the states of a view that map the ROM offset at the
+// address. If the view state has unknown modes, the states use the modes of
+// the view states only. The view state shares the registers of all its
+// states, for example of the power-on code before the mode write.
+func resolveEntry(mem *mapper.Mapper, view mapper.View, address uint16, physical int) []mapper.Snapshot {
+	if mem.UnknownModes(view.State) == 0 || len(view.Modes) == 0 {
+		return mem.ResolveROM(view.State, address, physical)
+	}
+	var states []mapper.Snapshot
+	for _, modes := range view.Modes {
+		states = append(states, mem.ResolveROM(mem.WithModes(view.State, modes), address, physical)...)
+	}
+	return states
 }
 
 // codeKey returns the identity of an instruction by ROM offset and CPU address.

@@ -27,8 +27,8 @@ func TestMergerTakesCodeFromOwnedViews(t *testing.T) {
 	setCode(second.PRG[1], 1, "rts", 1)
 
 	merger := newProgramMerger()
-	merger.add(first, viewKey(0, 0x8000), 0)
-	merger.add(second, viewKey(1, 0xc000), 0)
+	merger.add(first, viewKey(0, 0x8000), 0, 0)
+	merger.add(second, viewKey(1, 0xc000), 0, 0)
 	result := merger.result([]byte{0xa9, 0x01, 0x60, 0x60})
 
 	assert.Len(t, result.PRG, 2)
@@ -52,8 +52,8 @@ func TestMergerWritesBankAtOriginWithMostCode(t *testing.T) {
 	}
 
 	merger := newProgramMerger()
-	merger.add(low, viewKey(0, 0x8000), 0)
-	merger.add(high, viewKey(0, 0xa000), 0)
+	merger.add(low, viewKey(0, 0x8000), 0, 0)
+	merger.add(high, viewKey(0, 0xa000), 0, 0)
 	result := merger.result([]byte{0x60, 0xea, 0x60})
 
 	assert.Len(t, result.PRG, 1)
@@ -75,8 +75,29 @@ func TestMergerPrefersCodeInKnownBank(t *testing.T) {
 	}
 
 	merger := newProgramMerger()
-	merger.add(low, viewKey(0, 0x8000), 1)
-	merger.add(high, viewKey(0, 0xa000), 0)
+	merger.add(low, viewKey(0, 0x8000), 1, 0)
+	merger.add(high, viewKey(0, 0xa000), 0, 0)
+	result := merger.result(data)
+
+	assert.Len(t, result.PRG, 1)
+	assert.Equal(t, uint16(0x8000), result.PRG[0].BaseAddress)
+}
+
+func TestMergerPrefersEmulatedOrigin(t *testing.T) {
+	// The emulator executed the bank at $8000. The view at $A000 has more
+	// code, also in a known bank, but the program does not run it there.
+	data := []byte{0x60, 0xea, 0x60}
+	low := mergeProgram(mergeBank(0, 0x8000, 0, data))
+	setCode(low.PRG[0], 0, "rts", 1)
+
+	high := mergeProgram(mergeBank(0, 0xa000, 0, data))
+	for i, code := range []string{"rts", "nop", "rts"} {
+		setCode(high.PRG[0], i, code, 1)
+	}
+
+	merger := newProgramMerger()
+	merger.add(low, viewKey(0, 0x8000), 1, 1)
+	merger.add(high, viewKey(0, 0xa000), 3, 0)
 	result := merger.result(data)
 
 	assert.Len(t, result.PRG, 1)
@@ -97,8 +118,8 @@ func TestMergerWritesVectorBankAtVectorOrigin(t *testing.T) {
 
 	merger := newProgramMerger()
 	merger.vectors = 0
-	merger.add(fixed, viewKey(0, 0xfffa), 0)
-	merger.add(low, viewKey(0, 0x9ffa), 3)
+	merger.add(fixed, viewKey(0, 0xfffa), 0, 0)
+	merger.add(low, viewKey(0, 0x9ffa), 3, 0)
 	result := merger.result(data)
 
 	assert.Len(t, result.PRG, 1)
@@ -114,7 +135,7 @@ func TestMergerFillsBankWithoutView(t *testing.T) {
 	setCode(app.PRG[0], 0, "rts", 1)
 
 	merger := newProgramMerger()
-	merger.add(app, viewKey(0, 0x8000), 0)
+	merger.add(app, viewKey(0, 0x8000), 0, 0)
 	result := merger.result([]byte{0x60, 0x42})
 
 	assert.Len(t, result.PRG, 2)

@@ -310,3 +310,32 @@ func TestViewBuilderCountsKnownCode(t *testing.T) {
 	assert.Equal(t, []uint16{0x8000, 0x8002}, views[0].Code)
 	assert.Equal(t, 1, views[0].Known)
 }
+
+func TestViewBuilderRecordsWrittenModes(t *testing.T) {
+	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
+		Mapper: 4,
+		PRG:    make([]byte, 0x10000),
+	})
+	assert.NoError(t, err)
+	// Swap mode 1 maps the second-last bank at $8000.
+	written, _ := mem.Write(mem.PowerOn(), 0x8000, 0x46)
+
+	// A guess of swap mode 0 with R6 = 6 maps the same bank at $8000.
+	guesses := mem.ResolveGuess(mem.PowerOn(), 0x8000)
+	index := slices.IndexFunc(guesses, func(state Snapshot) bool {
+		physical, ok := mem.Mapping(state).Physical(0x8000)
+		return ok && physical == 6*0x2000 && state.registers[mmc3Swap] == 0
+	})
+	assert.True(t, index >= 0)
+
+	builder := mem.NewViewBuilder()
+	builder.Add(written, 0x8000, EntryLocation)
+	builder.Add(guesses[index], 0x8002, EntryLocation)
+	builder.Add(mem.PowerOn(), 0xe000, EntryLocation)
+
+	views := builder.Views()
+	assert.Len(t, views, 2)
+	assert.Equal(t, 6, views[0].Bank)
+	assert.Equal(t, []Snapshot{mem.Modes(written)}, views[0].Modes)
+	assert.Empty(t, views[1].Modes)
+}
