@@ -369,6 +369,12 @@ func (dis *Disasm) followCodeHints(ctx context.Context, entries []uint16) error 
 		dis.offsetsParsed.Remove(address)
 		dis.offsetsToParseAdded.Remove(address)
 		dis.AddAddressToParse(address, address, 0, nil, false)
+		if dis.protectedOperands != nil {
+			// Parse each retained entry before adding the next entry.
+			if err := dis.followExecutionFlow(ctx); err != nil {
+				return err
+			}
+		}
 	}
 	return dis.followExecutionFlow(ctx)
 }
@@ -395,8 +401,12 @@ func (dis *Disasm) followSpeculativeCode(ctx context.Context) error {
 		dis.offsetsParsed.Remove(address)
 		dis.offsetsToParseAdded.Remove(address)
 		dis.AddAddressToParse(address, address, 0, nil, false)
+		// Finish this entry before another seed can claim its operands.
+		if err := dis.followExecutionFlow(ctx); err != nil {
+			return err
+		}
 	}
-	return dis.followExecutionFlow(ctx)
+	return nil
 }
 
 func (dis *Disasm) mappingCodeHint(address uint16) program.OffsetType {

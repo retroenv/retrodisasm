@@ -69,9 +69,21 @@ func (dis *Disasm) DeleteFunctionReturnToParse(address uint16) {
 }
 
 // IsProtectedOperand keeps instruction operands out of both the parse queue
-// and the entries supplied to later exploration rounds.
+// and the entries supplied to later exploration rounds. In fallback phases,
+// it also checks instructions parsed after the phase started.
 func (dis *Disasm) IsProtectedOperand(address uint16) bool {
-	return dis.protectedOperands.Contains(address) || dis.IsExecutedOperand(address)
+	if dis.protectedOperands.Contains(address) || dis.IsExecutedOperand(address) {
+		return true
+	}
+	if dis.protectedOperands == nil {
+		return false
+	}
+	info := dis.mapper.OffsetInfo(address)
+	if info == nil || !info.IsType(program.CodeOffset) || len(info.Data) != 0 {
+		return false
+	}
+	_, owner, found := dis.findInstructionOwner(address)
+	return found && owner.Code != ""
 }
 
 // followsMappingFlow keeps an executed continuation after a possible bank

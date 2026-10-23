@@ -319,6 +319,9 @@ func (ex *mappingExplorer) enqueueModes(work flowWork, modes mapper.Snapshot) {
 
 func (ex *mappingExplorer) step(work flowWork) {
 	loc := work.location
+	if !ex.currentRAMInputs(loc.context) {
+		return
+	}
 
 	ins, ok := readFlowInstruction(ex.mem, loc.state, loc.pc)
 	if !ok {
@@ -326,10 +329,7 @@ func (ex *mappingExplorer) step(work flowWork) {
 		return
 	}
 
-	hint := ex.codeHint(loc.pc)
-	if !ex.currentRAMInputs(loc.context) ||
-		ex.stopAtUnofficial && stopAtUnofficialInstruction(ins.op.Instruction, loc.branch, hint) {
-
+	if ex.stopAtUnofficial && stopAtUnofficialInstruction(ins.op.Instruction, loc.branch, ex.codeHint(loc.pc)) {
 		return
 	}
 	if ex.isCallEntry(loc) {
@@ -659,6 +659,9 @@ func (ex *mappingExplorer) call(loc flowLocation, returnPC, target uint16, regs 
 // callFrom starts the analysis of a function for one call site. The entry state
 // and registers only hold the values that the function depends on.
 func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
+	if !ex.currentRAMInputs(site.context) {
+		return
+	}
 	needs := ex.needs[target]
 	state := ex.mem.Inherit(site.state, uint8(needs))
 	regs, ready := ex.callRegisters(target, site)
@@ -728,7 +731,7 @@ func (ex *mappingExplorer) suspend(work flowWork, needs uint8) {
 // addDemand adds a demand to a call context and serves it with the known
 // callers. Later callers serve it when they call the context.
 func (ex *mappingExplorer) addDemand(context int, d demand) {
-	if context == rootContext {
+	if context == rootContext || !ex.currentRAMInputs(context) || !ex.currentRAMInputs(d.location.context) {
 		return
 	}
 	key := demandKey{
@@ -751,6 +754,9 @@ func (ex *mappingExplorer) addDemand(context int, d demand) {
 // the caller does not know a value, the path continues in each bank that
 // holds plausible code, with the guessed value bound.
 func (ex *mappingExplorer) serve(site returnSite, d demand) {
+	if !ex.currentRAMInputs(site.context) || !ex.currentRAMInputs(d.location.context) {
+		return
+	}
 	needs := d.missing
 	state := ex.mem.Bind(d.location.state, site.state, needs)
 	d.missing &= site.state.Inherited()
@@ -851,6 +857,9 @@ func (ex *mappingExplorer) ret(loc flowLocation, regs registers) {
 // returned in. Inherited values get the values of the caller. Guessed banks
 // of other windows than the window of the return address are forgotten.
 func (ex *mappingExplorer) returnTo(site returnSite, exit mapper.Snapshot, regs registers) {
+	if !ex.currentRAMInputs(site.context) {
+		return
+	}
 	if site.tail {
 		ex.ret(flowLocation{
 			context: site.context,

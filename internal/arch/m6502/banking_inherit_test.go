@@ -68,7 +68,10 @@ func TestExploreGuessedCallerKeepsPlausibleEntry(t *testing.T) {
 			context: rootContext,
 			pc:      pc,
 		}] = entry
-		ex.serve(returnSite{state: caller}, demand{
+		ex.serve(returnSite{
+			context: rootContext,
+			state:   caller,
+		}, demand{
 			location: flowLocation{
 				context: rootContext,
 				state:   entry,
