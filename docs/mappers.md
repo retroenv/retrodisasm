@@ -38,6 +38,13 @@ new entry points. This check stops at a call to a short linear dispatcher
 that removes the return address and ends with an indirect jump. The bytes
 after that call can contain an inline table.
 
+A new static entry has no caller context. If its ROM location is known, it
+keeps a caller-supplied bank value only when that value selects the entry's
+ROM window. Other caller-supplied values become unknown. Thus a new entry in
+a fixed bank does not make a later call use an unrelated bank from the view
+that found the entry. Unmapped entries keep the view's other windows for the
+code probe; their bank selection remains a guess.
+
 A path that depends on a guessed bank stays speculative across calls,
 returns, and bank changes. Later exploration rounds keep this distinction.
 These paths do not split instructions reached from known entries. A known

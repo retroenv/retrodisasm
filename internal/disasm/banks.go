@@ -558,6 +558,8 @@ func (ei *explorationIndex) newEntries(mem *mapper.Mapper, view mapper.View, des
 			address:     address,
 			speculative: destination.speculative,
 		}
+		// An unmapped destination needs a bank guess. Keep the view's
+		// other windows for the code probe on that speculative path.
 		states := []mapper.Snapshot{view.State}
 		if physical, ok := view.Mapping.Physical(address); ok {
 			if ei.knownCode.Contains(codeKey(physical, address)) ||
@@ -598,11 +600,12 @@ func (ei *explorationIndex) newEntries(mem *mapper.Mapper, view mapper.View, des
 // states, for example of the power-on code before the mode write.
 func resolveEntry(mem *mapper.Mapper, view mapper.View, address uint16, physical int) []mapper.Snapshot {
 	if mem.UnknownModes(view.State) == 0 || len(view.Modes) == 0 {
-		return mem.ResolveROM(view.State, address, physical)
+		return mem.ResolveROM(mem.EntryState(view.State, address), address, physical)
 	}
 	var states []mapper.Snapshot
 	for _, modes := range view.Modes {
-		states = append(states, mem.ResolveROM(mem.WithModes(view.State, modes), address, physical)...)
+		state := mem.EntryState(mem.WithModes(view.State, modes), address)
+		states = append(states, mem.ResolveROM(state, address, physical)...)
 	}
 	return states
 }

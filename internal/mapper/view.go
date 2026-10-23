@@ -250,6 +250,22 @@ func (m *Mapper) MappingState(mapping Mapping) (Snapshot, bool) {
 	return m.searchMapping(state, mapping)
 }
 
+// EntryState returns a state for a resolved static entry without a caller.
+// It keeps bound values only for registers that select the entry's ROM window.
+// Other bound values belong to callers of the view, not to this new entry.
+func (m *Mapper) EntryState(state Snapshot, address uint16) Snapshot {
+	if m.layout == nil {
+		return state
+	}
+	discard := state.bound &^ m.layout.ReadRegisters(state, address)
+	for register := range len(state.registers) {
+		if discard&(1<<register) != 0 {
+			state = state.withUnknown(register)
+		}
+	}
+	return state
+}
+
 // ResolveROM returns the states that map the ROM offset at the address. If
 // the state has unknown registers that select the window of the address, only
 // the values that map the ROM offset are part of the result.
