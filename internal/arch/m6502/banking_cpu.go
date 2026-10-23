@@ -33,6 +33,7 @@ type registers struct {
 	nz      knownByte
 	carry   knownByte
 	ram     ramConstants
+	stack   stackConstants
 }
 
 // flowInstruction is a decoded instruction with its operand, read from a mapper state.
@@ -97,7 +98,7 @@ func (ins flowInstruction) address(regs registers) (uint16, bool) {
 
 func (ins flowInstruction) apply(mem *mapper.Mapper, state mapper.Snapshot, regs registers) registers {
 	if ins.op.Instruction.Unofficial {
-		return registers{}
+		return registers{stack: unknownStack()}
 	}
 	value := ins.value(mem, state, regs)
 	before := regs
@@ -105,6 +106,7 @@ func (ins flowInstruction) apply(mem *mapper.Mapper, state mapper.Snapshot, regs
 	regs.nz = ins.flagValue(before, regs, value)
 	regs.carry = ins.carryValue(before, value)
 	regs.ram = ins.applyRAM(before)
+	regs.stack = ins.applyStack(before)
 	return normalizeRegisters(regs)
 }
 
@@ -194,7 +196,9 @@ func (ins flowInstruction) applyAccumulator(regs registers, value knownByte) reg
 		regs.a = ins.shiftAccumulator(regs.a)
 	case cpu6502.AdcName, cpu6502.SbcName:
 		regs.a, _ = addKnown(regs.a, value, regs.carry, ins.op.Instruction.Name == cpu6502.SbcName)
-	case cpu6502.PlaName, cpu6502.RolName, cpu6502.RorName:
+	case cpu6502.PlaName:
+		regs.a = regs.stack.peek()
+	case cpu6502.RolName, cpu6502.RorName:
 		regs.a = knownByte{}
 	case cpu6502.TsxName:
 		regs.x = knownByte{}
@@ -364,6 +368,7 @@ func composeRegisters(caller, exit registers) registers {
 		nz:    resolve(exit.nz),
 		carry: exit.carry,
 		ram:   exit.ram,
+		stack: caller.stack.afterCall(exit.stack),
 	}
 }
 
@@ -395,6 +400,7 @@ func joinRegisters(left, right registers) registers {
 		nz:    joinKnown(left.nz, right.nz),
 		carry: joinKnown(left.carry, right.carry),
 		ram:   left.ram.join(right.ram),
+		stack: left.stack.join(right.stack),
 	}
 }
 

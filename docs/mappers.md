@@ -42,6 +42,12 @@ address wrap. A called function starts with unknown RAM. Its return supplies
 the constants that it wrote, so a caller can use a returned pointer to read
 a bank number. A write to an unknown address clears the tracked constants.
 
+The analysis also tracks up to eight local stack saves. A `PHA` and `PLA`
+pair can keep a bank number while a helper selects the mapper register.
+Each call has a separate stack. A balanced return keeps the caller's saves.
+A stack-pointer change, stack overflow or underflow, or possible stack write
+discards this information. Processor-status bytes have unknown values.
+
 An indirect jump alone does not identify an inline jump table. A short
 dispatcher must remove the return address before bytes after its calls can
 be treated as table entries. External tables keep the normal call return.
