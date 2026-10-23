@@ -211,6 +211,7 @@ func (m *Mapper) Compose(caller, exit Snapshot) Snapshot {
 		exit.unknown = exit.unknown&^bit | caller.unknown&bit
 		exit.inherited = exit.inherited&^bit | caller.inherited&bit
 		exit.bound = exit.bound&^bit | caller.bound&bit
+		exit.guessed = exit.guessed&^bit | caller.guessed&bit
 	}
 	return exit
 }
@@ -227,6 +228,7 @@ func (m *Mapper) Bind(state, caller Snapshot, mask uint8) Snapshot {
 		if caller.known(register) {
 			state = state.with(register, caller.registers[register])
 			state.bound |= bit
+			state.guessed |= caller.guessed & bit
 		} else {
 			state = state.withUnknown(register)
 		}

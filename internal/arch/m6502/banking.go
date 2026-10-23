@@ -450,28 +450,77 @@ func (ex *mappingExplorer) isCallEntry(loc flowLocation) bool {
 }
 
 // plausibleCode reports whether the bytes at the address decode as code. It
-// decodes instructions in sequence until a jump or return, and rejects
+// decodes instructions and follows branches and direct jumps in the same
+// CPU window. It rejects
 // unofficial instructions, BRK, and absolute addresses that programs do not
 // use. Data that is read as code commonly contains such instructions.
 func (ex *mappingExplorer) plausibleCode(state mapper.Snapshot, pc uint16) bool {
-	for range plausibleInstructions {
+	return ex.plausiblePath(state, pc, set.New[uint16]())
+}
+
+// plausiblePath shares one instruction budget with all branch paths.
+func (ex *mappingExplorer) plausiblePath(state mapper.Snapshot, pc uint16, seen set.Set[uint16]) bool {
+	followJumps := true
+	for seen.Size() < plausibleInstructions {
+		if seen.Contains(pc) {
+			return true
+		}
+		seen.Add(pc)
 		if _, mapped := ex.mem.ReadSnapshot(state, pc); !mapped {
 			return true // The next window has an unknown bank.
 		}
 		ins, ok := readFlowInstruction(ex.mem, state, pc)
-		if !ok || isUnofficialInstruction(ins.op.Instruction) || ins.op.Instruction.Name == cpu6502.BrkName ||
-			!plausibleOperand(ins) {
-
+		if !ok || !plausibleInstruction(ins) {
+			return false
+		}
+		followJumps = followJumps && !ex.changesJumpMapping(ins)
+		if followJumps && !ex.plausibleBranch(state, pc, ins, seen) {
 			return false
 		}
 
 		switch ins.op.Instruction.Name {
-		case cpu6502.RtsName, cpu6502.RtiName, cpu6502.JmpName:
+		case cpu6502.RtsName, cpu6502.RtiName:
+			return true
+
+		case cpu6502.JmpName:
+			if followJumps && ins.op.Addressing == cpu6502.AbsoluteAddressing && pc/windowSize == ins.operand/windowSize {
+				pc = ins.operand
+				continue
+			}
 			return true
 		}
 		pc += uint16(ins.size)
 	}
 	return true
+}
+
+func (ex *mappingExplorer) plausibleBranch(state mapper.Snapshot, pc uint16, ins flowInstruction,
+	seen set.Set[uint16]) bool {
+
+	if ins.op.Addressing != cpu6502.RelativeAddressing {
+		return true
+	}
+	target := pc + uint16(ins.size) + uint16(int16(int8(ins.operand)))
+	if target/windowSize != pc/windowSize {
+		return true
+	}
+	return ex.plausiblePath(state, target, seen)
+}
+
+// changesJumpMapping reports instructions that can change a later jump's
+// mapping. The exploration follows these with CPU and mapper register state.
+func (ex *mappingExplorer) changesJumpMapping(ins flowInstruction) bool {
+	switch ins.op.Instruction.Name {
+	case cpu6502.JsrName:
+		return true
+
+	case cpu6502.StaName, cpu6502.StxName, cpu6502.StyName:
+		address, _, known := ins.store(registers{})
+		return !known || ex.mem.IsRegister(address)
+
+	default:
+		return false
+	}
 }
 
 func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs registers, ins flowInstruction) {
@@ -1178,4 +1227,9 @@ func plausibleOperand(ins flowInstruction) bool {
 	default:
 		return false
 	}
+}
+
+func plausibleInstruction(ins flowInstruction) bool {
+	return !isUnofficialInstruction(ins.op.Instruction) && ins.op.Instruction.Name != cpu6502.BrkName &&
+		plausibleOperand(ins)
 }

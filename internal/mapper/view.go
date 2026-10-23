@@ -240,6 +240,7 @@ func (m *Mapper) ResolveROM(state Snapshot, address uint16, physical int) []Snap
 // the address. The other windows keep their banks, so that a register that
 // selects a mode keeps its value. Only one bank register changes: the one
 // that gives the most alternatives.
+// Alternative bank numbers are guesses, not values that the program writes.
 func (m *Mapper) BankAlternatives(state Snapshot, address uint16) []Snapshot {
 	if m.layout == nil {
 		return nil
@@ -262,7 +263,7 @@ func (m *Mapper) BankAlternatives(state Snapshot, address uint16) []Snapshot {
 			continue
 		}
 		var alternatives []Snapshot
-		for _, candidate := range m.ResolveState(state.withUnknown(register), address) {
+		for _, candidate := range m.ResolveGuess(state.withUnknown(register), address) {
 			mapping := m.Mapping(candidate)
 			other, ok := mapping.Physical(address)
 			if !ok || other == physical {
