@@ -65,10 +65,10 @@ func (ex *mappingExplorer) copyLoopStep(loc flowLocation, ins flowInstruction, r
 	if ins.indirectCPUDepends(regs) != 0 || ex.readDepends(loc.state, ins, regs) != 0 {
 		return false
 	}
-	if ins.op.Addressing == cpu6502.AccumulatorAddressing ||
-		!ins.op.WritesMemory(cpu6502.MemoryWriteInstructions) &&
-			!ins.op.ReadWritesMemory(cpu6502.MemoryReadWriteInstructions) {
-
+	if loc.context != rootContext && ex.functionRAMInputs(loc, ins, regs) != (ramInputs{}) {
+		return false
+	}
+	if !ins.writesRAM() {
 		return true
 	}
 	address, known := ins.address(regs)

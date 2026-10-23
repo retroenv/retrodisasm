@@ -99,6 +99,7 @@ func (dis *Disasm) analyzeMappings(ctx context.Context) (*program.Program, error
 		if err != nil {
 			return nil, fmt.Errorf("exploring mappings: %w", err)
 		}
+		rounds.retainEntries(&exploration)
 		index := newExplorationIndex(exploration)
 		entries, analyzed, err := dis.discoverViews(ctx, exploration, index, rounds)
 		if err != nil {
@@ -321,6 +322,7 @@ func (dis *Disasm) newViewAnalysis(view mapper.View, index *explorationIndex, st
 		next.AddAddressToParse(address, address, 0, nil, false)
 	}
 	next.emulated = view.Hints
+	next.retained = view.Retained
 	next.speculative = view.Speculative
 	return next, nil
 }
@@ -333,34 +335,36 @@ func (dis *Disasm) discover(ctx context.Context) error {
 	return dis.traceConfiguredCode(ctx)
 }
 
-// followCode parses known entries, emulation hints, and speculative entries,
-// in that order. The order keeps the function contexts used to find jump
-// engines and protects earlier instructions from speculative overlaps.
+// followCode parses current entries, emulation hints, retained entries, and
+// speculative entries, in that order. The order keeps the function contexts
+// used to find jump engines and protects earlier instructions from overlaps.
 func (dis *Disasm) followCode(ctx context.Context) error {
 	if err := dis.followExecutionFlow(ctx); err != nil {
 		return err
 	}
-	if err := dis.followEmulatedCode(ctx); err != nil {
+	if err := dis.followCodeHints(ctx, dis.emulated); err != nil {
+		return err
+	}
+	if err := dis.followRetainedCode(ctx); err != nil {
 		return err
 	}
 	return dis.followSpeculativeCode(ctx)
 }
 
-func (dis *Disasm) followEmulatedCode(ctx context.Context) error {
-	if len(dis.emulated) == 0 {
+func (dis *Disasm) followCodeHints(ctx context.Context, entries []uint16) error {
+	if len(entries) == 0 {
 		return nil
 	}
 
-	for _, address := range dis.emulated {
+	for _, address := range entries {
 		info := dis.mapper.OffsetInfo(address)
 		if info == nil || info.CodeHint == program.DataOffset ||
 			info.IsType(program.CodeOffset|program.CodeAsData|program.FunctionReference|program.JumpTable) {
 
 			continue
 		}
-		// The emulator executed the instruction, so a data reference to its
-		// bytes does not make them data. Function references own two bytes
-		// and keep their type.
+		// An execution hint or an earlier known entry takes priority over
+		// inferred data. Function references own two bytes and keep their type.
 		info.ClearType(program.DataOffset)
 		dis.offsetsParsed.Remove(address)
 		dis.offsetsToParseAdded.Remove(address)
@@ -375,17 +379,8 @@ func (dis *Disasm) followSpeculativeCode(ctx context.Context) error {
 	if len(dis.speculative) == 0 {
 		return nil
 	}
-	dis.protectedOperands = set.New[uint16]()
+	dis.protectParsedOperands()
 	defer func() { dis.protectedOperands = nil }()
-	for address := range dis.offsetsParsed {
-		info := dis.mapper.OffsetInfo(address)
-		if info == nil || info.Code == "" {
-			continue
-		}
-		for i := 1; i < len(info.Data); i++ {
-			dis.protectedOperands.Add(address + uint16(i))
-		}
-	}
 	for _, address := range dis.speculative {
 		info := dis.mapper.OffsetInfo(address)
 		if info == nil || info.CodeHint == program.DataOffset ||
@@ -488,6 +483,7 @@ func (vd viewDiscovery) matches(view mapper.View, stops []uint16) bool {
 	return vd.view.Mapping == view.Mapping && vd.view.State == view.State &&
 		slices.Equal(vd.view.Entries, view.Entries) && slices.Equal(vd.view.Calls, view.Calls) &&
 		slices.Equal(vd.view.Hints, view.Hints) && slices.Equal(vd.view.Speculative, view.Speculative) &&
+		slices.Equal(vd.view.Retained, view.Retained) &&
 		slices.Equal(vd.stops, stops)
 }
 

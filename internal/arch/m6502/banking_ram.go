@@ -7,12 +7,14 @@ import (
 
 // ramConstants keeps up to eight zero-page values in address order.
 // Values can be constants or references to CPU registers at function entry.
-// When the array is full, a new address clears the old values. A call starts
-// with no RAM values. The written bits record all possible writes, including
-// writes with unknown values.
+// When the array is full, a new address clears the old values. A call gets
+// only the RAM inputs that it reads. The written bits record all possible
+// writes, including writes with unknown values. The supplied bits include
+// unknown inputs, so that an unknown value does not cause repeated requests.
 type ramConstants struct {
-	values  [8]ramConstant
-	written [4]uint64
+	values   [8]ramConstant
+	written  [4]uint64
+	supplied ramInputs
 }
 
 type ramConstant struct {
@@ -72,6 +74,7 @@ func (ram *ramConstants) join(other ramConstants) ramConstants {
 	}
 	for i := range result.written {
 		result.written[i] = ram.written[i] | other.written[i]
+		result.supplied[i] = ram.supplied[i] & other.supplied[i]
 	}
 	return result
 }
@@ -93,6 +96,7 @@ func (ram *ramConstants) afterCall(exit ramConstants) ramConstants {
 	for i := range result.written {
 		result.written[i] = ram.written[i] | exit.written[i]
 	}
+	result.supplied = ram.supplied
 	return result
 }
 
@@ -109,12 +113,7 @@ func (regs registers) readMemory(mem *mapper.Mapper, state mapper.Snapshot, addr
 }
 
 func (ins flowInstruction) applyRAM(regs registers) ramConstants {
-	if ins.op.Addressing == cpu6502.AccumulatorAddressing {
-		return regs.ram
-	}
-	if !ins.op.WritesMemory(cpu6502.MemoryWriteInstructions) &&
-		!ins.op.ReadWritesMemory(cpu6502.MemoryReadWriteInstructions) {
-
+	if !ins.writesRAM() {
 		return regs.ram
 	}
 	address, known := ins.address(regs)
@@ -126,6 +125,20 @@ func (ins flowInstruction) applyRAM(regs registers) ramConstants {
 		regs.ram.write(byte(address), value)
 	}
 	return regs.ram
+}
+
+// writesRAM excludes accumulator operations that only read their operand.
+// The shared read/write category also includes ADC, SBC, ORA, and EOR.
+func (ins flowInstruction) writesRAM() bool {
+	if ins.op.Addressing == cpu6502.AccumulatorAddressing {
+		return false
+	}
+	switch ins.op.Instruction.Name {
+	case cpu6502.AdcName, cpu6502.SbcName, cpu6502.OraName, cpu6502.EorName:
+		return false
+	}
+	return ins.op.WritesMemory(cpu6502.MemoryWriteInstructions) ||
+		ins.op.ReadWritesMemory(cpu6502.MemoryReadWriteInstructions)
 }
 
 // indirectAddress resolves an indexed pointer in zero page. Pointer-byte

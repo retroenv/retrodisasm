@@ -24,6 +24,11 @@ func TestRAMCallWriteEffects(t *testing.T) {
 		{name: "unknown indirect write", opcode: 0x91, address: 0x14},
 		{name: "memory increment", opcode: 0xe6, address: 0x14, keepOther: true},
 		{name: "accumulator shift", opcode: 0x0a, keepTarget: true, keepOther: true},
+		{name: "add", opcode: 0x65, address: 0x14, keepTarget: true, keepOther: true},
+		{name: "subtract", opcode: 0xe5, address: 0x14, keepTarget: true, keepOther: true},
+		{name: "or", opcode: 0x05, address: 0x14, keepTarget: true, keepOther: true},
+		{name: "xor", opcode: 0x45, address: 0x14, keepTarget: true, keepOther: true},
+		{name: "unknown indexed read", opcode: 0x75, address: 0x14, keepTarget: true, keepOther: true},
 		{name: "unofficial instruction", opcode: 0x1a},
 	} {
 		t.Run(test.name, func(t *testing.T) {

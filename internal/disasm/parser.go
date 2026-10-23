@@ -37,6 +37,7 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 			Mapped:  dis.mapper.MappedBank(from),
 			Address: from,
 			Index:   dis.mapper.MappedBankIndex(from),
+			Table:   currentInstruction == nil,
 		}
 		bankRef.ID = bankRef.Mapped.ID()
 		offsetInfo.BranchFrom = append(offsetInfo.BranchFrom, bankRef)

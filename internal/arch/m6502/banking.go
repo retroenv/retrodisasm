@@ -99,6 +99,7 @@ type returnSite struct {
 // discovery, so that the exploration order does not depend on map order.
 type callSummary struct {
 	entry     uint16
+	ramInputs ramInputs
 	returnPC  uint16
 	callers   []returnSite
 	callerSet set.Set[returnSite]
@@ -161,6 +162,10 @@ type stopKey struct {
 // a function only grow, so that each function is analyzed for a small number
 // of entry states.
 //
+// Short bank helpers and indirect addresses can request zero-page inputs
+// from callers. Requests also pass through nested calls. The RAM cache and
+// the number of input variants bound these function analyses.
+//
 // Code that needs an inherited mapper register, to read an instruction or to
 // know the effect of a register write, does not make the function depend on
 // it. The path is suspended, and the callers supply their values. Callers that
@@ -219,6 +224,9 @@ type mappingExplorer struct {
 	deferredDone int              // deferred code before this index was resolved in all modes
 	functions    map[uint16][]int // contexts of each function entry
 	needs        map[uint16]dependency
+	ramNeeds     map[uint16]ramInputs
+	ramVariants  map[callKey]int
+	ramHelpers   map[callEntry]codeProbe
 	limited      bool
 }
 
@@ -243,6 +251,9 @@ func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopA
 		stateCounts:      make(map[widenKey]int),
 		functions:        make(map[uint16][]int),
 		needs:            make(map[uint16]dependency),
+		ramNeeds:         make(map[uint16]ramInputs),
+		ramVariants:      make(map[callKey]int),
+		ramHelpers:       make(map[callEntry]codeProbe),
 	}
 }
 
@@ -316,7 +327,9 @@ func (ex *mappingExplorer) step(work flowWork) {
 	}
 
 	hint := ex.codeHint(loc.pc)
-	if ex.stopAtUnofficial && stopAtUnofficialInstruction(ins.op.Instruction, loc.branch, hint) {
+	if !ex.currentRAMInputs(loc.context) ||
+		ex.stopAtUnofficial && stopAtUnofficialInstruction(ins.op.Instruction, loc.branch, hint) {
+
 		return
 	}
 	if ex.isCallEntry(loc) {
@@ -327,8 +340,7 @@ func (ex *mappingExplorer) step(work flowWork) {
 	next.pc += uint16(ins.size)
 	next.branch = false
 
-	if needs := ins.indirectCPUDepends(work.registers); needs != 0 {
-		ex.depend(loc.context, needs)
+	if ex.requireInputs(work, ins) {
 		return
 	}
 
@@ -649,11 +661,8 @@ func (ex *mappingExplorer) call(loc flowLocation, returnPC, target uint16, regs 
 func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 	needs := ex.needs[target]
 	state := ex.mem.Inherit(site.state, uint8(needs))
-	regs, missing := inheritRegisters(site.registers, needs)
-	// The caller must supply the values that it inherits itself.
-	missing |= mapperDependency(site.state.Inherited() & uint8(needs))
-	if missing != 0 {
-		ex.depend(site.context, missing)
+	regs, ready := ex.callRegisters(target, site)
+	if !ready {
 		return
 	}
 
@@ -670,6 +679,8 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 		key.registers = regs
 		key.returnPC = site.pc
 	}
+	key = ex.widenRAMInputs(key)
+	regs = key.registers
 	id, ok := ex.contexts[key]
 	if !ok {
 		id = len(ex.summaries)
@@ -677,6 +688,7 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 		ex.functions[target] = append(ex.functions[target], id)
 		ex.summaries = append(ex.summaries, &callSummary{
 			entry:     target,
+			ramInputs: regs.ram.supplied,
 			returnPC:  key.returnPC,
 			callerSet: set.New[returnSite](),
 			exits:     make(map[mapper.Snapshot]registers),

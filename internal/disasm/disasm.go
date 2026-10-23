@@ -120,6 +120,9 @@ type Disasm struct {
 	// emulated are the code starts that an emulator executed. The analysis
 	// follows them after the code that it reaches from the other entries.
 	emulated []uint16
+	// Retained starts come from earlier exploration rounds. They fill gaps
+	// after the current entries and do not split their instructions.
+	retained []uint16
 	// Speculative starts are parsed after other entries. Protected operands
 	// belong to the code parsed before these starts.
 	speculative       []uint16

@@ -34,6 +34,7 @@ type BankReference struct {
 	Address uint16     // address in the bank
 	ID      int        // bank ID
 	Index   uint16     // index in the bank
+	Table   bool       // true for a source in an address table
 }
 
 // Mapper provides a mapper manager interface for architecture code.

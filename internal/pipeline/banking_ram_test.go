@@ -64,3 +64,35 @@ func TestCopiedBankPointerOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestCallerRAMBankInputsOutput(t *testing.T) {
+	for _, format := range []string{"ca65", "asm6", "nesasm", "retroasm"} {
+		t.Run(format, func(t *testing.T) {
+			cart := cartridge.New()
+			cart.Mapper = 66
+			cart.PRG = make([]byte, 0x20000)
+			cart.CHR = nil
+			for bank := range 4 {
+				base := bank * 0x8000
+				copy(cart.PRG[base+0x7000:], []byte{
+					0xa9, 8, 0x85, 0x17, 0xa9, 0x80, 0x85, 0x18,
+					0xa9, 0, 0x85, 0xf9, 0xa9, 8, 0x85, 0xf2,
+					0x20, 0, 0xf1, 0x6c, 0x17, 0,
+				})
+				copy(cart.PRG[base+0x7100:], []byte{
+					0xa5, 0xf2, 0x0a, 0x0a, 0x05, 0xf9, 0xa8,
+					0xb9, 0, 0xf2, 0x99, 0, 0xf2, 0x60,
+				})
+				cart.PRG[base+0x7220] = 0x20
+				copy(cart.PRG[base+8:], []byte{0xa9, byte(bank), 0x60})
+				copy(cart.PRG[base+0x7ffc:], []byte{0, 0xf0})
+			}
+			app, opts, _ := disassembleBanked(t, cart, format, false)
+			assert.Equal(t, "lda #$02", app.PRG[2].Offsets[8].Code)
+			assert.Equal(t, "", app.PRG[3].Offsets[8].Code)
+			t.Run("reassembly", func(t *testing.T) {
+				verifyBankedOutput(t, format, opts, cart, app)
+			})
+		})
+	}
+}
