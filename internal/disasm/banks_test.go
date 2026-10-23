@@ -65,6 +65,44 @@ func TestMappingTraceStopsAtUnofficial(t *testing.T) {
 	}
 }
 
+func TestMappingCallReturnsToSelectedBank(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	// The function in fixed ROM selects bank 1 before it returns to $8003.
+	copy(cart.PRG, []byte{0x20, 0, 0xe1, 0x20, 0x10, 0x80, 0x60})
+	copy(cart.PRG[0x2003:], []byte{0xa9, 0x42, 0x60})
+	copy(cart.PRG[0xe100:], []byte{0xa9, 1, 0x8d, 0, 0xa0, 0x60})
+	copy(cart.PRG[0xe000:], []byte{0xa9, 0, 0x8d, 0, 0xa0, 0x4c, 0, 0x80})
+	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	app, err := dis.analyzeMappings(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "lda #$42", app.PRG[1].Offsets[3].Code)
+	assert.False(t, app.PRG[0].Offsets[3].IsType(program.CodeOffset|program.CodeAsData))
+	assert.False(t, app.PRG[0].Offsets[0x10].IsType(program.CodeOffset|program.CodeAsData))
+}
+
+func TestMappingFixedCodeCallsSelectedBank(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	// The return stays in fixed ROM, but its next call uses the new bank.
+	copy(cart.PRG, []byte{0x4c, 0, 0xe1})
+	copy(cart.PRG[0x2010:], []byte{0xa9, 0x42, 0x60})
+	copy(cart.PRG[0xe100:], []byte{0x20, 0, 0xe2, 0x20, 0x10, 0x80, 0x60})
+	copy(cart.PRG[0xe200:], []byte{0xa9, 1, 0x8d, 0, 0xa0, 0x60})
+	copy(cart.PRG[0xe000:], []byte{0xa9, 0, 0x8d, 0, 0xa0, 0x4c, 0, 0x80})
+	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	app, err := dis.analyzeMappings(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "lda #$42", app.PRG[1].Offsets[0x10].Code)
+	assert.False(t, app.PRG[0].Offsets[0x10].IsType(program.CodeOffset|program.CodeAsData))
+}
+
 func TestMappingHintsDiscoverMMC3Mode(t *testing.T) {
 	// Code outside the vector paths must discover the same bank switch as a
 	// vector entry. Operands must not become independent exploration roots.

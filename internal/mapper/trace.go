@@ -37,9 +37,10 @@ type Entry struct {
 	Address uint16
 }
 
-// Stop is a mapper register write. The static analysis must not continue
-// after it if the write changes a window that the analysis maps. Windows has
-// bit n set for the 8 KiB CPU window at n*$2000.
+// Stop is a mapper register write or a call that returns into another bank.
+// The static analysis must not continue after it if it changes a window
+// that the analysis maps. Windows has bit n set for the 8 KiB CPU window at
+// n*$2000.
 type Stop struct {
 	Physical int
 	Address  uint16

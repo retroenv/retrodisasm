@@ -111,7 +111,8 @@ type Disasm struct {
 	cdlFlags        []codedatalog.PrgFlag
 	// explored holds the instructions that the mapping exploration decoded,
 	// by ROM offset and CPU address. It is nil if no exploration ran.
-	explored set.Set[uint64]
+	explored            set.Set[uint64]
+	explorationComplete bool
 	// explorationEntries are branch destinations that the mapping explorer
 	// did not reach, for example through jump tables. The explorer explores
 	// them in the next round.

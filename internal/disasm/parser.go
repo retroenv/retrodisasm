@@ -43,6 +43,9 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 		offsetInfo.BranchFrom = append(offsetInfo.BranchFrom, bankRef)
 		dis.branchDestinations.Add(address)
 	}
+	if !dis.followsExploredFlow(address, from, currentInstruction, isABranchDestination) {
+		return
+	}
 
 	if dis.offsetsToParseAdded.Contains(address) {
 		return
@@ -63,6 +66,15 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 // DeleteFunctionReturnToParse deletes a function return address from the list of addresses to parse.
 func (dis *Disasm) DeleteFunctionReturnToParse(address uint16) {
 	dis.functionReturnsToParseAdded.Remove(address)
+}
+
+// followsExploredFlow checks direct branches against the mapped instructions.
+// Keep the branch label when the destination does not hold code in this view.
+func (dis *Disasm) followsExploredFlow(address, from uint16, current instruction.Instruction, branch bool) bool {
+	if !dis.explorationComplete || current == nil || !branch {
+		return true
+	}
+	return !dis.isExplored(from) || dis.isExplored(address)
 }
 
 // addExplorationEntry records a branch destination for the mapping explorer

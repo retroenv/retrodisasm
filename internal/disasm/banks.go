@@ -299,6 +299,7 @@ func (dis *Disasm) newViewAnalysis(view mapper.View, index *explorationIndex, st
 	}
 
 	next.explored = index.code
+	next.explorationComplete = index.complete
 	next.mappingStops = set.NewFromSlice(stops)
 	next.executed = dis.executed
 	for _, address := range view.Calls {
@@ -413,16 +414,18 @@ type explorationKey struct {
 }
 
 // explorationIndex holds the instructions that the exploration decoded, by
-// ROM offset and CPU address, and the mapper writes.
+// ROM offset and CPU address, and the bank changes that stop static flow.
 type explorationIndex struct {
-	code  set.Set[uint64]
-	stops []mapper.Stop
+	code     set.Set[uint64]
+	stops    []mapper.Stop
+	complete bool
 }
 
 func newExplorationIndex(exploration mapper.Exploration) *explorationIndex {
 	index := &explorationIndex{
-		code:  set.New[uint64](),
-		stops: exploration.Stops,
+		code:     set.New[uint64](),
+		stops:    exploration.Stops,
+		complete: !exploration.Limited,
 	}
 	for _, view := range exploration.Views {
 		for _, address := range view.Code {

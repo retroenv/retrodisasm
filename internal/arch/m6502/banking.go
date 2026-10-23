@@ -130,7 +130,7 @@ type mappingTrace struct {
 	staticStores set.Set[uint16]
 }
 
-// stopKey identifies a mapper write instruction by its ROM offset and CPU address.
+// stopKey identifies a mapper write or call by its ROM offset and CPU address.
 type stopKey struct {
 	physical int
 	address  uint16
@@ -184,6 +184,8 @@ type mappingExplorer struct {
 	views *mapper.ViewBuilder
 	marks map[callEntry]mapper.LocationKind // entries and calls of the static analysis
 	stops map[stopKey]uint8                 // windows that each mapper write changes
+	// returnStops holds a window only if all observed returns change its bank.
+	returnStops map[stopKey]uint8
 
 	callTarget set.Set[uint16] // functions that a jsr calls
 
@@ -220,6 +222,7 @@ func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopA
 		views:            mem.NewViewBuilder(),
 		marks:            make(map[callEntry]mapper.LocationKind),
 		stops:            make(map[stopKey]uint8),
+		returnStops:      make(map[stopKey]uint8),
 		callTarget:       set.New[uint16](),
 		contexts:         make(map[callKey]int),
 		demands:          make(map[int][]demand),
@@ -764,12 +767,38 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit mapper.Snapshot, regs 
 		return
 	}
 	state := ex.mem.ForgetGuesses(ex.mem.Compose(site.state, exit), site.pc)
+	ex.addReturnStop(site, state)
 	ex.mark(state, site.pc, mapper.EntryLocation)
 	ex.enqueue(flowLocation{
 		context: site.context,
 		state:   state,
 		pc:      site.pc,
 	}, composeRegisters(site.registers, regs))
+}
+
+// addReturnStop records a call that returns into another physical bank.
+// An unknown return bank or a return to the old bank keeps the continuation.
+func (ex *mappingExplorer) addReturnStop(site returnSite, state mapper.Snapshot) {
+	before := ex.views.Mapping(site.state)
+	address := site.pc - 3
+	physical, ok := before.Physical(address)
+	if !ok {
+		return
+	}
+	key := stopKey{
+		physical: physical,
+		address:  address,
+	}
+	window := site.pc / windowSize
+	after := ex.views.Mapping(state)
+	var changed uint8
+	if before[window] >= 0 && after[window] >= 0 && before[window] != after[window] {
+		changed = 1 << window
+	}
+	if previous, exists := ex.returnStops[key]; exists {
+		changed &= previous
+	}
+	ex.returnStops[key] = changed
 }
 
 func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, address uint16, value knownByte) {
@@ -1103,7 +1132,11 @@ func (ex *mappingExplorer) results() mapper.Exploration {
 	// changes no window is no stop.
 	var stops []mapper.Stop
 	if !ex.limited {
-		for key, windows := range ex.stops {
+		changes := maps.Clone(ex.stops)
+		for key, windows := range ex.returnStops {
+			changes[key] |= windows
+		}
+		for key, windows := range changes {
 			if windows == 0 {
 				continue
 			}
