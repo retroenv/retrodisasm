@@ -45,6 +45,34 @@ func TestRunRecordsStarts(t *testing.T) {
 	assert.Equal(t, []int{1, 3, 5, 6, 9, 10}, result.Operands)
 }
 
+func TestRunRecordsGxROMBankChange(t *testing.T) {
+	cart := cartridge.New()
+	cart.Mapper = 66
+	cart.PRG = make([]byte, 0x10000)
+	cart.CHR = make([]byte, 0x2000)
+	copy(cart.PRG, []byte{0xa9, 0x10, 0x8d, 0xf0, 0xff})
+	copy(cart.PRG[0x8005:], []byte{0x4c, 0, 0x81})
+	copy(cart.PRG[0x8100:], []byte{0xe8, 0x4c, 0, 0x81})
+	for _, base := range []int{0, 0x8000} {
+		// The ROM value permits the write on boards with bus conflicts.
+		cart.PRG[base+0x7ff0] = 0xff
+		copy(cart.PRG[base+0x7ffa:], []byte{0, 0x81, 0, 0x80, 0, 0x81})
+	}
+	result, err := Run(t.Context(), cart, Options{
+		Frames:  2,
+		Timeout: time.Minute,
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, []int{0, 2, 0x8005, 0x8100, 0x8101}, result.Code)
+	found := false
+	for _, start := range result.Starts {
+		if start.Address == 0x8005 && start.Mapping[4] == 0x8000 {
+			found = true
+		}
+	}
+	assert.True(t, found)
+}
+
 func TestInputScriptsAreValid(t *testing.T) {
 	// The emulator accepts only events in increasing frame order before the
 	// last frame. The menu and random scripts press Start only in the menus.

@@ -126,6 +126,7 @@ func (ar *Arch6502) checkForJumpEngineCall(address uint16, offsetInfo *offset.Di
 	}
 
 	destination := binary.LittleEndian.Uint16(opcodes)
+	ar.followCallerSplitTable(address, destination, offsetInfo)
 	if err := ar.jumpEngine.HandleJumpEngineDestination(address, destination, ar.codeBaseAddress); err != nil {
 		return fmt.Errorf("handling jump engine destination: %w", err)
 	}

@@ -302,14 +302,7 @@ func readFlowInstruction(mem *mapper.Mapper, state mapper.Snapshot, address uint
 
 	ins := flowInstruction{
 		op:   op,
-		size: 2,
-	}
-
-	switch op.Addressing {
-	case cpu6502.ImpliedAddressing, cpu6502.AccumulatorAddressing:
-		ins.size = 1
-	case cpu6502.AbsoluteAddressing, cpu6502.AbsoluteXAddressing, cpu6502.AbsoluteYAddressing, cpu6502.IndirectAddressing:
-		ins.size = 3
+		size: flowInstructionSize(op),
 	}
 
 	if int(address)+ins.size > cpu6502.InterruptVectorStartAddress {
@@ -325,6 +318,17 @@ func readFlowInstruction(mem *mapper.Mapper, state mapper.Snapshot, address uint
 	}
 
 	return ins, true
+}
+
+func flowInstructionSize(op cpu6502.Opcode) int {
+	switch op.Addressing {
+	case cpu6502.ImpliedAddressing, cpu6502.AccumulatorAddressing:
+		return 1
+	case cpu6502.AbsoluteAddressing, cpu6502.AbsoluteXAddressing, cpu6502.AbsoluteYAddressing, cpu6502.IndirectAddressing:
+		return 3
+	default:
+		return 2
+	}
 }
 
 // fullyKnown returns a value with all bits known.

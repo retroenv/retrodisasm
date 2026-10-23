@@ -17,7 +17,7 @@ has no model.
 GxROM keeps all four 8 KiB CPU windows in the same 32 KiB bank. The low CHR
 bits do not change PRG. The analysis checks both the written value and the
 bus-conflict value. It does not support oversized GxROM boards above 128 KiB.
-The current emulator dependency does not provide GxROM emulation hints.
+The emulator dependency supports GxROM emulation hints.
 
 MMC2 and MMC4 use the low four bits of the PRG register. CHR latch reads and
 CHR register writes do not change PRG mappings. The selected PRG bank is unknown
@@ -102,6 +102,14 @@ analysis checks that two indexed loads write the two bytes of the jump
 pointer. Both loads must use the same index register. The distance between
 the arrays limits the scan to at most 256 entries. A code byte or an invalid
 target ends the scan. The arrays remain byte data in the output.
+
+A caller can put these pointer bytes in RAM or CPU registers for a short
+helper. The helper must end with an indirect jump and keep the return
+address. The analysis follows loads, transfers, and direct RAM stores across
+the call. It checks that the index has the same value for both table loads.
+A branch or an unknown operation discards earlier caller sources. Helpers
+cannot branch or write the stack or mapper registers.
+CPU RAM mirrors and the indirect-jump page wrap are included.
 
 An RTS dispatcher can load a high byte, push it, load a low byte, push it,
 and execute `RTS`. Both loads must use the same X or Y index. The analysis

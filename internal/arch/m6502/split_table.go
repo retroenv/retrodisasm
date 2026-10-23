@@ -94,13 +94,20 @@ func splitTableSources(code []byte, pointer uint16) (splitJumpTable, bool) {
 		first, second = second, first
 		dest1, dest2 = dest2, dest1
 	}
-	count := max(first, second) - min(first, second)
-	if dest1 != pointer || dest2 != highPointer || count < 2 || count > 256 {
+	if dest1 != pointer || dest2 != highPointer {
+		return splitJumpTable{}, false
+	}
+	return splitTableRanges(first, second)
+}
+
+func splitTableRanges(low, high uint16) (splitJumpTable, bool) {
+	count := max(low, high) - min(low, high)
+	if count < 2 || count > 256 {
 		return splitJumpTable{}, false
 	}
 	return splitJumpTable{
-		low:   first,
-		high:  second,
+		low:   low,
+		high:  high,
 		count: count,
 	}, true
 }

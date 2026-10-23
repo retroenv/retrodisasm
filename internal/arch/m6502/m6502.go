@@ -95,6 +95,7 @@ type Arch6502 struct {
 	// exploredEntries is set for the analysis of a bank view. The mapping
 	// exploration supplies its entry points, also the interrupt handlers.
 	exploredEntries bool
+	tableHelpers    map[callTableKey]callTableHelper
 }
 
 // New returns a new 6502 architecture configuration.
