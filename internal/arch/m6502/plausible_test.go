@@ -114,6 +114,27 @@ func TestPlausibleCodeRejectsLongPointerDataPrefix(t *testing.T) {
 	assertPlausibleCode(t, data, nil, false)
 }
 
+func TestPlausibleCodeKeepsBankResultsSeparate(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	copy(cart.PRG, []byte{0xa9, 1, 0x60})
+	copy(cart.PRG[0x2000:], []byte{0x02})
+	mem, err := mapper.New(&Arch6502{}, cart)
+	assert.NoError(t, err)
+	code, handled := mem.Write(mem.PowerOn(), 0xa000, 0)
+	assert.True(t, handled)
+	data, handled := mem.Write(code, 0xa000, 1)
+	assert.True(t, handled)
+	ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
+	for range 2 {
+		assert.True(t, ex.plausibleCode(code, 0x8000))
+		assert.False(t, ex.plausibleCode(data, 0x8000))
+		assert.False(t, ex.plausibleCode(code, 0x8003))
+	}
+}
+
 func assertPlausibleCode(t *testing.T, entry, target []byte, want bool) {
 	t.Helper()
 	cart := &cartridge.Cartridge{

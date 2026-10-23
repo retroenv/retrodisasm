@@ -31,6 +31,10 @@ The results are grouped by physical bank and CPU origin, so identical vector
 addresses in different banks do not hide code. A view maps another CPU window
 only when its explored states agree on that window. Calls that return into a
 different bank stop the continuation in the old bank.
+Functions keep the caller's bank registers until a mapper write changes them.
+If a state merge removes a bank value, the analysis requests that value from
+the callers again. Guessed banks use a bounded code check before they add
+new entry points.
 
 Each exploration round has a limit of 1,048,576 control-flow locations. If this
 limit is reached, the tool logs a warning and uses the results found so far.

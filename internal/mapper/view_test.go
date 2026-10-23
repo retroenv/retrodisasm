@@ -81,3 +81,43 @@ func TestResolveBoundMarksUnknownCallerBanksAsGuesses(t *testing.T) {
 	assert.True(t, handled)
 	assert.Equal(t, []Snapshot{known}, mem.ResolveBound(known, 0x8000, 1))
 }
+
+func TestForgetGuessesKeepsCallerRegister(t *testing.T) {
+	mem := latchMapper(t, 9, 0x20000)
+	caller := mem.ResolveGuess(mem.PowerOn(), 0x8000)[2]
+	bound := mem.Bind(mem.Inherit(caller, 0), caller, 1)
+	forgotten := mem.ForgetGuesses(bound, 0xe000)
+	assert.Equal(t, uint8(1), forgotten.Inherited())
+	assert.Equal(t, caller, mem.Compose(caller, forgotten))
+	assert.Equal(t, bound, mem.ForgetGuesses(bound, 0x8000))
+
+	// A guess with no caller dependency becomes an unknown value.
+	assert.Equal(t, mem.PowerOn(), mem.ForgetGuesses(caller, 0xe000))
+	// A write replaces the caller's value and must survive a return.
+	written, handled := mem.Write(bound, 0xa000, 3)
+	assert.True(t, handled)
+	assert.Equal(t, written, mem.ForgetGuesses(written, 0xe000))
+	assert.Equal(t, written, mem.Compose(caller, written))
+}
+
+func TestWidenKeepsCallerRegister(t *testing.T) {
+	mem := latchMapper(t, 9, 0x20000)
+	caller, handled := mem.Write(mem.PowerOn(), 0xa000, 2)
+	assert.True(t, handled)
+	other, handled := mem.Write(caller, 0xa000, 3)
+	assert.True(t, handled)
+	entry := mem.Inherit(caller, 0)
+	left := mem.Bind(entry, caller, 1)
+	right := mem.Bind(entry, other, 1)
+	for _, pair := range [][2]Snapshot{{left, right}, {left, entry}, {entry, right}} {
+		joined := mem.Widen(pair[0], pair[1])
+		assert.Equal(t, entry, joined)
+		assert.Equal(t, joined, mem.Widen(pair[1], pair[0]))
+		assert.Equal(t, caller, mem.Compose(caller, joined))
+		assert.Equal(t, other, mem.Compose(other, joined))
+	}
+
+	// If one path writes the register, its value is not always inherited.
+	assert.Equal(t, mem.PowerOn(), mem.Widen(left, other))
+	assert.Equal(t, mem.PowerOn(), mem.Widen(other, left))
+}

@@ -67,6 +67,9 @@ type callEntry struct {
 	pc    uint16
 }
 
+// codeProbe stores both successful and failed code checks.
+type codeProbe bool
+
 // callKey identifies one analysis of a function. Callers with equal entry
 // registers share the analysis and receive all of its exits.
 type callKey struct {
@@ -180,6 +183,7 @@ type mappingExplorer struct {
 	seen    map[flowLocation]registers
 	traces  map[mapper.Mapping]*mappingTrace
 	pending []flowWork
+	probes  map[callEntry]codeProbe // ROM and mapper state do not change during a probe
 
 	views *mapper.ViewBuilder
 	marks map[callEntry]mapper.LocationKind // entries and calls of the static analysis
@@ -218,6 +222,7 @@ func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopA
 		hints:            hints,
 		stopAtUnofficial: stopAtUnofficial,
 		seen:             make(map[flowLocation]registers),
+		probes:           make(map[callEntry]codeProbe),
 		traces:           make(map[mapper.Mapping]*mappingTrace),
 		views:            mem.NewViewBuilder(),
 		marks:            make(map[callEntry]mapper.LocationKind),
@@ -448,7 +453,18 @@ func (ex *mappingExplorer) isCallEntry(loc flowLocation) bool {
 // unofficial instructions, BRK, and absolute addresses that programs do not
 // use. Data that is read as code commonly contains such instructions.
 func (ex *mappingExplorer) plausibleCode(state mapper.Snapshot, pc uint16) bool {
-	return ex.plausiblePath(state, pc, set.New[uint16]())
+	key := callEntry{
+		state: state,
+		pc:    pc,
+	}
+	if plausible, ok := ex.probes[key]; ok {
+		return bool(plausible)
+	}
+	plausible := ex.plausiblePath(state, pc, set.New[uint16]())
+	if len(ex.probes) < mappingLocationLimit {
+		ex.probes[key] = codeProbe(plausible)
+	}
+	return plausible
 }
 
 // plausiblePath shares one instruction budget with all branch paths.
@@ -703,14 +719,42 @@ func (ex *mappingExplorer) serve(site returnSite, d demand) {
 	}
 
 	pc := d.location.pc
-	candidates := ex.mem.ResolveBound(state, pc, needs)
-	if _, mapped := ex.mem.ReadSnapshot(state, pc); !mapped {
-		candidates = ex.guess(candidates, d.location)
+	if _, known := ex.mem.ReadSnapshot(state.WithoutGuesses(), pc); known {
+		// Execute a known bank before widening again. Otherwise the same
+		// demand can repeat without decoding this caller's instruction.
+		// Guessed banks still use widening to bound speculative paths.
+		d.location.state = state
+		ex.enqueueResolved(d.location, d.registers)
+		return
 	}
+	if _, mapped := ex.mem.ReadSnapshot(state, pc); mapped {
+		d.location.state = state
+		if !ex.losesWidenedMapping(d.location) {
+			ex.enqueue(d.location, d.registers)
+			return
+		}
+	}
+	candidates := ex.guess(ex.mem.ResolveBound(state, pc, needs), d.location)
 	for _, candidate := range candidates {
 		d.location.state = candidate
 		ex.enqueue(d.location, d.registers)
 	}
+}
+
+// losesWidenedMapping reports whether the state merge would unmap this
+// instruction. A plausible guessed entry must remain available to the
+// static analysis when the exploration cannot decode it.
+func (ex *mappingExplorer) losesWidenedMapping(loc flowLocation) bool {
+	key := widenKey{
+		context: loc.context,
+		pc:      loc.pc,
+	}
+	state, ok := ex.widened[key]
+	if !ok {
+		return false
+	}
+	_, mapped := ex.mem.ReadSnapshot(ex.mem.Widen(state, loc.state), loc.pc)
+	return !mapped
 }
 
 // depend adds values that the function of a call context needs from its
@@ -876,7 +920,15 @@ func (ex *mappingExplorer) enqueue(loc flowLocation, regs registers) {
 		return
 	}
 	loc = ex.widen(loc)
+	ex.enqueueResolved(loc, regs)
+}
 
+// enqueueResolved records a state after widening or after a caller supplies
+// the values that a widened state needs. Equal work is not repeated.
+func (ex *mappingExplorer) enqueueResolved(loc flowLocation, regs registers) {
+	if !ex.isExecutable(loc.pc) {
+		return
+	}
 	if previous, ok := ex.seen[loc]; ok {
 		regs = joinRegisters(previous, regs)
 		if regs == previous {

@@ -92,12 +92,15 @@ func (m *Mapper) ResolveState(state Snapshot, address uint16) []Snapshot {
 }
 
 // Widen returns the join of two states. A register keeps its value if both
-// states have the same value. Other registers are unknown.
+// states have the same value. Other registers are unknown. If both values
+// came from the caller, the register still inherits the caller's value.
 func (m *Mapper) Widen(a, b Snapshot) Snapshot {
 	for register := range len(a.registers) {
 		bit := uint8(1) << register
 		if a.registers[register] != b.registers[register] || (a.unknown^b.unknown|a.inherited^b.inherited)&bit != 0 {
+			inherited := (a.inherited | a.bound) & (b.inherited | b.bound) & bit
 			a = a.withUnknown(register)
+			a.inherited |= inherited
 			continue
 		}
 		a.bound &= b.bound | ^bit
@@ -118,14 +121,17 @@ func (m *Mapper) ResolveGuess(state Snapshot, address uint16) []Snapshot {
 
 // ForgetGuesses returns the state with unknown values in place of the
 // guessed registers that do not select the window of the address. A guess
-// only holds the bank of the code that runs in its window.
+// only holds the bank of the code that runs in its window. A bound guess
+// becomes inherited, because the function did not change that register.
 func (m *Mapper) ForgetGuesses(state Snapshot, address uint16) Snapshot {
 	for register := range len(state.registers) {
 		if state.guessed&(1<<register) == 0 {
 			continue
 		}
 		if _, mapped := m.ReadSnapshot(state.withUnknown(register), address); mapped {
+			inherited := state.bound & (1 << register)
 			state = state.withUnknown(register)
+			state.inherited |= inherited
 		}
 	}
 	return state
