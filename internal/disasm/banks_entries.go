@@ -38,7 +38,7 @@ func (rounds *mappingRounds) retainEntries(exploration *mapper.Exploration) {
 	}
 }
 
-// retainEntries keeps known entries from earlier rounds of the same view.
+// retainEntries keeps entries from earlier rounds of the same view.
 // Additional seeds can make an interrupt's shared mapper state less precise.
 // That change must not remove a previously reached entry in a known bank.
 func (vd viewDiscovery) retainEntries(view mapper.View) mapper.View {
@@ -53,5 +53,22 @@ func (vd viewDiscovery) retainEntries(view mapper.View) mapper.View {
 	}
 	slices.Sort(view.Retained)
 	view.Retained = slices.Compact(view.Retained)
+	previous := slices.Concat(vd.view.Speculative, vd.view.RetainedSpeculative)
+	view.RetainedSpeculative = retainSpeculativeEntries(view, previous)
 	return view
+}
+
+// retainSpeculativeEntries keeps earlier guesses at their original priority.
+// A current known entry must not become speculative because of an old guess.
+func retainSpeculativeEntries(view mapper.View, previous []uint16) []uint16 {
+	current := set.NewFromSlice(slices.Concat(view.KnownCode, view.Handlers, view.Entries,
+		view.Calls, view.Retained, view.Speculative))
+	var entries []uint16
+	for _, address := range slices.Concat(previous, view.RetainedSpeculative) {
+		if !current.Contains(address) {
+			entries = append(entries, address)
+		}
+	}
+	slices.Sort(entries)
+	return slices.Compact(entries)
 }

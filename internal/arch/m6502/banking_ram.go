@@ -82,9 +82,29 @@ func (ins flowInstruction) applyRAM(mem *mapper.Mapper, state mapper.Snapshot, r
 		regs.ram.write(offset, knownByte{})
 	} else if access&mapper.RAMWrite != 0 {
 		_, value, _ := ins.store(regs)
+		if ins.op.ReadWritesMemory(cpu6502.MemoryReadWriteInstructions) {
+			value = ins.modifiedMemory(regs.readMemory(mem, state, address), regs.carry)
+		}
 		regs.ram.write(offset, value)
 	}
 	return regs.ram
+}
+
+// modifiedMemory returns the value written by an official memory operation.
+// Shifts and rotations keep each bit that the inputs determine.
+func (ins flowInstruction) modifiedMemory(value, carry knownByte) knownByte {
+	switch ins.op.Instruction.Name {
+	case cpu6502.IncName:
+		return value.add(1)
+	case cpu6502.DecName:
+		return value.add(0xff)
+	case cpu6502.AslName, cpu6502.LsrName:
+		return rotateKnown(value, fullyKnown(0), ins.op.Instruction.Name == cpu6502.AslName)
+	case cpu6502.RolName, cpu6502.RorName:
+		return rotateKnown(value, carry, ins.op.Instruction.Name == cpu6502.RolName)
+	default:
+		return knownByte{}
+	}
 }
 
 // indexedWriteBase returns the address before the unknown index is added.

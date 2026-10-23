@@ -29,6 +29,8 @@ type View struct {
 	// Speculative entries come from guessed paths. They do not split code
 	// that the static analysis reaches from other entries.
 	Speculative []uint16
+	// RetainedSpeculative holds earlier guesses. Current guesses run first.
+	RetainedSpeculative []uint16
 
 	// Known is the number of instructions reached without a guessed path.
 	// Code reached through a guessed bank can be data.

@@ -130,6 +130,9 @@ type Disasm struct {
 	speculative       []uint16
 	speculativeCalls  set.Set[uint16]
 	protectedOperands set.Set[uint16]
+	// Earlier guesses fill gaps after the current speculative paths.
+	retainedSpeculative []uint16
+	historicalFlow      bool // earlier guesses do not supply new exploration entries.
 	// executed holds the instructions that an emulator executed, by ROM
 	// offset. It is nil if no emulation ran.
 	executed *executedCode

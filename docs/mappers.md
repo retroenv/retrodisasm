@@ -77,6 +77,9 @@ A path that depends on a guessed bank stays speculative across calls,
 returns, and bank changes. Later exploration rounds keep this distinction.
 These paths do not split instructions reached from known entries. A known
 path to the same address can establish it as a known entry.
+Earlier speculative entries fill gaps after the current speculative paths.
+They do not make current known entries speculative or split instructions
+that current guesses reached. They do not seed more exploration rounds.
 
 An indexed ROM read can mark a byte as data before the output parser reaches
 it as code. An explored instruction takes priority over this inferred data.
@@ -102,6 +105,11 @@ unknown index clears only the RAM addresses that it can reach. A write with
 an unknown pointer clears all tracked RAM. Stack pushes and calls clear
 tracked stack-page values because the analysis does not track the hardware
 stack pointer.
+
+Memory `INC`, `DEC`, `ASL`, `LSR`, `ROL`, and `ROR` update tracked RAM and the
+N, Z, and C flags. Increments and decrements wrap at eight bits and keep
+carry. Shifts insert a known zero. Rotations use the old carry and keep each
+bit that the inputs determine. CPU RAM mirrors use the same tracked byte.
 
 A function keeps separate analyses for up to eight combinations of requested
 CPU inputs. Further combinations use unknown values for those registers.

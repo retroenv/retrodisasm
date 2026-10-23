@@ -336,6 +336,7 @@ func (dis *Disasm) newViewAnalysis(ctx context.Context, view mapper.View, index 
 	next.emulated = view.Hints
 	next.retained = view.Retained
 	next.speculative = view.Speculative
+	next.retainedSpeculative = view.RetainedSpeculative
 	if err := next.followExecutionFlow(ctx); err != nil {
 		return nil, err
 	}
@@ -364,7 +365,12 @@ func (dis *Disasm) followCode(ctx context.Context) error {
 	if err := dis.followRetainedCode(ctx); err != nil {
 		return err
 	}
-	return dis.followSpeculativeCode(ctx)
+	if err := dis.followSpeculativeCode(ctx, dis.speculative); err != nil {
+		return err
+	}
+	dis.historicalFlow = true
+	defer func() { dis.historicalFlow = false }()
+	return dis.followSpeculativeCode(ctx, dis.retainedSpeculative)
 }
 
 func (dis *Disasm) followCodeHints(ctx context.Context, entries []uint16) error {
@@ -397,15 +403,15 @@ func (dis *Disasm) followCodeHints(ctx context.Context, entries []uint16) error 
 
 // followSpeculativeCode fills gaps without splitting instructions that the
 // other entries reached. Its branches cannot create entries in these operands.
-func (dis *Disasm) followSpeculativeCode(ctx context.Context) error {
-	if len(dis.speculative) == 0 {
+func (dis *Disasm) followSpeculativeCode(ctx context.Context, entries []uint16) error {
+	if len(entries) == 0 {
 		return nil
 	}
 	dis.speculativeFlow = true
 	defer func() { dis.speculativeFlow = false }()
 	dis.protectParsedOperands()
 	defer func() { dis.protectedOperands = nil }()
-	for _, address := range dis.speculative {
+	for _, address := range entries {
 		info := dis.mapper.OffsetInfo(address)
 		if info == nil || info.CodeHint == program.DataOffset ||
 			info.IsType(program.CodeOffset|program.CodeAsData|program.FunctionReference|program.JumpTable) {
@@ -522,6 +528,7 @@ func (vd viewDiscovery) matches(view mapper.View, stops []uint16) bool {
 		slices.Equal(vd.view.Hints, view.Hints) && slices.Equal(vd.view.Speculative, view.Speculative) &&
 		slices.Equal(vd.view.KnownCode, view.KnownCode) &&
 		slices.Equal(vd.view.Retained, view.Retained) &&
+		slices.Equal(vd.view.RetainedSpeculative, view.RetainedSpeculative) &&
 		slices.Equal(vd.stops, stops)
 }
 

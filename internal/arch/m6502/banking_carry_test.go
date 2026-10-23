@@ -149,7 +149,11 @@ func TestMemoryRotatePreservesAccumulator(t *testing.T) {
 		got := ins.apply(nil, mapper.Snapshot{}, regs)
 		assert.Equal(t, regs.a, got.a)
 		assert.Equal(t, fullyKnown(1), got.carry)
-		assert.Equal(t, knownByte{}, got.ram.read(0x10))
+		want := byte(2)
+		if opcode == 0x66 {
+			want = 0x40
+		}
+		assert.Equal(t, fullyKnown(want), got.ram.read(0x10))
 	}
 }
 

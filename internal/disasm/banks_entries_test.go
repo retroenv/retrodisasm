@@ -27,14 +27,19 @@ func TestMappingRoundKeepsKnownEntries(t *testing.T) {
 	assert.Equal(t, []uint16{0x8300}, retained.Entries)
 	assert.Equal(t, []uint16{0x8100, 0x8200}, retained.Calls)
 	assert.Equal(t, current.Speculative, retained.Speculative)
+	assert.Equal(t, []uint16{0x8400}, retained.RetainedSpeculative)
 	assert.Equal(t, []uint16{0x8100, 0x8200, 0x9f40}, current.Speculative)
 	assert.Equal(t, []uint16{0x9f40}, previous.view.Entries)
 	previous.view = retained
 	retained = previous.retainEntries(mapper.View{})
 	assert.Equal(t, []uint16{0x8100, 0x8300, 0x9f40}, retained.Retained)
+	assert.Equal(t, []uint16{0x8200, 0x8400}, retained.RetainedSpeculative)
 	assert.Empty(t, retained.Calls)
 	withoutRetained := retained
 	withoutRetained.Retained = nil
+	assert.False(t, (viewDiscovery{view: retained}).matches(withoutRetained, nil))
+	withoutRetained = retained
+	withoutRetained.RetainedSpeculative = nil
 	assert.False(t, (viewDiscovery{view: retained}).matches(withoutRetained, nil))
 }
 
@@ -75,4 +80,109 @@ func TestMappingRoundKeepsKnownHandlers(t *testing.T) {
 	assert.Equal(t, []uint16{0xe100, 0xe300}, current.Handlers)
 	assert.Equal(t, []uint16{0xe100, 0xe200}, previous.view.Handlers)
 	assert.True(t, (viewDiscovery{view: retained}).matches(retained, nil))
+}
+
+func TestMappingRoundKeepsSpeculativePriority(t *testing.T) {
+	previous := viewDiscovery{view: mapper.View{
+		Speculative: []uint16{0x8100, 0x8200, 0x8300, 0x8400, 0x8500, 0x8600, 0x8700, 0x8700},
+	}}
+	current := mapper.View{
+		KnownCode:   []uint16{0x8100},
+		Entries:     []uint16{0x8200},
+		Handlers:    []uint16{0x8300},
+		Calls:       []uint16{0x8400, 0x8500},
+		Speculative: []uint16{0x8500},
+		Retained:    []uint16{0x8600},
+	}
+	retained := previous.retainEntries(current)
+	assert.Equal(t, []uint16{0x8500}, retained.Speculative)
+	assert.Equal(t, []uint16{0x8700}, retained.RetainedSpeculative)
+	assert.Equal(t, []uint16{0x8500}, current.Speculative)
+	assert.Equal(t, current.Calls, retained.Calls)
+}
+
+func TestEarlierSpeculativeEntryKeepsStrongInstructions(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	copy(cart.PRG[0xe000:], []byte{0xa9, 0xea, 0x60})
+	copy(cart.PRG[0xe010:], []byte{0xa2, 0x42, 0x60})
+	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	previous := viewDiscovery{view: mapper.View{
+		Speculative: []uint16{0xe001, 0xe010},
+	}}
+	view := previous.retainEntries(mapper.View{
+		Bank:    7,
+		Origin:  0xe000,
+		State:   dis.mapper.PowerOn(),
+		Mapping: dis.mapper.Mapping(dis.mapper.PowerOn()),
+		Entries: []uint16{0xe000},
+	})
+	next, err := dis.newViewAnalysis(t.Context(), view, newExplorationIndex(mapper.Exploration{}), nil)
+	assert.NoError(t, err)
+	app, err := next.analyze(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "lda #$EA", app.PRG[7].Offsets[0].Code)
+	assert.Equal(t, "", app.PRG[7].Offsets[1].Code)
+	assert.Equal(t, "ldx #$42", app.PRG[7].Offsets[0x10].Code)
+	assert.False(t, next.branchDestinations.Contains(0xe001))
+}
+
+func TestEarlierGuessFollowsCurrentSpeculativeCode(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	cart.PRG[0xe000] = 0x60
+	copy(cart.PRG[0xe0ff:], []byte{0xa2, 0xa9, 0xea, 0x60})
+	copy(cart.PRG[0xe110:], []byte{0xa2, 0x42, 0x60})
+	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	previous := viewDiscovery{view: mapper.View{
+		Speculative: []uint16{0xe0ff, 0xe101, 0xe110},
+	}}
+	view := previous.retainEntries(mapper.View{
+		Bank:        7,
+		Origin:      0xe000,
+		State:       dis.mapper.PowerOn(),
+		Mapping:     dis.mapper.Mapping(dis.mapper.PowerOn()),
+		Entries:     []uint16{0xe000},
+		Speculative: []uint16{0xe100},
+	})
+	next, err := dis.newViewAnalysis(t.Context(), view, newExplorationIndex(mapper.Exploration{}), nil)
+	assert.NoError(t, err)
+	app, err := next.analyze(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "lda #$EA", app.PRG[7].Offsets[0x100].Code)
+	assert.Equal(t, "", app.PRG[7].Offsets[0x101].Code)
+	assert.Equal(t, "ldx #$42", app.PRG[7].Offsets[0x110].Code)
+}
+
+func TestEarlierGuessDoesNotSeedNewExploration(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	cart.PRG[0xe000] = 0x60
+	copy(cart.PRG[0xe100:], []byte{0x20, 0, 0x80, 0x60})
+	copy(cart.PRG[0xe200:], []byte{0x20, 0, 0x90, 0x60})
+	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	view := mapper.View{
+		Bank:                7,
+		Origin:              0xe000,
+		State:               dis.mapper.PowerOn(),
+		Mapping:             dis.mapper.Mapping(dis.mapper.PowerOn()),
+		Entries:             []uint16{0xe000},
+		Speculative:         []uint16{0xe100},
+		RetainedSpeculative: []uint16{0xe200},
+	}
+	next, err := dis.newViewAnalysis(t.Context(), view, newExplorationIndex(mapper.Exploration{}), nil)
+	assert.NoError(t, err)
+	assert.NoError(t, next.discover(t.Context()))
+	assert.False(t, next.historicalFlow)
+	assert.Equal(t, []explorationDestination{{address: 0x8000, speculative: true}}, next.unexploredEntries())
+	assert.NotEmpty(t, next.mapper.OffsetInfo(0xe200).Code)
 }

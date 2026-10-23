@@ -113,7 +113,7 @@ func (dis *Disasm) followsExploredFlow(address, from uint16, current instruction
 // of the instructions that it decoded, so only destinations of jump tables
 // and of instructions that it did not decode are recorded.
 func (dis *Disasm) addExplorationEntry(address, from uint16, table bool) {
-	if dis.explored == nil || address < dis.codeBaseAddress || address >= dis.arch.LastCodeAddress() {
+	if dis.historicalFlow || dis.explored == nil || address < dis.codeBaseAddress || address >= dis.arch.LastCodeAddress() {
 		return
 	}
 	if dis.isExplored(address) || !table && dis.isExplored(from) {

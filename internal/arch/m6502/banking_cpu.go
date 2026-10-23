@@ -156,6 +156,10 @@ func (ins flowInstruction) flagValue(before, after registers, value knownByte) k
 		if ins.op.Addressing == cpu6502.AccumulatorAddressing {
 			return after.a
 		}
+		return ins.modifiedMemory(value, before.carry)
+
+	case cpu6502.IncName, cpu6502.DecName:
+		return ins.modifiedMemory(value, before.carry)
 
 	case cpu6502.LdxName, cpu6502.TaxName, cpu6502.InxName, cpu6502.DexName, cpu6502.TsxName:
 		return after.x
