@@ -159,6 +159,7 @@ func (mm mmc3) Write(state Snapshot, address uint16, value byte) (Snapshot, bool
 	default:
 		return state, false
 	}
+
 	return state, true
 }
 

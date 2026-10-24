@@ -48,6 +48,7 @@ func (m *Mapper) SelectState(id StateID) error {
 	if m.layout != nil {
 		m.selectSnapshot(m.layout.Seed(int(id)))
 	}
+
 	return nil
 }
 
@@ -64,6 +65,7 @@ func (m *Mapper) Seeds() iter.Seq[Snapshot] {
 			if m.layout != nil {
 				state = m.layout.Seed(i)
 			}
+
 			if !yield(state) {
 				return
 			}
@@ -356,6 +358,7 @@ func (m *Mapper) ReadSnapshot(state Snapshot, address uint16) (byte, bool) {
 			return bnk.prg[physical-bnk.romOffset], true
 		}
 	}
+
 	return 0, false
 }
 
@@ -377,10 +380,12 @@ func (m *Mapper) NewTrace(state Snapshot) *Mapper {
 			hasVectors:  bnk.hasVectors,
 		})
 	}
+
 	for i, mapped := range m.banksMapped {
 		mapped.bank = next.banks[mapped.id]
 		next.banksMapped[i] = mapped
 	}
+
 	if m.layout == nil {
 		next.banks[0].initializeOffsets()
 		next.banks[0].mapped = true
@@ -388,6 +393,7 @@ func (m *Mapper) NewTrace(state Snapshot) *Mapper {
 	} else {
 		next.selectSnapshot(state)
 	}
+
 	return next
 }
 
@@ -470,12 +476,14 @@ func (m *Mapper) alternateView(physical *bank, origin uint16) *bank {
 			return view
 		}
 	}
+
 	view := &bank{
 		storage:     physical.storage,
 		baseAddress: origin,
 		hasVectors:  int(origin)+len(physical.prg) == 0x10000,
 	}
 	m.views = append(m.views, view)
+
 	return view
 }
 

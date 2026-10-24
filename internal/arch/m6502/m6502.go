@@ -151,6 +151,28 @@ func (ar *Arch6502) LastCodeAddress() uint16 {
 	return cpu6502.InterruptVectorStartAddress
 }
 
+// recordComplementaryBranch records complementary branch sequences (BNE+BEQ, etc.)
+// that create unconditional branches. The pair is post-processed after all branch
+// destinations are known.
+func (ar *Arch6502) recordComplementaryBranch(pc uint16, offsetInfo *offset.DisasmOffset, name string) {
+	if !ar.DetectComplementaryBranchSequence(pc, offsetInfo) {
+		return
+	}
+
+	nextAddress := pc + uint16(len(offsetInfo.Data))
+	nextByte, _ := ar.dis.ReadMemory(nextAddress)
+	nextOpcode := cpu6502.Opcodes[nextByte]
+
+	ar.complementaryBranchPairs = append(ar.complementaryBranchPairs, ComplementaryBranchPair{
+		FirstAddress:  pc,
+		SecondAddress: nextAddress,
+		FirstBranch:   name,
+		SecondBranch:  nextOpcode.Instruction.Name,
+	})
+	// Track the second branch address so we don't continue parsing past it
+	ar.complementaryBranchSecondAddrs.Add(nextAddress)
+}
+
 func (ar *Arch6502) ProcessOffset(address uint16, offsetInfo *offset.DisasmOffset) (bool, error) {
 	inspectCode, err := ar.initializeOffsetInfo(offsetInfo)
 	if err != nil {
@@ -181,22 +203,7 @@ func (ar *Arch6502) ProcessOffset(address uint16, offsetInfo *offset.DisasmOffse
 	ar.recordCallbackDataUse(offsetInfo)
 	ar.recordCallbackAssignment(pc, offsetInfo)
 
-	// Check for complementary branch sequences (BNE+BEQ, etc.) that create unconditional branches
-	// Record the pair for post-processing after all branch destinations are known
-	if ar.DetectComplementaryBranchSequence(pc, offsetInfo) {
-		nextAddress := pc + uint16(len(offsetInfo.Data))
-		nextByte, _ := ar.dis.ReadMemory(nextAddress)
-		nextOpcode := cpu6502.Opcodes[nextByte]
-
-		ar.complementaryBranchPairs = append(ar.complementaryBranchPairs, ComplementaryBranchPair{
-			FirstAddress:  pc,
-			SecondAddress: nextAddress,
-			FirstBranch:   instruction.Name(),
-			SecondBranch:  nextOpcode.Instruction.Name,
-		})
-		// Track the second branch address so we don't continue parsing past it
-		ar.complementaryBranchSecondAddrs.Add(nextAddress)
-	}
+	ar.recordComplementaryBranch(pc, offsetInfo, name)
 
 	// Check if this is the second instruction of a complementary branch pair
 	// If so, don't add the following address to parse (it's unreachable code)
@@ -220,6 +227,7 @@ func (ar *Arch6502) ProcessOffset(address uint16, offsetInfo *offset.DisasmOffse
 	// Follow CPU control flow using the full encoding before splitting output
 	// records at physical storage boundaries.
 	ar.truncateInstructionAtMappedBankBoundary(address, offsetInfo)
+
 	return true, nil
 }
 
@@ -311,6 +319,7 @@ func (ar *Arch6502) instructionBytesInMappedBank(address uint16, length int) int
 	if hasResolver {
 		physicalStart, _ = resolver.Resolve(address)
 	}
+
 	for i := 1; i < length; i++ {
 		if ar.mapper.MappedBank(address+uint16(i)).ID() != startBank.ID() {
 			return i
@@ -322,5 +331,6 @@ func (ar *Arch6502) instructionBytesInMappedBank(address uint16, length int) int
 			}
 		}
 	}
+
 	return length
 }

@@ -123,6 +123,7 @@ func (sm simpleModel) Windows(state Snapshot) windowSet {
 		if sm.size == 0x4000 {
 			windows[1] = window{0xc000, sm.size, 0}
 		}
+
 		return windows
 	}
 }
@@ -134,6 +135,7 @@ func (sm simpleModel) Write(state Snapshot, address uint16, value byte) (Snapsho
 	if sm.mode == switchWhole || sm.bankMask != 0 {
 		value = value >> sm.bankShift & sm.bankMask
 	}
+
 	return sm.Seed(int(value) % sm.SeedCount()), true
 }
 

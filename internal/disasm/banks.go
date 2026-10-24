@@ -60,6 +60,7 @@ func (dis *Disasm) analyze(ctx context.Context) (*program.Program, error) {
 			return nil, err
 		}
 	}
+
 	return app, nil
 }
 
@@ -676,6 +677,7 @@ func qualifyBankSymbols(app *program.Program) error {
 			for j, alias := range info.Aliases {
 				info.Aliases[j] = names[alias]
 			}
+
 			info.Code = rewriteSymbols(info.Code, names)
 		}
 	}
@@ -689,6 +691,7 @@ func qualifyBankSymbols(app *program.Program) error {
 			app.SymbolGroups[i].Names[j] = rewriteSymbols(name, names)
 		}
 	}
+
 	return nil
 }
 
@@ -706,13 +709,16 @@ func rewriteSymbols(expression string, names map[string]string) string {
 		for end < len(expression) && !isSymbolSeparator(rune(expression[end])) {
 			end++
 		}
+
 		token := expression[start:end]
 		if replacement, ok := names[token]; ok && (start == 0 || expression[start-1] != '$') {
 			token = replacement
 		}
+
 		out.WriteString(token)
 		start = end
 	}
+
 	return out.String()
 }
 
@@ -727,6 +733,7 @@ func convertOriginLabels(bank *program.PRGBank) {
 				bank.Constants[name] = info.Address
 			}
 		}
+
 		info.Label = ""
 		info.Aliases = nil
 	}
@@ -749,6 +756,7 @@ func splitLabeledRecords(bank *program.PRGBank) {
 				record.Type = program.CodeAsData | program.DataOffset
 				record.Code = ""
 			}
+
 			break
 		}
 	}
