@@ -40,7 +40,7 @@ func (ar *Arch6502) checkForJumpEngineExit(jumpAddress uint16, offsetInfo *offse
 func (ar *Arch6502) checkForIndirectJumpEngine(jumpAddress uint16, offsetInfo *offset.DisasmOffset,
 	stackedStart uint16) error {
 
-	contextOffsets, contextAddresses := ar.jumpEngine.JumpContextInfo(jumpAddress, offsetInfo)
+	contextOffsets, contextAddresses := ar.jumpTableContext(jumpAddress, offsetInfo)
 	tableOffsets, tableAddresses := contextOffsets, contextAddresses
 	sourceEnd := jumpAddress
 	index, found := slices.BinarySearch(contextAddresses, stackedStart)

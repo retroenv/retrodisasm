@@ -11,6 +11,45 @@ import (
 	"github.com/retroenv/retrogolib/assert"
 )
 
+func TestJumpTableBeforeFunctionEntry(t *testing.T) {
+	for _, load := range []byte{0xbd, 0xb9} {
+		for _, test := range []struct {
+			name    string
+			low     byte
+			high    byte
+			pointer byte
+			keep    bool
+		}{
+			{name: "little endian", low: 0x80, high: 0x81, pointer: 0x20, keep: true},
+			{name: "other pointer", low: 0x80, high: 0x81, pointer: 0x30},
+			{name: "reversed bytes", low: 0x81, high: 0x80, pointer: 0x20},
+			{name: "same byte", low: 0x80, high: 0x80, pointer: 0x20},
+		} {
+			t.Run(fmt.Sprintf("load=%02x/%s", load, test.name), func(t *testing.T) {
+				cart := &cartridge.Cartridge{
+					Mapper: 9,
+					PRG:    make([]byte, 0x10000),
+				}
+				copy(cart.PRG[0xe100:], []byte{0x4c, 0, 0xe0})
+				copy(cart.PRG[0xe000:], []byte{
+					0xa5, 0x10, 0x0a, 0xaa, 0xa8,
+					load, test.low, 0xe0, 0x85, 0x20,
+					load, test.high, 0xe0, 0x85, 0x21, 0x6c, test.pointer, 0,
+				})
+				copy(cart.PRG[0xe080:], []byte{0, 0xe2, 0x10, 0xe2})
+				copy(cart.PRG[0xe200:], []byte{0xa9, 1, 0x60})
+				copy(cart.PRG[0xe210:], []byte{0xa9, 2, 0x60})
+				copy(cart.PRG[0xfffc:], []byte{0, 0xe1})
+				dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+				app, err := dis.analyzeMappings(t.Context())
+				assert.NoError(t, err)
+				assert.Equal(t, test.keep, physicalProgramOffset(app, 0xe200).Code == "lda #$01")
+				assert.Equal(t, test.keep, physicalProgramOffset(app, 0xe210).Code == "lda #$02")
+			})
+		}
+	}
+}
+
 func TestIndirectCallKeepsContinuation(t *testing.T) {
 	for _, banked := range []bool{false, true} {
 		for _, test := range []struct {

@@ -82,13 +82,22 @@ func (tb splitJumpTable) contains(address uint16) bool {
 // first load cannot change the index of the second load. Stores must write
 // the two pointer bytes that the 6502 reads, including its page wrap.
 func splitTableSources(code []byte, pointer uint16) (splitJumpTable, bool) {
+	low, high, ok := pointerTableSources(code, pointer)
+	if !ok {
+		return splitJumpTable{}, false
+	}
+	return splitTableRanges(low, high)
+}
+
+// pointerTableSources checks that two indexed loads supply the jump pointer.
+func pointerTableSources(code []byte, pointer uint16) (uint16, uint16, bool) {
 	first, dest1, remaining, ok := tableByteSource(code)
 	if !ok || len(remaining) == 0 || code[0] != remaining[0] {
-		return splitJumpTable{}, false
+		return 0, 0, false
 	}
 	second, dest2, remaining, ok := tableByteSource(remaining)
 	if !ok || len(remaining) != 0 {
-		return splitJumpTable{}, false
+		return 0, 0, false
 	}
 	highPointer := pointer&0xff00 | uint16(byte(pointer+1))
 	if dest1 == highPointer && dest2 == pointer {
@@ -96,9 +105,9 @@ func splitTableSources(code []byte, pointer uint16) (splitJumpTable, bool) {
 		dest1, dest2 = dest2, dest1
 	}
 	if dest1 != pointer || dest2 != highPointer {
-		return splitJumpTable{}, false
+		return 0, 0, false
 	}
-	return splitTableRanges(first, second)
+	return first, second, true
 }
 
 func splitTableRanges(low, high uint16) (splitJumpTable, bool) {
