@@ -25,6 +25,7 @@ func (ar *Arch6502) checkForJumpEngineExit(jumpAddress uint16, offsetInfo *offse
 	if instruction.Name() != cpu6502.JmpName || addressing != cpu6502.IndirectAddressing {
 		return nil
 	}
+	ar.followStackedIndirectCall(jumpAddress, offsetInfo)
 	return ar.checkForIndirectJumpEngine(jumpAddress, offsetInfo)
 }
 

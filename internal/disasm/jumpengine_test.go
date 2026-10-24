@@ -73,6 +73,50 @@ func TestIndirectCallKeepsContinuation(t *testing.T) {
 	}
 }
 
+func TestStackedIndirectCallKeepsContinuation(t *testing.T) {
+	for _, banked := range []bool{false, true} {
+		for _, test := range []struct {
+			name string
+			code []byte
+			keep bool
+		}{
+			{name: "return after jump", code: []byte{0xa9, 0xe0, 0x48, 0xa9, 8, 0x48}, keep: true},
+			{name: "other address", code: []byte{0xa9, 0xe0, 0x48, 0xa9, 9, 0x48}},
+			{name: "status push", code: []byte{0xa9, 0xe0, 0x08, 0xa9, 8, 0x48}},
+			{name: "register load", code: []byte{0xa2, 0xe0, 0x48, 0xa9, 8, 0x48}},
+			{name: "low byte first", code: []byte{0xa9, 8, 0x48, 0xa9, 0xe0, 0x48}},
+		} {
+			t.Run(fmt.Sprintf("%s/banked=%t", test.name, banked), func(t *testing.T) {
+				cart := cartridge.New()
+				if banked {
+					cart.Mapper = 9
+					cart.PRG = make([]byte, 0x10000)
+				}
+				base := len(cart.PRG) - 0x2000
+				copy(cart.PRG[base:], test.code)
+				copy(cart.PRG[base+6:], []byte{0x6c, 0x19, 0, 0xa9, 0x42, 0x40})
+				copy(cart.PRG[len(cart.PRG)-4:], []byte{0, 0xe0})
+				dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+				if !banked {
+					copy(cart.PRG, []byte{0x4c, 0, 0xe0})
+				}
+				app, err := dis.analyzeMappings(t.Context())
+				assert.NoError(t, err)
+				found := false
+				for _, bank := range app.PRG {
+					if base < bank.ROMOffset || base+12 > bank.ROMOffset+len(bank.Offsets) {
+						continue
+					}
+					found = true
+					info := bank.Offsets[base-bank.ROMOffset+9]
+					assert.Equal(t, test.keep, info.Code == "lda #$42")
+				}
+				assert.True(t, found)
+			})
+		}
+	}
+}
+
 func TestInlineCallResumesAfterOperands(t *testing.T) {
 	for _, size := range []byte{2, 3} {
 		t.Run(fmt.Sprintf("size=%d", size), func(t *testing.T) {

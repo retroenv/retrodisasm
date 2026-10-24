@@ -170,6 +170,12 @@ Two immediate loads and pushes directly before the table loads can supply
 a return address. The analysis adds one to that address and follows the
 continuation. The ordinary caller continuation also remains code.
 
+A software call can push an immediate high byte and an immediate low byte,
+then execute an indirect `JMP`. If the pushed address plus one is the address
+after `JMP`, the static analysis also follows that continuation. All four
+load and push instructions must be complete and in the current code context.
+Other pushed addresses do not establish a continuation.
+
 Each exploration round has a limit of 1,048,576 active control-flow locations.
 Replaced function analyses release their states and keep their code addresses.
 If the active states reach the limit, the tool logs a warning and uses the
