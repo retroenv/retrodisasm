@@ -81,6 +81,27 @@ func TestRunRecordsGxROMBankChange(t *testing.T) {
 	assert.True(t, found)
 }
 
+func TestRunRecordsBNROMBankChange(t *testing.T) {
+	cart := cartridge.New()
+	cart.Mapper = 34
+	cart.PRG = make([]byte, 0x10000)
+	cart.CHR = make([]byte, 0x2000)
+	copy(cart.PRG, []byte{0xa9, 0x01, 0x8d, 0xf0, 0xff})
+	copy(cart.PRG[0x8005:], []byte{0x4c, 0, 0x81})
+	copy(cart.PRG[0x8100:], []byte{0xe8, 0x4c, 0, 0x81})
+	for _, base := range []int{0, 0x8000} {
+		// The ROM value permits the write on boards with bus conflicts.
+		cart.PRG[base+0x7ff0] = 0xff
+		copy(cart.PRG[base+0x7ffa:], []byte{0, 0x81, 0, 0x80, 0, 0x81})
+	}
+	result, err := Run(t.Context(), cart, Options{
+		Frames:  2,
+		Timeout: time.Minute,
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, []int{0, 2, 0x8005, 0x8100, 0x8101}, result.Code)
+}
+
 func TestRunRecordsOperandsAcrossBankWindows(t *testing.T) {
 	cart := cartridge.New()
 	cart.Mapper = 2

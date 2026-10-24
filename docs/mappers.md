@@ -43,7 +43,7 @@ NINA has unbanked RAM at `$6000-$7FFF`. A write to `$7FFD` keeps the full byte
 in RAM and selects a PRG bank. Writes to `$7FFE` and `$7FFF` also update RAM;
 their CHR bank selection does not change PRG. Legacy NINA headers imply 8 KiB
 of RAM. NES 2.0 headers specify its size. BNROM has no cartridge RAM.
-The current pinned emulator dependency does not provide mapper 34 hints.
+The emulator dependency supports BNROM emulation hints.
 Register behavior follows the [NESdev board description](https://www.nesdev.org/wiki/INES_Mapper_034).
 The oversized BNROM range also follows the [NESFab mapper documentation](https://pubby.games/nesfab/doc.html#bnrom).
 
