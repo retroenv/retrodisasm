@@ -3,6 +3,7 @@ package vars
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/retroenv/retrodisasm/internal/instruction"
 	"github.com/retroenv/retrodisasm/internal/offset"
@@ -126,6 +127,27 @@ func (v *Vars) AddReference(addressReference, usageAddress uint16, opcode instru
 	}
 }
 
+// RemoveReferences removes an instruction's references in the current bank.
+// Call this before Process when an instruction becomes an operand or data.
+func (v *Vars) RemoveReferences(usageAddress uint16) {
+	bank := v.mapper.MappedBank(usageAddress).ID()
+	index := v.mapper.MappedBankIndex(usageAddress)
+	for address, info := range v.Items() {
+		previous := len(info.usageAt)
+		info.usageAt = slices.DeleteFunc(info.usageAt, func(ref offset.BankReference) bool {
+			return ref.ID == bank && ref.Index == index
+		})
+		if len(info.usageAt) == previous {
+			continue
+		}
+		if len(info.usageAt) == 0 {
+			delete(v.Items(), address)
+			continue
+		}
+		v.refreshAccess(info)
+	}
+}
+
 // Process processes all variables and updates the instructions that use them
 // with a generated alias name.
 func (v *Vars) Process(codeBaseAddress uint16) error {
@@ -190,6 +212,19 @@ func (v *Vars) SetToProgram(app *program.Program) {
 	for address := range v.Used() {
 		varInfo, _ := v.Get(address)
 		app.Variables[varInfo.name] = address
+	}
+}
+
+func (v *Vars) refreshAccess(info *variable) {
+	info.reads, info.writes, info.indexedUsage = false, false, false
+	for _, ref := range info.usageAt {
+		opcode := ref.Mapped.OffsetInfo(ref.Index).Opcode
+		if opcode == nil {
+			continue
+		}
+		info.reads = info.reads || opcode.ReadsMemory() || opcode.ReadWritesMemory()
+		info.writes = info.writes || opcode.WritesMemory() || opcode.ReadWritesMemory()
+		info.indexedUsage = info.indexedUsage || v.arch.IsAddressingIndexed(opcode)
 	}
 }
 

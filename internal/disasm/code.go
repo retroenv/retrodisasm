@@ -3,6 +3,7 @@ package disasm
 import (
 	"fmt"
 
+	"github.com/retroenv/retrodisasm/internal/offset"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/set"
 )
@@ -18,27 +19,7 @@ const (
 func (dis *Disasm) processJumpDestinations() {
 	for _, address := range set.Sorted(dis.branchDestinations) {
 		offsetInfo := dis.mapper.OffsetInfo(address)
-
-		name := offsetInfo.Label
-		if name == "" {
-			switch {
-			case offsetInfo.IsType(program.JumpEngine):
-				name = fmt.Sprintf(jumpEngineNaming, address)
-			case offsetInfo.IsType(program.CallDestination):
-				name = fmt.Sprintf(funcNaming, address)
-			default:
-				name = fmt.Sprintf(labelNaming, address)
-			}
-			offsetInfo.Label = name
-		}
-
-		// An empty owned offset places the destination inside a multi-byte
-		// instruction or function-pointer record, which must be split for its label.
-		if offsetInfo.IsType(program.CodeOffset|program.CodeAsData|program.FunctionReference) &&
-			len(offsetInfo.Data) == 0 {
-
-			dis.splitInstructionAt(address, "branch into instruction detected")
-		}
+		name := dis.branchDestinationName(address, offsetInfo)
 
 		for _, bankRef := range offsetInfo.BranchFrom {
 			offsetInfo = bankRef.Mapped.OffsetInfo(bankRef.Index)
@@ -55,6 +36,26 @@ func (dis *Disasm) processJumpDestinations() {
 			}
 		}
 	}
+}
+
+func (dis *Disasm) branchDestinationName(address uint16, info *offset.DisasmOffset) string {
+	if expression, ok := dis.branchOperandExpression(address, info); ok {
+		return expression
+	}
+	if info.Label == "" {
+		switch {
+		case info.IsType(program.JumpEngine):
+			info.Label = fmt.Sprintf(jumpEngineNaming, address)
+		case info.IsType(program.CallDestination):
+			info.Label = fmt.Sprintf(funcNaming, address)
+		default:
+			info.Label = fmt.Sprintf(labelNaming, address)
+		}
+	}
+	if info.IsType(program.CodeOffset|program.CodeAsData|program.FunctionReference) && len(info.Data) == 0 {
+		dis.splitInstructionAt(address, "branch into instruction detected")
+	}
+	return info.Label
 }
 
 // splitInstructionAt converts an instruction that owns address into data bytes.

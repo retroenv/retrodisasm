@@ -28,12 +28,16 @@ type mockMapper struct {
 }
 
 type mockBank struct {
-	id int
+	id      int
+	offsets map[uint16]*offset.DisasmOffset
 }
 
 func (m *mockBank) ID() int { return m.id }
 
 func (m *mockBank) OffsetInfo(index uint16) *offset.DisasmOffset {
+	if info := m.offsets[index]; info != nil {
+		return info
+	}
 	return &offset.DisasmOffset{}
 }
 
@@ -90,6 +94,46 @@ func TestInjectDependencies(t *testing.T) {
 	vars.InjectDependencies(Dependencies{Mapper: mapper})
 
 	assert.Equal(t, mapper, vars.mapper)
+}
+
+func TestRemoveReferencesKeepsOtherLocationsAndAccessTypes(t *testing.T) {
+	v := setup()
+	bank := &mockBank{
+		id: 0,
+		offsets: map[uint16]*offset.DisasmOffset{
+			1: {Opcode: &mockOpcode{writes: true}},
+		},
+	}
+	other := &mockBank{
+		id: 1,
+		offsets: map[uint16]*offset.DisasmOffset{
+			0: {Opcode: &mockOpcode{reads: true}},
+		},
+	}
+	removed := offset.BankReference{
+		Mapped: bank,
+		ID:     0,
+		Index:  0,
+	}
+	kept := []offset.BankReference{
+		{Mapped: bank, ID: 0, Index: 1},
+		{Mapped: other, ID: 1, Index: 0},
+	}
+	info := &variable{
+		address:      1,
+		usageAt:      append([]offset.BankReference{removed}, kept...),
+		indexedUsage: true,
+	}
+	v.Set(1, info)
+	v.Set(2, &variable{usageAt: []offset.BankReference{removed}})
+	v.RemoveReferences(0x8000)
+	assert.False(t, v.Has(2))
+	assert.Equal(t, kept, info.usageAt)
+	assert.True(t, info.reads)
+	assert.True(t, info.writes)
+	assert.False(t, info.indexedUsage)
+	v.RemoveReferences(0x8000)
+	assert.Equal(t, kept, info.usageAt)
 }
 
 func TestAddReference(t *testing.T) {

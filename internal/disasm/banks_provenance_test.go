@@ -127,3 +127,24 @@ func TestExploredOpcodeKeepsLocationAndProvenance(t *testing.T) {
 	assert.True(t, dis.IsExploredOpcode(0x8003))
 	assert.False(t, dis.IsExploredOpcode(0xc003))
 }
+
+func TestPhysicalCodeEvidenceKeepsBanksAndProvenance(t *testing.T) {
+	mapping := mapper.Mapping{-1, -1, -1, -1, 0, 0x2000, 0x4000, 0x6000}
+	alias := mapping
+	alias[6] = mapping[4]
+	other := mapping
+	other[4] = 0x8000
+	index := newExplorationIndex(mapper.Exploration{
+		Views: []mapper.View{
+			{Mapping: mapping, Code: []uint16{0x8000, 0x8001}, KnownCode: []uint16{0x8000}},
+			{Mapping: alias, Code: []uint16{0xc000, 0xc001}, KnownCode: []uint16{0xc001}},
+			{Mapping: other, Code: []uint16{0x8000}},
+		},
+	})
+	assert.Equal(t, []int{0, 1, 0x8000}, index.physicalCodeList)
+	assert.Equal(t, []int{0, 1}, index.knownPhysicalCodeList)
+	assert.True(t, index.physicalCode.Contains(0x8000))
+	assert.False(t, index.knownPhysicalCode.Contains(0x8000))
+	assert.True(t, index.knownCode.Contains(codeKey(1, 0xc001)))
+	assert.False(t, index.knownCode.Contains(codeKey(1, 0x8001)))
+}

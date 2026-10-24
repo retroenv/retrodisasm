@@ -22,7 +22,9 @@ func (ex *mappingExplorer) invalidateInputs(entry uint16) {
 
 func (ex *mappingExplorer) requireInputs(work flowWork, ins flowInstruction) bool {
 	loc, regs := work.location, work.registers
-	if needs := ins.indirectCPUDepends(ex.mem, loc.state, regs) | ins.mapperIndexInputs(ex.mem, regs); needs != 0 {
+	needs := ins.indirectCPUDepends(ex.mem, loc.state, regs) | ins.mapperIndexInputs(ex.mem, regs)
+	needs |= mapperDependency(ex.stackBankInputs(work, ins))
+	if needs != 0 {
 		ex.depend(work.location.context, needs)
 		return true
 	}
@@ -33,6 +35,26 @@ func (ex *mappingExplorer) requireInputs(work flowWork, ins flowInstruction) boo
 		}
 	}
 	return false
+}
+
+// stackBankInputs keeps literal stack saves from different code banks in
+// separate analyses. A restored bank must return to its own caller bank.
+func (ex *mappingExplorer) stackBankInputs(work flowWork, ins flowInstruction) uint8 {
+	loc := work.location
+	if loc.context == rootContext || ins.op.Instruction.Name != cpu6502.PhaName || !work.registers.a.known() {
+		return 0
+	}
+	if loc.pc < prgStartAddress+2 {
+		return 0
+	}
+	load, ok := readFlowInstruction(ex.mem, loc.state, loc.pc-2)
+	if !ok || load.op.Instruction.Name != cpu6502.LdaName || load.op.Addressing != cpu6502.ImmediateAddressing ||
+		byte(load.operand) != work.registers.a.value {
+
+		return 0
+	}
+	entry := ex.summaries[loc.context].entry
+	return ex.mem.BoundReadRegisters(loc.state, loc.pc-1) &^ uint8(ex.needs[entry])
 }
 
 // functionRAMInputs requests indirect addresses and the reads of short bank
@@ -94,6 +116,14 @@ func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (regist
 	needs := ex.needs[target]
 	regs, missing := inheritRegisters(site.registers, needs)
 	missing |= mapperDependency(site.state.Inherited() & uint8(needs))
+	if site.tail {
+		regs.stack = site.registers.stack
+		for _, value := range regs.stack.values[:regs.stack.depth] {
+			if value.from != noEntry {
+				missing |= cpuDependency(value.from)
+			}
+		}
+	}
 	var missingRAM ramInputs
 	inputs := ex.ramNeeds[target]
 	for address := range inputs.addresses() {

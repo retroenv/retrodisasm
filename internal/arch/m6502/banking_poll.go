@@ -2,7 +2,7 @@ package m6502
 
 import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 
-// pollingLoopRegisters clears a RAM value that a loop repeatedly compares.
+// pollingLoopRegisters clears a RAM value that a loop repeatedly reads.
 // An interrupt can change the byte. The loop must not keep its old value.
 // The loop body must have no stores, calls, jumps, or returns.
 func (ex *mappingExplorer) pollingLoopRegisters(loc flowLocation, start uint16, regs registers) registers {
@@ -31,7 +31,8 @@ func (ex *mappingExplorer) pollingLoopRegisters(loc flowLocation, start uint16, 
 
 func (ins flowInstruction) polledRAMAddress() (uint16, bool) {
 	switch ins.op.Instruction.Name {
-	case cpu6502.CmpName, cpu6502.CpxName, cpu6502.CpyName:
+	case cpu6502.CmpName, cpu6502.CpxName, cpu6502.CpyName,
+		cpu6502.LdaName, cpu6502.LdxName, cpu6502.LdyName, cpu6502.BitName:
 	default:
 		return 0, false
 	}

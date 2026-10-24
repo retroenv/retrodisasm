@@ -254,6 +254,20 @@ func (ins flowInstruction) shiftAccumulator(value knownByte) knownByte {
 	}
 }
 
+// resolve replaces a reference to an entry register with the caller's value.
+func (regs registers) resolve(value knownByte) knownByte {
+	switch value.from {
+	case entryA:
+		return regs.a
+	case entryX:
+		return regs.x
+	case entryY:
+		return regs.y
+	default:
+		return value
+	}
+}
+
 // compareKnown returns the difference of a comparison. The N and Z flags of
 // the difference are the flags of the comparison.
 func compareKnown(register, value knownByte) knownByte {
@@ -369,32 +383,19 @@ func inheritRegisters(caller registers, needs dependency) (registers, dependency
 // composeRegisters returns the registers after a return to the caller. Values
 // that are equal to an entry register get the value of the caller.
 func composeRegisters(caller, exit registers) registers {
-	resolve := func(value knownByte) knownByte {
-		switch value.from {
-		case entryA:
-			return caller.a
-		case entryX:
-			return caller.x
-		case entryY:
-			return caller.y
-		default:
-			return value
-		}
-	}
-
 	returnedRAM := exit.ram
 	for address, value := range exit.ram.values.entries() {
 		if value.from != noEntry {
-			returnedRAM.write(address, resolve(value))
+			returnedRAM.write(address, caller.resolve(value))
 		}
 	}
 	returnedRAM.written = exit.ram.written
 
 	return registers{
-		a:     resolve(exit.a),
-		x:     resolve(exit.x),
-		y:     resolve(exit.y),
-		nz:    resolve(exit.nz),
+		a:     caller.resolve(exit.a),
+		x:     caller.resolve(exit.x),
+		y:     caller.resolve(exit.y),
+		nz:    caller.resolve(exit.nz),
 		carry: exit.carry,
 		ram:   caller.ram.afterCall(returnedRAM),
 		stack: caller.stack.afterCall(exit.stack),

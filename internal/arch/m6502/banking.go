@@ -198,6 +198,8 @@ type stopKey struct {
 // Its exits are exits of the code that jumps. Thus code that many functions
 // jump to, for example a bank switch routine in the fixed bank, is analyzed
 // once for each entry state, and not once for each function that jumps to it.
+// A jump supplies its local stack values to the target. The target stays in
+// the same CPU call frame and can read those values before it returns.
 //
 // A location in one call context that the exploration reaches in more than
 // widenLimit mapper states continues in one joined state. The joined state
@@ -246,7 +248,10 @@ type mappingExplorer struct {
 	modes          []mapper.Snapshot
 	modeSet        set.Set[mapper.Snapshot]
 	deferred       []flowWork
-	deferredDone   int              // deferred code before this index was resolved in all modes
+	deferredDone   int // deferred code before this index was resolved in all modes
+	ramModes       []mapper.Snapshot
+	ramModeSet     set.Set[mapper.Snapshot]
+	ramDeferred    []flowWork
 	functions      map[uint16][]int // contexts of each function entry
 	needs          map[uint16]dependency
 	ramNeeds       map[uint16]ramInputs
@@ -274,6 +279,7 @@ func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopA
 		contexts:         make(map[callKey]int),
 		demandIDs:        make(map[demand]demandID),
 		modeSet:          set.New[mapper.Snapshot](),
+		ramModeSet:       set.New[mapper.Snapshot](),
 		widened:          make(map[widenKey]mapper.Snapshot),
 		stateCounts:      make(map[widenKey]int),
 		functions:        make(map[uint16][]int),
@@ -624,18 +630,10 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 	case cpu6502.JmpName:
 		target, known := ins.jumpTarget(ex.mem, loc.state, regs)
 		if !known {
+			ex.followSplitDispatch(loc, next, regs, ins)
 			return
 		}
-		if target/windowSize != loc.pc/windowSize {
-			ex.jump(loc, target, regs)
-			return
-		}
-		if ins.op.Addressing == cpu6502.IndirectAddressing {
-			ex.markFlow(loc, target, mapper.EntryLocation)
-		}
-		next.pc = target
-		next.branch = true
-		ex.enqueueFrom(loc, next, regs)
+		ex.followJumpTarget(loc, next, regs, ins, target)
 
 	case cpu6502.RtiName, cpu6502.BrkName, cpu6502.KilName:
 		return
@@ -647,6 +645,21 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 		}
 		ex.followBranch(loc, next, regs, ins)
 	}
+}
+
+func (ex *mappingExplorer) followJumpTarget(loc, next flowLocation, regs registers, ins flowInstruction,
+	target uint16) {
+
+	if target/windowSize != loc.pc/windowSize {
+		ex.jump(loc, target, regs)
+		return
+	}
+	if ins.op.Addressing == cpu6502.IndirectAddressing {
+		ex.markFlow(loc, target, mapper.EntryLocation)
+	}
+	next.pc = target
+	next.branch = true
+	ex.enqueueFrom(loc, next, regs)
 }
 
 func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, ins flowInstruction) {
@@ -694,6 +707,7 @@ func (ex *mappingExplorer) enqueueFrom(loc, next flowLocation, regs registers) {
 // jump analyzes the code at a jump target like a function. Code that many
 // functions jump to is analyzed once per entry state, and its returns are
 // returns of each function that jumps to it.
+// The target receives local stack values from the same CPU call frame.
 func (ex *mappingExplorer) jump(loc flowLocation, target uint16, regs registers) {
 	state := loc.state
 	if target/windowSize != loc.pc/windowSize {
@@ -750,12 +764,7 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 		},
 		registers: regs,
 	}
-	if site.inlineSize != 0 {
-		address := site.pc - site.inlineSize - 1
-		regs.stack = regs.stack.push(fullyKnown(byte(address >> 8))).push(fullyKnown(byte(address)))
-		key.registers = regs
-		key.returnPC = site.pc
-	}
+	key = ex.callStack(key, site)
 	key = ex.widenCPUInputs(key)
 	key = ex.widenRAMInputs(key)
 	regs = key.registers
@@ -941,13 +950,15 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit functionExit, regs reg
 	}
 	// A function without a local split returns to the caller's loop path.
 	if site.tail {
+		returned := composeRegisters(site.registers, regs)
+		returned.stack = regs.stack.resolve(site.registers)
 		ex.ret(flowLocation{
 			context:     site.context,
 			path:        cmp.Or(exit.path, site.path),
 			state:       ex.mem.Compose(site.state, exit.state),
 			pc:          site.pc,
 			speculative: site.speculative || exit.speculative,
-		}, composeRegisters(site.registers, regs))
+		}, returned)
 		return
 	}
 	state := ex.mem.ForgetGuesses(ex.mem.Compose(site.state, exit.state), site.pc)
@@ -1024,8 +1035,10 @@ func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, a
 	for _, state := range ex.writeStates(loc.state, address, value) {
 		if !knownCode || loc.speculative {
 			state = ex.mem.GuessModes(state)
+			state = ex.mem.GuessRAMModes(state)
 		}
 		ex.observeModes(state)
+		ex.observeRAMModes(state)
 		changed |= before.Changed(ex.views.Mapping(state))
 		next.state = state
 		ex.markFlow(next, next.pc, mapper.EntryLocation)
@@ -1268,6 +1281,7 @@ func (ex *mappingExplorer) seedEntries(entries []mapper.Entry) {
 		}
 		ex.markFlow(loc, entry.Address, mapper.EntryLocation)
 		ex.enqueue(loc, registers{})
+		ex.deferRAMModes(flowWork{location: loc})
 	}
 }
 
@@ -1425,9 +1439,13 @@ func cpuDependency(register registerID) dependency {
 
 // plausibleOperand reports whether an absolute operand addresses memory that
 // NES programs use: RAM, the first register of each PPU register mirror,
-// the APU and I/O registers, and cartridge memory.
+// the APU and I/O registers, and cartridge memory. An indirect jump probe
+// excludes the unused CPU test and expansion addresses of supported mappers.
 func plausibleOperand(ins flowInstruction) bool {
 	switch ins.op.Addressing {
+	case cpu6502.IndirectAddressing:
+		return ins.operand < 0x4018 || ins.operand >= 0x6000
+
 	case cpu6502.AbsoluteAddressing, cpu6502.AbsoluteXAddressing, cpu6502.AbsoluteYAddressing:
 	default:
 		return true

@@ -28,6 +28,25 @@ func TestExploreRAMChangedByInterrupt(t *testing.T) {
 	assert.True(t, markedEntry(mem, ex, lowerBank(0x4000), 0x8000))
 }
 
+func TestExploreRAMLoadChangedByInterrupt(t *testing.T) {
+	for _, opcode := range []byte{0xa5, 0xa6, 0xa4, 0x24} {
+		cart := &cartridge.Cartridge{
+			Mapper: 9,
+			PRG:    make([]byte, 0x10000),
+		}
+		copy(cart.PRG[0xe000:], []byte{
+			0xa9, 0, 0x85, 0x10, 0xa9, 0x80, 0x8d, 0, 0x20,
+			opcode, 0x10, 0xf0, 0xfc,
+			0xa9, 2, 0x8d, 0, 0xa0, 0x4c, 0, 0x80,
+		})
+		copy(cart.PRG[0xe100:], []byte{0xe6, 0x10, 0x40})
+		cart.PRG[0x4000] = 0x60
+		copy(cart.PRG[0xfffa:], []byte{0, 0xe1, 0, 0xe0})
+		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+		assert.True(t, markedEntry(mem, ex, lowerBank(0x4000), 0x8000), "opcode %02x", opcode)
+	}
+}
+
 func TestRAMBankHelperTailJump(t *testing.T) {
 	for _, jump := range [][]byte{{0x4c, 0, 0x80}, {0x6c, 0x20, 0}} {
 		cart := &cartridge.Cartridge{

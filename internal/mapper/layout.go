@@ -247,6 +247,15 @@ func (m *Mapper) Bind(state, caller Snapshot, mask uint8) Snapshot {
 	return state
 }
 
+// BoundReadRegisters returns caller-supplied registers that select the ROM
+// at address. These values can differ between callers of one analysis.
+func (m *Mapper) BoundReadRegisters(state Snapshot, address uint16) uint8 {
+	if m.layout == nil || address < 0x8000 {
+		return 0
+	}
+	return state.bound & m.layout.ReadRegisters(state, address)
+}
+
 // Depends returns the inherited registers that select the window of the
 // address. The value of the caller is necessary to read the address.
 func (m *Mapper) Depends(state Snapshot, address uint16) uint8 {

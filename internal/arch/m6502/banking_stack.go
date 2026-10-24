@@ -30,8 +30,21 @@ func (ex *mappingExplorer) followReturn(loc flowLocation, regs registers) {
 	ex.jump(loc, target, regs)
 }
 
-// applyStack tracks local saves. Calls use a separate stack. Inline operand
-// readers also receive the return address. A balanced return keeps the caller's saves.
+func (ex *mappingExplorer) callStack(key callKey, site returnSite) callKey {
+	if site.inlineSize != 0 {
+		address := site.pc - site.inlineSize - 1
+		key.registers.stack = key.registers.stack.push(fullyKnown(byte(address >> 8))).push(fullyKnown(byte(address)))
+		key.returnPC = site.pc
+	}
+	if site.tail && site.context != rootContext {
+		key.returnPC = ex.summaries[site.context].returnPC
+	}
+	return key
+}
+
+// applyStack tracks local saves. JSR uses a separate stack. Jump targets
+// keep the same CPU call frame. Inline operand readers also receive the
+// return address. A balanced return keeps the caller's saves.
 func (ins flowInstruction) applyStack(regs registers) stackConstants {
 	stack := regs.stack
 	if ins.op.Addressing == cpu6502.AccumulatorAddressing {
@@ -47,15 +60,33 @@ func (ins flowInstruction) applyStack(regs registers) stackConstants {
 	case cpu6502.TxsName:
 		return unknownStack()
 	}
-	if ins.op.WritesMemory(cpu6502.MemoryWriteInstructions) ||
-		ins.op.ReadWritesMemory(cpu6502.MemoryReadWriteInstructions) {
-
-		address, known := ins.address(regs)
-		if !known || address < 0x2000 && address&0x7ff >= 0x100 && address&0x7ff < 0x200 {
-			return unknownStack()
-		}
+	if ins.mayWriteStack(regs) {
+		return unknownStack()
 	}
 	return stack
+}
+
+// mayWriteStack checks CPU RAM mirrors and all possible index values.
+// A zero-page index wraps within zero page. An absolute index can add 255.
+func (ins flowInstruction) mayWriteStack(regs registers) bool {
+	if !ins.writesRAM() {
+		return false
+	}
+	if address, known := ins.address(regs); known {
+		return address < 0x2000 && address&0x7ff >= 0x100 && address&0x7ff < 0x200
+	}
+	switch ins.op.Addressing {
+	case cpu6502.ZeroPageXAddressing, cpu6502.ZeroPageYAddressing:
+		return false
+
+	case cpu6502.AbsoluteXAddressing, cpu6502.AbsoluteYAddressing:
+		// Only bases $0001 to $01FF in a RAM mirror can reach its stack.
+		base := ins.operand & 0x7ff
+		return ins.operand < 0x2000 && base != 0 && base < 0x200
+
+	default:
+		return true
+	}
 }
 
 func (st stackConstants) push(value knownByte) stackConstants {
@@ -98,6 +129,13 @@ func (st stackConstants) returnTarget() (uint16, bool) {
 func (st stackConstants) afterCall(exit stackConstants) stackConstants {
 	if exit.unknown || exit.depth != 0 {
 		return unknownStack()
+	}
+	return st
+}
+
+func (st stackConstants) resolve(caller registers) stackConstants {
+	for i := range st.depth {
+		st.values[i] = caller.resolve(st.values[i])
 	}
 	return st
 }

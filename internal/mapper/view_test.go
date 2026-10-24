@@ -61,6 +61,19 @@ func TestCallStateKeepsBankGuesses(t *testing.T) {
 	assert.Equal(t, 0x2000, mem.Mapping(returned.WithoutGuesses())[4])
 }
 
+func TestBoundReadRegisters(t *testing.T) {
+	mem := latchMapper(t, 9, 0x10000)
+	caller, handled := mem.Write(mem.PowerOn(), 0xa000, 1)
+	assert.True(t, handled)
+	entry := mem.Inherit(caller, 0)
+	bound := mem.Bind(entry, caller, entry.Inherited())
+	assert.Equal(t, uint8(1), mem.BoundReadRegisters(bound, 0x8000))
+	assert.Equal(t, uint8(0), mem.BoundReadRegisters(bound, 0xe000))
+	assert.Equal(t, uint8(0), mem.BoundReadRegisters(bound, 0x100))
+	assert.Equal(t, uint8(0), mem.BoundReadRegisters(entry, 0x8000))
+	assert.Equal(t, uint8(0), mem.BoundReadRegisters(caller, 0x8000))
+}
+
 func TestViewHandlersRequireKnownBanks(t *testing.T) {
 	mem := latchMapper(t, 9, 0x10000)
 	state := mem.ResolveGuess(mem.PowerOn(), 0x8000)[2]

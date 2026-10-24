@@ -133,15 +133,19 @@ func (dis *Disasm) discoverViews(ctx context.Context, exploration mapper.Explora
 	for _, view := range exploration.Views {
 		stops := index.viewStops(view.Mapping)
 		result, ok := rounds.discovered[view.Key()]
-		if !ok || !result.matches(view, stops) {
+		if !ok || !result.matches(view, stops) || !slices.Equal(result.physicalCode, index.physicalCodeList) ||
+			!slices.Equal(result.knownPhysicalCode, index.knownPhysicalCodeList) {
+
 			destinations, err := dis.discoverView(ctx, view, index, stops)
 			if err != nil {
 				return nil, 0, err
 			}
 			result = viewDiscovery{
-				view:         view,
-				stops:        stops,
-				destinations: destinations,
+				view:              view,
+				stops:             stops,
+				destinations:      destinations,
+				physicalCode:      index.physicalCodeList,
+				knownPhysicalCode: index.knownPhysicalCodeList,
 			}
 			rounds.discovered[view.Key()] = result
 			analyzed++
@@ -304,6 +308,8 @@ func (dis *Disasm) newViewAnalysis(ctx context.Context, view mapper.View, index 
 
 	next.explored = index.code
 	next.knownExplored = index.knownCode
+	next.exploredPhysical = index.physicalCode
+	next.knownPhysical = index.knownPhysicalCode
 	next.explorationComplete = index.complete
 	next.mappingStops = set.NewFromSlice(stops)
 	next.executed = dis.executed
@@ -476,6 +482,9 @@ type viewDiscovery struct {
 	view         mapper.View
 	stops        []uint16
 	destinations []explorationDestination
+
+	physicalCode      []int
+	knownPhysicalCode []int
 }
 
 // explorationKey identifies an exploration entry by its ROM offset and CPU
@@ -495,33 +504,43 @@ type explorationIndex struct {
 	knownCode set.Set[uint64]
 	stops     []mapper.Stop
 	complete  bool
+
+	physicalCode          set.Set[int]
+	knownPhysicalCode     set.Set[int]
+	physicalCodeList      []int
+	knownPhysicalCodeList []int
 }
 
 func newExplorationIndex(exploration mapper.Exploration) *explorationIndex {
 	index := &explorationIndex{
-		code:      set.New[uint64](),
-		knownCode: set.New[uint64](),
-		stops:     exploration.Stops,
-		complete:  !exploration.Limited,
+		code:              set.New[uint64](),
+		knownCode:         set.New[uint64](),
+		stops:             exploration.Stops,
+		complete:          !exploration.Limited,
+		physicalCode:      set.New[int](),
+		knownPhysicalCode: set.New[int](),
 	}
 	for _, view := range exploration.Views {
 		for _, address := range view.Code {
 			if physical, ok := view.Mapping.Physical(address); ok {
 				index.code.Add(codeKey(physical, address))
+				index.physicalCode.Add(physical)
 			}
 		}
 		for _, address := range view.KnownCode {
 			if physical, ok := view.Mapping.Physical(address); ok {
 				index.knownCode.Add(codeKey(physical, address))
+				index.knownPhysicalCode.Add(physical)
 			}
 		}
 	}
+	index.physicalCodeList = set.Sorted(index.physicalCode)
+	index.knownPhysicalCodeList = set.Sorted(index.knownPhysicalCode)
 	return index
 }
 
-// matches reports whether the analysis of the view gives the same result.
-// The destinations do not depend on the explored code of other views, because
-// the explored code only grows and newEntries filters it again.
+// matches checks the inputs of one CPU view. The caller also checks physical
+// code evidence, because another origin can supply a conditional target.
 func (vd viewDiscovery) matches(view mapper.View, stops []uint16) bool {
 	return vd.view.Mapping == view.Mapping && vd.view.State == view.State &&
 		slices.Equal(vd.view.Handlers, view.Handlers) &&

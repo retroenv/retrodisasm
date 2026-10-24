@@ -16,6 +16,7 @@ import (
 func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstruction instruction.Instruction,
 	isABranchDestination bool) {
 
+	dis.reclaimSpeculativeOperands(from, dis.mapper.OffsetInfo(from))
 	if dis.IsProtectedOperand(address) {
 		return
 	}
@@ -49,6 +50,7 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 	if !dis.followsExploredFlow(address, from, currentInstruction, isABranchDestination) {
 		return
 	}
+	dis.recordSequentialAddress(address, currentInstruction, isABranchDestination)
 
 	if dis.offsetsToParseAdded.Contains(address) {
 		return
@@ -143,13 +145,17 @@ func (dis *Disasm) followsMappingFlow(address, from uint16) bool {
 	return !dis.mappingStops.Contains(from) || dis.IsExecutedOpcode(address)
 }
 
-// followsExploredFlow checks direct branches against the mapped instructions.
-// Keep the branch label when the destination does not hold code in this view.
+// followsExploredFlow checks direct transfers against the mapped instructions.
+// A conditional target outside the explored path is checked after stronger
+// code. An unchecked target must not split an instruction for its label.
 func (dis *Disasm) followsExploredFlow(address, from uint16, current instruction.Instruction, branch bool) bool {
 	if !dis.explorationComplete || current == nil || !branch {
 		return true
 	}
-	return !dis.isExplored(from) || dis.isExplored(address)
+	if !dis.isExplored(from) || dis.isExplored(address) {
+		return true
+	}
+	return dis.followConditionalTarget(address, from, current)
 }
 
 // addExplorationEntry records a branch destination for the mapping explorer
@@ -280,6 +286,7 @@ func (dis *Disasm) followExecutionFlow(ctx context.Context) error {
 		if err := dis.validateInstructionHints(address, offsetInfo); err != nil {
 			return err
 		}
+		dis.reclaimSpeculativeOperands(address, offsetInfo)
 
 		dis.checkInstructionOverlap(address, offsetInfo)
 

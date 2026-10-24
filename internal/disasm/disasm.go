@@ -100,6 +100,7 @@ type Disasm struct {
 	offsetsToParse      []uint16
 	offsetsToParseAdded set.Set[uint16]
 	offsetsParsed       set.Set[uint16]
+	sequentialCode      set.Set[uint16] // starts reached by direct fallthrough or a call return
 
 	functionReturnsToParse      []uint16
 	functionReturnsToParseAdded set.Set[uint16]
@@ -120,6 +121,8 @@ type Disasm struct {
 	// them in the next round.
 	explorationEntries set.Set[explorationEntry]
 	knownExplored      set.Set[uint64]
+	exploredPhysical   set.Set[int]
+	knownPhysical      set.Set[int]
 	speculativeFlow    bool
 	// emulated are the code starts that an emulator executed. The analysis
 	// follows them after the code that it reaches from the other entries.
