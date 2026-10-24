@@ -166,12 +166,17 @@ decoded as code:
 * `unused-address`: an access to the unused CPU test or expansion area.
   PPU register mirrors use the access rules of their base register.
 * `write-only-read` and `read-only-write`: a read of a write-only register,
-  or a write to the PPU status register.
+  or a write to the PPU status register. Memory instructions that read and
+  then write are checked for both access types.
 * `rom-write`: a write to ROM on a cartridge with mapper 0.
 * `bad-target`: a branch or jump in the bank to an address that is not the
   start of an instruction.
 * `code-as-data`: an official instruction that the output writes as data
   bytes. `bit` instructions are not part of this count.
+
+For an indexed absolute access, a hardware warning must apply to all 256
+possible index values. The check includes PPU mirrors and address wrap.
+The base address alone does not determine the effective address.
 
 The report also counts possible missed code. The scan checks inside data
 runs, including packed byte records and runs with initial padding. It caches
@@ -208,6 +213,8 @@ does not count as decoded. A conflict is a traced instruction start at an
 executed operand byte. A byte that also executed as an opcode is valid
 overlapping code and is excluded from conflicts. Examples use physical ROM
 offsets, so banks at the same CPU address remain distinct.
+If an instruction crosses a CPU bank window, each operand uses the physical
+bank mapped at its CPU address.
 
 The percentages apply only to executed instructions. Unobserved traced
 starts can be valid code. Exact reassembly is a separate check and does not
@@ -215,8 +222,9 @@ prove that code and data were classified correctly.
 
 The `quality.Measure` and `quality.Compare` APIs support before/after checks
 with one shared sample. Comparison requires matching PRG sizes, checksums,
-and samples. It reports gained and lost decoded locations, newly missing
-locations, and added or removed conflicts. A net gain does not hide a loss.
+samples, and execution hint modes. It reports gained and lost decoded
+locations, newly missing locations, and added or removed conflicts. A net
+gain does not hide a loss.
 
 ### Output Formatting
 

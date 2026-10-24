@@ -9,7 +9,15 @@ import (
 	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
+	"github.com/retroenv/retrogolib/set"
 )
+
+type operandMapper map[uint16]int
+
+func (m operandMapper) PRGROMOffset(address uint16) (int, bool) {
+	physical, ok := m[address]
+	return physical, ok
+}
 
 func TestRunRecordsStarts(t *testing.T) {
 	cart := cartridge.New()
@@ -71,6 +79,53 @@ func TestRunRecordsGxROMBankChange(t *testing.T) {
 		}
 	}
 	assert.True(t, found)
+}
+
+func TestRunRecordsOperandsAcrossBankWindows(t *testing.T) {
+	cart := cartridge.New()
+	cart.Mapper = 2
+	cart.PRG = make([]byte, 0x10000)
+	cart.CHR = make([]byte, 0x2000)
+	// The opcode is in bank 0. Its operands are in the fixed bank 3.
+	cart.PRG[0x3fff] = 0x4c
+	copy(cart.PRG[0xc000:], []byte{0, 0xc1})
+	copy(cart.PRG[0xc100:], []byte{0x4c, 0, 0xc1})
+	copy(cart.PRG[0xfffa:], []byte{0, 0xc1, 0xff, 0xbf, 0, 0xc1})
+	result, err := Run(t.Context(), cart, Options{
+		Frames:  2,
+		Timeout: time.Minute,
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, []int{0x3fff, 0xc100}, result.Code)
+	assert.Equal(t, []int{0xc000, 0xc001, 0xc101, 0xc102}, result.Operands)
+}
+
+func TestRecordOperandsRejectsInvalidMappings(t *testing.T) {
+	for _, physical := range []int{-1, 0x8000} {
+		rec := recorder{
+			prg: operandMapper{
+				0xa000: physical,
+				0xa001: 0x6001,
+			},
+			rom:      make([]byte, 0x8000),
+			operands: set.New[int](),
+		}
+		rec.recordOperands(0x9fff, 0x1fff, 3)
+		assert.Equal(t, []int{0x6001}, set.Sorted(rec.operands))
+	}
+	rec := recorder{
+		prg: operandMapper{
+			0xa001: 0x6001,
+			0x0000: 0x1000,
+			0x0001: 0x1001,
+		},
+		rom:      make([]byte, 0x8000),
+		operands: set.New[int](),
+	}
+	rec.recordOperands(0x9ffe, 0x1ffe, 3)
+	assert.Equal(t, []int{0x1fff}, set.Sorted(rec.operands))
+	rec.recordOperands(0xffff, 0x7fff, 3)
+	assert.Equal(t, []int{0x1fff}, set.Sorted(rec.operands))
 }
 
 func TestRunRecordsUNROM512BankChange(t *testing.T) {

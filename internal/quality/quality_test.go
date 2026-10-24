@@ -223,3 +223,86 @@ func TestAnalyzeLongCodeCandidate(t *testing.T) {
 	assert.Len(t, encoded, report.MissedCodeBytes)
 	assert.Equal(t, 1, report.MissedCodeRuns)
 }
+
+func TestAnalyzeHardwareAccessRanges(t *testing.T) {
+	tests := []struct {
+		name   string
+		data   []byte
+		mapper uint16
+		reason Reason
+	}{
+		{
+			name: "indexed PPU read can select status",
+			data: []byte{0xbd, 0, 0x20},
+		},
+		{
+			name: "indexed PPU write can select control",
+			data: []byte{0x99, 2, 0x20},
+		},
+		{
+			name: "indexed APU read can select status",
+			data: []byte{0xb9, 0, 0x40},
+		},
+		{
+			name: "indexed expansion read can reach RAM",
+			data: []byte{0xbd, 0x80, 0x5f},
+		},
+		{
+			name: "indexed ROM write can wrap to RAM",
+			data: []byte{0x9d, 0xff, 0xff},
+		},
+		{
+			name:   "indexed expansion read stays unused",
+			data:   []byte{0xbd, 0, 0x50},
+			reason: UnusedAddress,
+		},
+		{
+			name:   "indexed ROM write stays in ROM",
+			data:   []byte{0x9d, 0, 0x80},
+			reason: ROMWrite,
+		},
+		{
+			name:   "indexed mapper write is valid",
+			data:   []byte{0x9d, 0, 0x80},
+			mapper: 2,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := &program.Program{
+				PRG:    []*program.PRGBank{testBank(code(tt.data...))},
+				Mapper: tt.mapper,
+			}
+			report := Analyze(app)
+			if tt.reason == "" {
+				assert.Equal(t, 0, report.Suspicious)
+			} else {
+				assert.Equal(t, 1, report.Suspicious)
+				assert.Equal(t, 1, report.Reasons[tt.reason])
+			}
+		})
+	}
+}
+
+func TestAnalyzeModifyHardwareAccess(t *testing.T) {
+	for _, opcode := range []byte{0xee, 0xce, 0x0e, 0x4e, 0x2e, 0x6e} {
+		for _, address := range []byte{0, 2} {
+			bank := testBank(code(opcode, address, 0x20))
+			report := Analyze(&program.Program{
+				PRG: []*program.PRGBank{bank},
+			})
+			reason := WriteOnlyRead
+			if address == 2 {
+				reason = ReadOnlyWrite
+			}
+			assert.Equal(t, 1, report.Reasons[reason], opcode, address)
+			assert.Equal(t, 1, report.Suspicious, opcode, address)
+		}
+	}
+	// An unknown index can select the readable and writable PPU data register.
+	bank := testBank(code(0x7e, 0, 0x20))
+	report := Analyze(&program.Program{
+		PRG: []*program.PRGBank{bank},
+	})
+	assert.Equal(t, 0, report.Suspicious)
+}

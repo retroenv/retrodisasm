@@ -226,10 +226,29 @@ func instructionReasons(ins instruction, mapperID uint16) []Reason {
 	if !ok {
 		return reasons
 	}
-	if reason, ok := accessReason(name, address, mapperID); ok {
+	if reason, ok := instructionAccessReason(ins, address, mapperID); ok {
 		reasons = append(reasons, reason)
 	}
 	return reasons
+}
+
+// instructionAccessReason checks all possible effective addresses. An index
+// value is unknown, so a warning must apply to each value of that index.
+func instructionAccessReason(ins instruction, address, mapperID uint16) (Reason, bool) {
+	name := ins.opcode.Instruction.Name
+	reason, found := accessReason(name, address, mapperID)
+	if !found {
+		return "", false
+	}
+	if ins.opcode.Addressing == cpu6502.AbsoluteXAddressing || ins.opcode.Addressing == cpu6502.AbsoluteYAddressing {
+		for index := uint16(1); index < 256; index++ {
+			indexedReason, ok := accessReason(name, address+index, mapperID)
+			if !ok || indexedReason != reason {
+				return "", false
+			}
+		}
+	}
+	return reason, true
 }
 
 // accessReason returns the reason that a data access of the instruction looks
@@ -400,7 +419,8 @@ func reads(name string) bool {
 	switch name {
 	case cpu6502.LdaName, cpu6502.LdxName, cpu6502.LdyName, cpu6502.AdcName, cpu6502.SbcName,
 		cpu6502.AndName, cpu6502.OraName, cpu6502.EorName, cpu6502.CmpName, cpu6502.CpxName,
-		cpu6502.CpyName, cpu6502.BitName:
+		cpu6502.CpyName, cpu6502.BitName, cpu6502.IncName, cpu6502.DecName,
+		cpu6502.AslName, cpu6502.LsrName, cpu6502.RolName, cpu6502.RorName:
 		return true
 	}
 	return false

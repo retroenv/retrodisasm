@@ -154,3 +154,21 @@ func TestCoverageWrite(t *testing.T) {
 	assert.Contains(t, out.String(), "missing ROM $000002")
 	assert.Contains(t, out.String(), "operand conflict ROM $004002")
 }
+
+func TestCompareRequiresSameHintMode(t *testing.T) {
+	before := Coverage{
+		ROMSize: 4,
+		Sample: Sample{
+			Opcodes: []int{0},
+		},
+		Missing: []int{0},
+	}
+	after := before
+	after.Hinted = true
+	after.Missing = nil
+	after.Decoded = []int{0}
+	_, err := Compare(before, after)
+	assert.ErrorContains(t, err, "same execution hint mode")
+	_, err = Compare(after, before)
+	assert.ErrorContains(t, err, "same execution hint mode")
+}

@@ -125,7 +125,7 @@ func (r *recorder) hook(cpu *cpu6502.CPU, ins *cpu6502.Instruction, _ ...any) {
 		return
 	}
 	physical, ok := r.prg.PRGROMOffset(pc)
-	if !ok || physical >= len(r.rom) {
+	if !ok || physical < 0 || physical >= len(r.rom) {
 		r.valid = false
 		return
 	}
@@ -151,18 +151,30 @@ func (r *recorder) hook(cpu *cpu6502.CPU, ins *cpu6502.Instruction, _ ...any) {
 
 	opcode := cpu6502.Opcodes[r.rom[physical]]
 	size := uint16(instructionSize(opcode.Addressing))
-	for i := 1; i < int(size); i++ {
-		// The next window can map another bank.
-		if operand := physical + i; operand/windowSize == physical/windowSize {
-			r.operands.Add(operand)
-		}
-	}
+	r.recordOperands(pc, physical, size)
 	r.next = pc + size
 	r.direct = !isTransfer(ins)
 	if isStore(ins) {
 		// A store can change the mapping of any window. The next instruction
 		// compares the mapping again.
 		r.recheck = true
+	}
+}
+
+func (r *recorder) recordOperands(pc uint16, physical int, size uint16) {
+	for i := 1; i < int(size); i++ {
+		address := pc + uint16(i)
+		if address < prgStartAddress {
+			continue
+		}
+		operand, ok := physical+i, true
+		// An operand in the next CPU window can use another physical bank.
+		if address/windowSize != pc/windowSize {
+			operand, ok = r.prg.PRGROMOffset(address)
+		}
+		if ok && operand >= 0 && operand < len(r.rom) {
+			r.operands.Add(operand)
+		}
 	}
 }
 

@@ -20,10 +20,13 @@ func (c Comparison) Regressed() bool {
 	return len(c.Lost) != 0 || len(c.AddedMissing) != 0 || len(c.AddedConflicts) != 0
 }
 
-// Compare requires the same PRG size, checksum, and execution sample.
+// Compare requires the same PRG size, checksum, execution sample, and hint mode.
 func Compare(before, after Coverage) (Comparison, error) {
 	if before.ROMSize != after.ROMSize || before.PRGChecksum != after.PRGChecksum {
 		return Comparison{}, errors.New("quality comparison requires the same PRG ROM")
+	}
+	if before.Hinted != after.Hinted {
+		return Comparison{}, errors.New("quality comparison requires the same execution hint mode")
 	}
 	first, second := normalizeSample(before.Sample), normalizeSample(after.Sample)
 	if first.Frames != second.Frames || !slices.Equal(first.Opcodes, second.Opcodes) ||
