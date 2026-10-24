@@ -8,7 +8,7 @@ import (
 	"github.com/retroenv/retrodisasm/internal/program"
 )
 
-const measurementVersion = 1
+const measurementVersion = 2
 
 // Sample contains executed opcode and operand locations in physical PRG ROM.
 // Frames is the longest input run. The sample does not describe unexecuted code.
@@ -21,7 +21,7 @@ type Sample struct {
 // Coverage separates decoded instructions, traced raw bytes, and missing code.
 // All location lists use physical ROM offsets and have no duplicates.
 type Coverage struct {
-	// Version identifies the measurement rules. Compare requires the same version.
+	// Version identifies the measurement rules. Compare requires the current version.
 	Version     int
 	Sample      Sample
 	PRGChecksum uint32
@@ -43,6 +43,15 @@ type Coverage struct {
 	// Warnings lists heuristic signals. Neither list proves an error.
 	UnobservedLocations []int
 	Warnings            []Warning
+
+	// These lists separate decoded and raw starts outside the sample.
+	UnobservedDecoded []int
+	UnobservedRaw     []int
+
+	// Execution confirms the starts in ObservedWarnings. The warnings can
+	// still identify output problems. UnobservedWarnings has no such proof.
+	ObservedWarnings   []Warning
+	UnobservedWarnings []Warning
 }
 
 // DecodedPercent returns decoded coverage of the executed sample only.
@@ -65,6 +74,9 @@ func (c Coverage) Write(w io.Writer) error {
 		len(c.Raw), len(c.RawOverlaps), len(c.Missing), len(c.Conflicts), c.Unobserved); err != nil {
 		return fmt.Errorf("writing sample report: %w", err)
 	}
+	if err := c.writeEvidence(w); err != nil {
+		return err
+	}
 	for _, group := range []struct {
 		name    string
 		offsets []int
@@ -79,6 +91,16 @@ func (c Coverage) Write(w io.Writer) error {
 				return fmt.Errorf("writing sample location: %w", err)
 			}
 		}
+	}
+	return nil
+}
+
+func (c Coverage) writeEvidence(w io.Writer) error {
+	_, err := fmt.Fprintf(w, "quality: evidence: unobserved decoded %d, unobserved raw %d, "+
+		"warnings at observed starts %d, warnings at unobserved starts %d\n",
+		len(c.UnobservedDecoded), len(c.UnobservedRaw), len(c.ObservedWarnings), len(c.UnobservedWarnings))
+	if err != nil {
+		return fmt.Errorf("writing sample evidence: %w", err)
 	}
 	return nil
 }
@@ -111,14 +133,8 @@ func Measure(app *program.Program, sample Sample) Coverage {
 			coverage.Conflicts = append(coverage.Conflicts, physical)
 		}
 	}
-	for physical := range starts {
-		if _, found := slices.BinarySearch(sample.Opcodes, physical); !found {
-			coverage.UnobservedLocations = append(coverage.UnobservedLocations, physical)
-		}
-	}
-	slices.Sort(coverage.UnobservedLocations)
-	coverage.Unobserved = len(coverage.UnobservedLocations)
-	coverage.Warnings = analyzeInstructions(app).Warnings
+	measureUnobserved(&coverage, starts)
+	measureWarnings(&coverage, analyzeInstructions(app).Warnings)
 	coverage.RawOverlaps = rawOverlapStarts(app, coverage.Raw, sample.Opcodes)
 	return coverage
 }
@@ -129,6 +145,35 @@ const (
 	rawStart codeKind = iota
 	decodedStart
 )
+
+func measureUnobserved(c *Coverage, starts map[int]codeKind) {
+	for physical, kind := range starts {
+		if _, found := slices.BinarySearch(c.Sample.Opcodes, physical); found {
+			continue
+		}
+		c.UnobservedLocations = append(c.UnobservedLocations, physical)
+		if kind == decodedStart {
+			c.UnobservedDecoded = append(c.UnobservedDecoded, physical)
+		} else {
+			c.UnobservedRaw = append(c.UnobservedRaw, physical)
+		}
+	}
+	slices.Sort(c.UnobservedLocations)
+	slices.Sort(c.UnobservedDecoded)
+	slices.Sort(c.UnobservedRaw)
+	c.Unobserved = len(c.UnobservedLocations)
+}
+
+func measureWarnings(c *Coverage, warnings []Warning) {
+	c.Warnings = warnings
+	for _, warning := range warnings {
+		if _, observed := slices.BinarySearch(c.Sample.Opcodes, warning.ROMOffset); observed {
+			c.ObservedWarnings = append(c.ObservedWarnings, warning)
+		} else {
+			c.UnobservedWarnings = append(c.UnobservedWarnings, warning)
+		}
+	}
+}
 
 func instructionStarts(app *program.Program) (map[int]codeKind, int) {
 	starts := make(map[int]codeKind)

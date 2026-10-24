@@ -158,9 +158,13 @@ Write NES quality signals to stderr, also in quiet mode. Heuristic signals
 do not prove an error. With an execution sample, the report also shows
 sampled coverage. It labels output that used `-emulate` or `-cdl` as hinted.
 
-The report counts the code bytes, the data bytes, and the instructions. It
-counts the suspicious instructions, which often are data that the analysis
-decoded as code:
+The report counts physical PRG ROM bytes and instruction starts. Aliases of
+one ROM location do not add duplicate bytes, instructions, or warnings. A byte
+that is code in one output view does not also count as data. A warning must
+apply to each code view of its physical location. For example, a target that
+one view resolves does not cause a `bad-target` warning for another view.
+The report counts the suspicious instructions, which often are data that
+the analysis decoded as code:
 
 * `brk`, `decimal` (`sed`), and `unofficial` instructions.
 * `unused-address`: an access to the unused CPU test or expansion area.
@@ -190,6 +194,8 @@ use other banks or RAM. The report shows up to 20 candidate locations, with
 their bank, CPU address, physical ROM offset, byte count, and instruction count.
 These are heuristic candidates. An execution sample can prove that code overlaps;
 the candidate scan alone cannot prove this.
+Aliases do not add duplicate candidate starts or bytes. A location that is
+code in another output view is excluded from the missed-code scan.
 
 ```bash
 retrodisasm -quality -o output.asm input.nes
@@ -231,10 +237,17 @@ bank mapped at its CPU address.
 The percentages apply only to executed instructions. Unobserved traced
 starts can be valid code. Exact reassembly is a separate check and does not
 prove that code and data were classified correctly.
+The evidence line separates decoded and raw starts outside the sample. It
+also separates warnings at executed starts from warnings at other starts.
+Execution confirms that an instruction start is code. It does not prove that
+the output is correct. A hardware access warning in executed code is not
+evidence that the instruction is data. The report does not estimate precision
+from locations that the sample did not reach.
 
 The `quality.Measure` and `quality.Compare` APIs support before/after checks
-with one shared sample. Comparison requires matching measurement versions, PRG sizes, checksums,
-samples, and execution hint modes. It reports gained and lost decoded
+with one shared sample. Comparison requires the current measurement version
+and matching PRG sizes, checksums, samples, and execution hint modes.
+It reports gained and lost decoded
 locations, newly missing locations, and added or removed conflicts. A net
 gain does not hide a loss.
 
@@ -243,10 +256,18 @@ reason, and all traced starts outside the sample. These lists have no example
 limit. ROM aliases do not add duplicate locations. Comparison reports added
 and removed warnings and unobserved starts. A new warning at one location is
 not hidden by a removed warning at another location or by a lower suspicious
-percentage. `NeedsReview` reports a measured regression, an added warning, or
-an added unobserved start. `Regressed` still reports only sampled losses and
-conflicts. Valid new code can need review. Use snapshots from the same
-measurement version. Comparison rejects older snapshots that lack this version.
+percentage. Added warnings are also grouped by execution evidence.
+`NeedsReview` reports a measured regression, an added warning, an added or
+removed unobserved start, or a change between decoded and raw code outside
+the sample. Thus, removal of unobserved code cannot appear to be a measured
+improvement only because the warning count decreases. These changes require
+review; they are not confirmed errors. `Regressed` still reports only sampled
+losses and conflicts. Valid new code can need review.
+
+The current measurement version is 2. Comparison rejects older and unknown
+versions, even when both snapshots have the same version. Measure both outputs
+again with the current rules. Do not change the version number in a saved
+snapshot: older snapshots lack the evidence needed for these checks.
 
 ### Output Formatting
 

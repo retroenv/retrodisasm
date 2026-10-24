@@ -133,6 +133,7 @@ func TestRawOverlapRequiresOneMappingWindow(t *testing.T) {
 
 func TestCompareRejectsHiddenRegressions(t *testing.T) {
 	before := Coverage{
+		Version: measurementVersion,
 		ROMSize: 8,
 		Sample: Sample{
 			Frames:   120,
@@ -167,6 +168,7 @@ func TestCompareRejectsHiddenRegressions(t *testing.T) {
 
 func TestCompareRequiresSameROMAndSample(t *testing.T) {
 	before := Coverage{
+		Version: measurementVersion,
 		ROMSize: 4,
 		Sample: Sample{
 			Frames:   120,
@@ -205,10 +207,13 @@ func TestCoverageWrite(t *testing.T) {
 	assert.Contains(t, out.String(), "decoded 1 (50.00%)")
 	assert.Contains(t, out.String(), "missing ROM $000002")
 	assert.Contains(t, out.String(), "operand conflict ROM $004002")
+	assert.Contains(t, out.String(), "quality: evidence: unobserved decoded 0, unobserved raw 0, "+
+		"warnings at observed starts 0, warnings at unobserved starts 0")
 }
 
 func TestCompareRequiresSameHintMode(t *testing.T) {
 	before := Coverage{
+		Version: measurementVersion,
 		ROMSize: 4,
 		Sample: Sample{
 			Opcodes: []int{0},

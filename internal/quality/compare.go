@@ -20,6 +20,11 @@ type Comparison struct {
 	RemovedUnobserved []int
 	AddedWarnings     []Warning
 	RemovedWarnings   []Warning
+
+	GainedUnobservedDecoded []int
+	LostUnobservedDecoded   []int
+	AddedObservedWarnings   []Warning
+	AddedUnobservedWarnings []Warning
 }
 
 // Regressed reports any loss of decoded or traced coverage, or a new conflict.
@@ -27,17 +32,21 @@ func (c Comparison) Regressed() bool {
 	return len(c.Lost) != 0 || len(c.AddedMissing) != 0 || len(c.AddedConflicts) != 0
 }
 
-// NeedsReview reports measured regressions, new heuristic warnings, or new
-// traced starts outside the sample. Valid new code can need review.
+// NeedsReview reports measured regressions, new warnings, and changes in
+// code outside the sample. These changes do not prove an error.
 func (c Comparison) NeedsReview() bool {
-	return c.Regressed() || len(c.AddedWarnings) != 0 || len(c.AddedUnobserved) != 0
+	return c.Regressed() || len(c.AddedWarnings) != 0 || len(c.AddedUnobserved) != 0 ||
+		len(c.RemovedUnobserved) != 0 || len(c.LostUnobservedDecoded) != 0 || len(c.GainedUnobservedDecoded) != 0
 }
 
-// Compare requires the same measurement version, PRG size, checksum, execution
-// sample, and hint mode.
+// Compare requires the current measurement version and the same PRG size,
+// checksum, execution sample, and hint mode.
 func Compare(before, after Coverage) (Comparison, error) {
 	if before.Version != after.Version {
 		return Comparison{}, errors.New("quality comparison requires the same measurement version")
+	}
+	if before.Version != measurementVersion {
+		return Comparison{}, errors.New("quality comparison requires the current measurement version")
 	}
 	if before.ROMSize != after.ROMSize || before.PRGChecksum != after.PRGChecksum {
 		return Comparison{}, errors.New("quality comparison requires the same PRG ROM")
@@ -61,6 +70,11 @@ func Compare(before, after Coverage) (Comparison, error) {
 		RemovedUnobserved: difference(before.UnobservedLocations, after.UnobservedLocations),
 		AddedWarnings:     warningDifference(after.Warnings, before.Warnings),
 		RemovedWarnings:   warningDifference(before.Warnings, after.Warnings),
+
+		GainedUnobservedDecoded: difference(after.UnobservedDecoded, before.UnobservedDecoded),
+		LostUnobservedDecoded:   difference(before.UnobservedDecoded, after.UnobservedDecoded),
+		AddedObservedWarnings:   warningDifference(after.ObservedWarnings, before.ObservedWarnings),
+		AddedUnobservedWarnings: warningDifference(after.UnobservedWarnings, before.UnobservedWarnings),
 	}, nil
 }
 

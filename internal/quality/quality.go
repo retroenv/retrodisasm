@@ -13,7 +13,6 @@ import (
 
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
-	"github.com/retroenv/retrogolib/set"
 )
 
 // Reason tells why an instruction looks like data.
@@ -56,7 +55,8 @@ const (
 	maxExamples = 20
 )
 
-// Report contains the quality signals of a program.
+// Report contains the quality signals at physical PRG ROM locations.
+// Aliases do not add duplicate bytes, instructions, or warnings.
 type Report struct {
 	CodeBytes    int
 	DataBytes    int
@@ -157,10 +157,13 @@ func (r Report) Write(w io.Writer) error {
 
 // Analyze returns the quality signals of a NES program.
 func Analyze(app *program.Program) Report {
-	report := analyzeInstructions(app)
+	analysis := inspectPhysical(app)
+	report := analysis.report()
+	missed := newMissedCode(len(analysis.bytes))
 	for _, bank := range app.PRG {
-		findMissedCode(&report, bank, app.Mapper)
+		findMissedCode(&missed, bank, app.Mapper, analysis.bytes)
 	}
+	missed.report(&report)
 	return report
 }
 
@@ -179,69 +182,8 @@ type codeCandidate struct {
 }
 
 func analyzeInstructions(app *program.Program) Report {
-	report := Report{
-		Reasons: make(map[Reason]int),
-	}
-	for _, bank := range app.PRG {
-		analyzeBank(&report, bank, app.Mapper)
-	}
-	report.Warnings = sortedWarnings(report.Warnings)
-	return report
-}
-
-func analyzeBank(report *Report, bank *program.PRGBank, mapperID uint16) {
-	starts := set.New[uint16]()
-	var instructions []instruction
-	for i, info := range bank.Offsets {
-		if len(info.Data) == 0 {
-			continue
-		}
-		// The analysis traced code as data offsets that it writes as data
-		// bytes, for example unofficial instructions.
-		if !info.IsType(program.CodeOffset | program.CodeAsData) {
-			report.DataBytes += len(info.Data)
-			continue
-		}
-		report.CodeBytes += len(info.Data)
-		address := bank.BaseAddress + uint16(i)
-		starts.Add(address)
-		instructions = append(instructions, instruction{
-			address:    address,
-			opcode:     cpu6502.Opcodes[info.Data[0]],
-			data:       info.Data,
-			codeAsData: info.IsType(program.CodeAsData),
-		})
-	}
-
-	end := int(bank.BaseAddress) + len(bank.Offsets)
-	for _, ins := range instructions {
-		report.Instructions++
-		reasons := instructionReasons(ins, mapperID)
-		if target, ok := transferTarget(ins); ok && int(target) >= int(bank.BaseAddress) && int(target) < end {
-			if !starts.Contains(target) {
-				reasons = append(reasons, BadTarget)
-			}
-		}
-		if len(reasons) == 0 {
-			continue
-		}
-		report.Suspicious++
-		for _, reason := range reasons {
-			report.Reasons[reason]++
-			report.Warnings = append(report.Warnings, Warning{
-				ROMOffset: bank.ROMOffset + int(ins.address-bank.BaseAddress),
-				Reason:    reason,
-			})
-		}
-		if len(report.Examples) < maxExamples {
-			report.Examples = append(report.Examples, Example{
-				Bank:      bank.ID,
-				Address:   ins.address,
-				ROMOffset: bank.ROMOffset + int(ins.address-bank.BaseAddress),
-				Reasons:   reasons,
-			})
-		}
-	}
+	analysis := inspectPhysical(app)
+	return analysis.report()
 }
 
 // instructionReasons returns the reasons that the instruction looks like
@@ -310,8 +252,13 @@ func accessReason(name string, address, mapperID uint16) (Reason, bool) {
 }
 
 // findMissedCode adds the data runs of the bank that decode to plausible code.
-func findMissedCode(report *Report, bank *program.PRGBank, mapperID uint16) {
+func findMissedCode(missed *missedCode, bank *program.PRGBank, mapperID uint16, physicalBytes []byte) {
 	data, untraced := bankData(bank)
+	for i := range untraced {
+		if physicalBytes[bank.ROMOffset+i] == physicalCode {
+			untraced[i] = false
+		}
+	}
 	start := -1
 	for i := 0; i <= len(bank.Offsets); i++ {
 		isData := i < len(untraced) && untraced[i]
@@ -322,13 +269,13 @@ func findMissedCode(report *Report, bank *program.PRGBank, mapperID uint16) {
 			continue
 		}
 		if start >= 0 && i-start >= minMissedCodeRun {
-			addMissedCode(report, bank, data[start:i], start, mapperID)
+			addMissedCode(missed, bank, data[start:i], start, mapperID)
 		}
 		start = -1
 	}
 }
 
-func addMissedCode(report *Report, bank *program.PRGBank, data []byte, offset int, mapperID uint16) {
+func addMissedCode(missed *missedCode, bank *program.PRGBank, data []byte, offset int, mapperID uint16) {
 	start := bank.BaseAddress + uint16(offset)
 	candidates := codeCandidates(data, start, mapperID)
 	for i := 0; len(data)-i >= minMissedCodeRun; {
@@ -339,17 +286,13 @@ func addMissedCode(report *Report, bank *program.PRGBank, data []byte, offset in
 				i += skip
 				continue
 			}
-			report.MissedCodeBytes += candidate.size
-			report.MissedCodeRuns++
-			if len(report.MissedExamples) < maxExamples {
-				report.MissedExamples = append(report.MissedExamples, MissedExample{
-					Bank:         bank.ID,
-					Address:      start + uint16(i),
-					ROMOffset:    bank.ROMOffset + offset + i,
-					Bytes:        candidate.size,
-					Instructions: candidate.instructions,
-				})
-			}
+			missed.add(MissedExample{
+				Bank:         bank.ID,
+				Address:      start + uint16(i),
+				ROMOffset:    bank.ROMOffset + offset + i,
+				Bytes:        candidate.size,
+				Instructions: candidate.instructions,
+			})
 			i += candidate.size
 		} else {
 			i++
