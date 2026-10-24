@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 )
@@ -13,6 +14,12 @@ type Comparison struct {
 	AddedMissing     []int
 	AddedConflicts   []int
 	RemovedConflicts []int
+
+	// These changes need review. They do not prove an error.
+	AddedUnobserved   []int
+	RemovedUnobserved []int
+	AddedWarnings     []Warning
+	RemovedWarnings   []Warning
 }
 
 // Regressed reports any loss of decoded or traced coverage, or a new conflict.
@@ -20,8 +27,18 @@ func (c Comparison) Regressed() bool {
 	return len(c.Lost) != 0 || len(c.AddedMissing) != 0 || len(c.AddedConflicts) != 0
 }
 
-// Compare requires the same PRG size, checksum, execution sample, and hint mode.
+// NeedsReview reports measured regressions, new heuristic warnings, or new
+// traced starts outside the sample. Valid new code can need review.
+func (c Comparison) NeedsReview() bool {
+	return c.Regressed() || len(c.AddedWarnings) != 0 || len(c.AddedUnobserved) != 0
+}
+
+// Compare requires the same measurement version, PRG size, checksum, execution
+// sample, and hint mode.
 func Compare(before, after Coverage) (Comparison, error) {
+	if before.Version != after.Version {
+		return Comparison{}, errors.New("quality comparison requires the same measurement version")
+	}
 	if before.ROMSize != after.ROMSize || before.PRGChecksum != after.PRGChecksum {
 		return Comparison{}, errors.New("quality comparison requires the same PRG ROM")
 	}
@@ -35,12 +52,37 @@ func Compare(before, after Coverage) (Comparison, error) {
 		return Comparison{}, errors.New("quality comparison requires the same execution sample")
 	}
 	return Comparison{
-		Gained:           difference(after.Decoded, before.Decoded),
-		Lost:             difference(before.Decoded, after.Decoded),
-		AddedMissing:     difference(after.Missing, before.Missing),
-		AddedConflicts:   difference(after.Conflicts, before.Conflicts),
-		RemovedConflicts: difference(before.Conflicts, after.Conflicts),
+		Gained:            difference(after.Decoded, before.Decoded),
+		Lost:              difference(before.Decoded, after.Decoded),
+		AddedMissing:      difference(after.Missing, before.Missing),
+		AddedConflicts:    difference(after.Conflicts, before.Conflicts),
+		RemovedConflicts:  difference(before.Conflicts, after.Conflicts),
+		AddedUnobserved:   difference(after.UnobservedLocations, before.UnobservedLocations),
+		RemovedUnobserved: difference(before.UnobservedLocations, after.UnobservedLocations),
+		AddedWarnings:     warningDifference(after.Warnings, before.Warnings),
+		RemovedWarnings:   warningDifference(before.Warnings, after.Warnings),
 	}, nil
+}
+
+func warningDifference(first, second []Warning) []Warning {
+	second = sortedWarnings(second)
+	var result []Warning
+	for _, warning := range sortedWarnings(first) {
+		if _, found := slices.BinarySearchFunc(second, warning, compareWarnings); !found {
+			result = append(result, warning)
+		}
+	}
+	return result
+}
+
+func sortedWarnings(warnings []Warning) []Warning {
+	warnings = slices.Clone(warnings)
+	slices.SortFunc(warnings, compareWarnings)
+	return slices.Compact(warnings)
+}
+
+func compareWarnings(first, second Warning) int {
+	return cmp.Or(cmp.Compare(first.ROMOffset, second.ROMOffset), cmp.Compare(first.Reason, second.Reason))
 }
 
 func difference(first, second []int) []int {

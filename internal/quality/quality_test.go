@@ -159,9 +159,10 @@ func TestReportWrite(t *testing.T) {
 		},
 		Examples: []Example{
 			{
-				Bank:    2,
-				Address: 0x8123,
-				Reasons: []Reason{Brk, BadTarget},
+				Bank:      2,
+				Address:   0x8123,
+				ROMOffset: 0x2123,
+				Reasons:   []Reason{Brk, BadTarget},
 			},
 		},
 	}
@@ -173,7 +174,7 @@ func TestReportWrite(t *testing.T) {
 	assert.True(t, strings.Contains(lines[0], "suspicious 3 (1.50%)"))
 	assert.True(t, strings.Contains(lines[1], "brk"))
 	assert.True(t, strings.Contains(lines[2], "bad-target"))
-	assert.Equal(t, "quality:   bank 2 $8123: brk, bad-target", lines[3])
+	assert.Equal(t, "quality:   bank 2 $8123 ROM $002123: brk, bad-target", lines[3])
 }
 
 func TestAnalyzePPUMirrors(t *testing.T) {

@@ -79,13 +79,25 @@ type Report struct {
 	// address.
 	Examples []Example
 	Coverage *Coverage
+
+	// Warnings contains all physical locations and reasons. Aliases of the
+	// same ROM location do not add duplicate warnings. Examples is bounded.
+	Warnings []Warning
+}
+
+// Warning identifies a heuristic signal at a physical PRG ROM location.
+// A warning does not prove that the location is an error.
+type Warning struct {
+	ROMOffset int
+	Reason    Reason
 }
 
 // Example is a suspicious instruction.
 type Example struct {
-	Bank    int
-	Address uint16
-	Reasons []Reason
+	Bank      int
+	Address   uint16
+	ROMOffset int
+	Reasons   []Reason
 }
 
 // MissedExample identifies a data run that can contain code.
@@ -127,7 +139,8 @@ func (r Report) Write(w io.Writer) error {
 		for i, reason := range example.Reasons {
 			reasons[i] = string(reason)
 		}
-		fmt.Fprintf(&b, "quality:   bank %d $%04X: %s\n", example.Bank, example.Address, strings.Join(reasons, ", "))
+		fmt.Fprintf(&b, "quality:   bank %d $%04X ROM $%06X: %s\n",
+			example.Bank, example.Address, example.ROMOffset, strings.Join(reasons, ", "))
 	}
 	for _, example := range r.MissedExamples {
 		fmt.Fprintf(&b, "quality:   possible missed code bank %d $%04X ROM $%06X: %d bytes, %d instructions\n",
@@ -144,11 +157,9 @@ func (r Report) Write(w io.Writer) error {
 
 // Analyze returns the quality signals of a NES program.
 func Analyze(app *program.Program) Report {
-	report := Report{
-		Reasons: make(map[Reason]int),
-	}
+	report := analyzeInstructions(app)
 	for _, bank := range app.PRG {
-		analyzeBank(&report, bank, app.Mapper)
+		findMissedCode(&report, bank, app.Mapper)
 	}
 	return report
 }
@@ -165,6 +176,17 @@ type codeCandidate struct {
 	size         int
 	instructions int
 	hardware     bool
+}
+
+func analyzeInstructions(app *program.Program) Report {
+	report := Report{
+		Reasons: make(map[Reason]int),
+	}
+	for _, bank := range app.PRG {
+		analyzeBank(&report, bank, app.Mapper)
+	}
+	report.Warnings = sortedWarnings(report.Warnings)
+	return report
 }
 
 func analyzeBank(report *Report, bank *program.PRGBank, mapperID uint16) {
@@ -206,17 +228,20 @@ func analyzeBank(report *Report, bank *program.PRGBank, mapperID uint16) {
 		report.Suspicious++
 		for _, reason := range reasons {
 			report.Reasons[reason]++
+			report.Warnings = append(report.Warnings, Warning{
+				ROMOffset: bank.ROMOffset + int(ins.address-bank.BaseAddress),
+				Reason:    reason,
+			})
 		}
 		if len(report.Examples) < maxExamples {
 			report.Examples = append(report.Examples, Example{
-				Bank:    bank.ID,
-				Address: ins.address,
-				Reasons: reasons,
+				Bank:      bank.ID,
+				Address:   ins.address,
+				ROMOffset: bank.ROMOffset + int(ins.address-bank.BaseAddress),
+				Reasons:   reasons,
 			})
 		}
 	}
-
-	findMissedCode(report, bank, mapperID)
 }
 
 // instructionReasons returns the reasons that the instruction looks like

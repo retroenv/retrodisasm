@@ -8,6 +8,8 @@ import (
 	"github.com/retroenv/retrodisasm/internal/program"
 )
 
+const measurementVersion = 1
+
 // Sample contains executed opcode and operand locations in physical PRG ROM.
 // Frames is the longest input run. The sample does not describe unexecuted code.
 type Sample struct {
@@ -19,6 +21,8 @@ type Sample struct {
 // Coverage separates decoded instructions, traced raw bytes, and missing code.
 // All location lists use physical ROM offsets and have no duplicates.
 type Coverage struct {
+	// Version identifies the measurement rules. Compare requires the same version.
+	Version     int
 	Sample      Sample
 	PRGChecksum uint32
 	ROMSize     int
@@ -34,6 +38,11 @@ type Coverage struct {
 	// Unobserved counts traced starts outside the sample. These can be valid code.
 	Unobserved int
 	Hinted     bool
+
+	// UnobservedLocations lists traced starts outside the sample, in order.
+	// Warnings lists heuristic signals. Neither list proves an error.
+	UnobservedLocations []int
+	Warnings            []Warning
 }
 
 // DecodedPercent returns decoded coverage of the executed sample only.
@@ -80,6 +89,7 @@ func (c Coverage) Write(w io.Writer) error {
 func Measure(app *program.Program, sample Sample) Coverage {
 	sample = normalizeSample(sample)
 	coverage := Coverage{
+		Version:     measurementVersion,
 		Sample:      sample,
 		PRGChecksum: app.Checksums.PRG,
 	}
@@ -103,9 +113,12 @@ func Measure(app *program.Program, sample Sample) Coverage {
 	}
 	for physical := range starts {
 		if _, found := slices.BinarySearch(sample.Opcodes, physical); !found {
-			coverage.Unobserved++
+			coverage.UnobservedLocations = append(coverage.UnobservedLocations, physical)
 		}
 	}
+	slices.Sort(coverage.UnobservedLocations)
+	coverage.Unobserved = len(coverage.UnobservedLocations)
+	coverage.Warnings = analyzeInstructions(app).Warnings
 	coverage.RawOverlaps = rawOverlapStarts(app, coverage.Raw, sample.Opcodes)
 	return coverage
 }

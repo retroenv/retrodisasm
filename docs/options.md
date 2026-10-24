@@ -196,8 +196,8 @@ retrodisasm -quality -o output.asm input.nes
 # quality: code 22798 bytes, data 9970 bytes, instructions 10703, suspicious 7 (0.07%), possible missed code 0 bytes in 0 runs
 # quality:   unofficial       6
 # quality:   code-as-data     1
-# quality:   bank 0 $F349: code-as-data
-# quality:   bank 0 $F34A: unofficial
+# quality:   bank 0 $F349 ROM $007349: code-as-data
+# quality:   bank 0 $F34A ROM $00734A: unofficial
 ```
 
 #### `-quality-frames uint`
@@ -233,10 +233,20 @@ starts can be valid code. Exact reassembly is a separate check and does not
 prove that code and data were classified correctly.
 
 The `quality.Measure` and `quality.Compare` APIs support before/after checks
-with one shared sample. Comparison requires matching PRG sizes, checksums,
+with one shared sample. Comparison requires matching measurement versions, PRG sizes, checksums,
 samples, and execution hint modes. It reports gained and lost decoded
 locations, newly missing locations, and added or removed conflicts. A net
 gain does not hide a loss.
+
+Coverage also records all heuristic warnings by physical ROM offset and
+reason, and all traced starts outside the sample. These lists have no example
+limit. ROM aliases do not add duplicate locations. Comparison reports added
+and removed warnings and unobserved starts. A new warning at one location is
+not hidden by a removed warning at another location or by a lower suspicious
+percentage. `NeedsReview` reports a measured regression, an added warning, or
+an added unobserved start. `Regressed` still reports only sampled losses and
+conflicts. Valid new code can need review. Use snapshots from the same
+measurement version. Comparison rejects older snapshots that lack this version.
 
 ### Output Formatting
 
