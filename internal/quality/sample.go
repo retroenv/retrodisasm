@@ -27,6 +27,10 @@ type Coverage struct {
 	Missing     []int
 	Conflicts   []int
 
+	// RawOverlaps is the subset of Raw that ends at another sampled opcode
+	// inside the same instruction. These starts still do not count as decoded.
+	RawOverlaps []int
+
 	// Unobserved counts traced starts outside the sample. These can be valid code.
 	Unobserved int
 	Hinted     bool
@@ -47,9 +51,9 @@ func (c Coverage) Write(w io.Writer) error {
 		mode = "hinted output"
 	}
 	if _, err := fmt.Fprintf(w, "quality: sample (%s): %d frames, observed %d instructions, decoded %d (%.2f%%), "+
-		"raw %d, missing %d, operand conflicts %d, unobserved traced starts %d\n",
+		"raw %d (overlap %d), missing %d, operand conflicts %d, unobserved traced starts %d\n",
 		mode, c.Sample.Frames, len(c.Sample.Opcodes), len(c.Decoded), c.DecodedPercent(),
-		len(c.Raw), len(c.Missing), len(c.Conflicts), c.Unobserved); err != nil {
+		len(c.Raw), len(c.RawOverlaps), len(c.Missing), len(c.Conflicts), c.Unobserved); err != nil {
 		return fmt.Errorf("writing sample report: %w", err)
 	}
 	for _, group := range []struct {
@@ -57,6 +61,7 @@ func (c Coverage) Write(w io.Writer) error {
 		offsets []int
 	}{
 		{name: "raw code", offsets: c.Raw},
+		{name: "overlapping raw code", offsets: c.RawOverlaps},
 		{name: "missing", offsets: c.Missing},
 		{name: "operand conflict", offsets: c.Conflicts},
 	} {
@@ -101,6 +106,7 @@ func Measure(app *program.Program, sample Sample) Coverage {
 			coverage.Unobserved++
 		}
 	}
+	coverage.RawOverlaps = rawOverlapStarts(app, coverage.Raw, sample.Opcodes)
 	return coverage
 }
 

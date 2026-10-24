@@ -224,6 +224,66 @@ func TestAnalyzeLongCodeCandidate(t *testing.T) {
 	assert.Equal(t, 1, report.MissedCodeRuns)
 }
 
+func TestMissedCodeRequiresInstructionTargets(t *testing.T) {
+	for _, branch := range []byte{0xf8, 0xff, 1} {
+		// The branch targets an operand of LDA, BNE, or STA.
+		encoded := []byte{0xa9, 1, 0x8d, 0, 0x20, 0xa2, 0, 0xd0, branch, 0x8d, 0, 0x20, 0x60}
+		report := Analyze(&program.Program{PRG: []*program.PRGBank{testBank(data(encoded...))}})
+		assert.Equal(t, 0, report.MissedCodeRuns)
+	}
+}
+
+func TestMissedCodeKeepsSuffixAfterInvalidTarget(t *testing.T) {
+	encoded := []byte{0xa9, 1, 0x8d, 0, 0x20, 0xd0, 0xff,
+		0xa9, 2, 0x8d, 0, 0x20, 0xa2, 0, 0x60}
+	report := Analyze(&program.Program{PRG: []*program.PRGBank{testBank(data(encoded...))}})
+	assert.Equal(t, 8, report.MissedCodeBytes)
+	assert.Equal(t, 1, report.MissedCodeRuns)
+	assert.Equal(t, []MissedExample{{Address: 0x8007, ROMOffset: 7, Bytes: 8, Instructions: 4}}, report.MissedExamples)
+}
+
+func TestMissedCodeAcceptsInstructionTargets(t *testing.T) {
+	for _, branch := range []byte{0xf7, 0xf9, 0, 3, 0x40} {
+		encoded := []byte{0xa9, 1, 0x8d, 0, 0x20, 0xa2, 0, 0xd0, branch, 0x8d, 0, 0x20, 0x60}
+		report := Analyze(&program.Program{PRG: []*program.PRGBank{testBank(data(encoded...))}})
+		assert.Len(t, encoded, report.MissedCodeBytes)
+		assert.Equal(t, 1, report.MissedCodeRuns)
+	}
+}
+
+func TestMissedCodeRequiresMinimumCandidateSize(t *testing.T) {
+	encoded := []byte{0xff, 0xff, 0x8d, 0, 0x20, 0xea, 0xea, 0x60, 0xff, 0xff}
+	report := Analyze(&program.Program{PRG: []*program.PRGBank{testBank(data(encoded...))}})
+	assert.Equal(t, 0, report.MissedCodeRuns)
+}
+
+func TestMissedCodeRejectsCallAndJumpIntoOperand(t *testing.T) {
+	for _, opcode := range []byte{0x20, 0x4c} {
+		encoded := []byte{0xa9, 1, 0x8d, 0, 0x20, 0xa2, 0, opcode, 1, 0x80, 0x60}
+		report := Analyze(&program.Program{PRG: []*program.PRGBank{testBank(data(encoded...))}})
+		assert.Equal(t, 0, report.MissedCodeRuns)
+	}
+}
+
+func TestMissedCodeReportsBoundedLocations(t *testing.T) {
+	encoded := []byte{0xa9, 1, 0x8d, 0, 0x20, 0xa2, 0, 0x60}
+	bank := testBank(data(bytes.Repeat(encoded, maxExamples+1)...))
+	bank.ID, bank.ROMOffset = 7, 0x20000
+	report := Analyze(&program.Program{PRG: []*program.PRGBank{bank}})
+	assert.Equal(t, maxExamples+1, report.MissedCodeRuns)
+	assert.Len(t, report.MissedExamples, maxExamples)
+	assert.Equal(t, MissedExample{
+		Bank:         7,
+		Address:      0x8000,
+		ROMOffset:    0x20000,
+		Bytes:        8,
+		Instructions: 4,
+	}, report.MissedExamples[0])
+	var out strings.Builder
+	assert.NoError(t, report.Write(&out))
+	assert.Contains(t, out.String(), "possible missed code bank 7 $8000 ROM $020000: 8 bytes, 4 instructions")
+}
+
 func TestAnalyzeHardwareAccessRanges(t *testing.T) {
 	tests := []struct {
 		name   string

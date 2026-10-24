@@ -79,6 +79,58 @@ func TestMeasureOverlappingCode(t *testing.T) {
 	assert.Equal(t, 0.0, (Coverage{}).DecodedPercent())
 }
 
+func TestMeasureRawOverlap(t *testing.T) {
+	bank := testBank(code(0xa9), code(0x98), code(0x60))
+	bank.ROMOffset = 0x4000
+	bank.Offsets[0].SetType(program.CodeAsData)
+	bank.Offsets[1].Code = "tya"
+	bank.Offsets[2].Code = "rts"
+	sample := Sample{Opcodes: []int{0x4000, 0x4001, 0x4002}}
+	app := &program.Program{PRG: []*program.PRGBank{bank, bank}}
+	coverage := Measure(app, sample)
+	assert.Equal(t, []int{0x4000}, coverage.Raw)
+	assert.Equal(t, []int{0x4000}, coverage.RawOverlaps)
+	assert.Equal(t, []int{0x4001, 0x4002}, coverage.Decoded)
+	assert.Empty(t, coverage.Missing)
+	assert.Empty(t, coverage.Conflicts)
+	assert.Equal(t, 200.0/3, coverage.DecodedPercent())
+	var out strings.Builder
+	assert.NoError(t, coverage.Write(&out))
+	assert.Contains(t, out.String(), "raw 1 (overlap 1)")
+	assert.Contains(t, out.String(), "overlapping raw code ROM $004000")
+
+	// A traced child alone does not prove that the code overlaps.
+	sample.Opcodes = []int{0x4000, 0x4002}
+	assert.Empty(t, Measure(app, sample).RawOverlaps)
+	// A decoded alias takes priority over a raw representation.
+	alias := *bank
+	alias.Offsets = append([]program.Offset(nil), bank.Offsets...)
+	alias.Offsets[0] = program.Offset{
+		Data: []byte{0xa9, 0x98},
+		Code: "lda #$98",
+		Type: program.CodeOffset,
+	}
+	app.PRG = append(app.PRG, &alias)
+	assert.Empty(t, Measure(app, sample).RawOverlaps)
+}
+
+func TestRawOverlapRequiresOneMappingWindow(t *testing.T) {
+	bank := program.NewPRGBank(0x2001)
+	bank.BaseAddress = 0x8000
+	bank.Offsets[0x1fff] = program.Offset{
+		Data: []byte{0xa9},
+		Type: program.CodeAsData,
+	}
+	bank.Offsets[0x2000] = program.Offset{
+		Data: []byte{0x98},
+		Code: "tya",
+		Type: program.CodeOffset,
+	}
+	coverage := Measure(&program.Program{PRG: []*program.PRGBank{bank}}, Sample{Opcodes: []int{0x1fff, 0x2000}})
+	assert.Equal(t, []int{0x1fff}, coverage.Raw)
+	assert.Empty(t, coverage.RawOverlaps)
+}
+
 func TestCompareRejectsHiddenRegressions(t *testing.T) {
 	before := Coverage{
 		ROMSize: 8,

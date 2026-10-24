@@ -73,6 +73,7 @@ type Report struct {
 	// and that end with a return or jump.
 	MissedCodeBytes int
 	MissedCodeRuns  int
+	MissedExamples  []MissedExample
 
 	// Examples are the first suspicious instructions, ordered by bank and
 	// address.
@@ -85,6 +86,15 @@ type Example struct {
 	Bank    int
 	Address uint16
 	Reasons []Reason
+}
+
+// MissedExample identifies a data run that can contain code.
+type MissedExample struct {
+	Bank         int
+	Address      uint16
+	ROMOffset    int
+	Bytes        int
+	Instructions int
 }
 
 // SuspiciousPercent returns the percentage of suspicious instructions.
@@ -118,6 +128,10 @@ func (r Report) Write(w io.Writer) error {
 			reasons[i] = string(reason)
 		}
 		fmt.Fprintf(&b, "quality:   bank %d $%04X: %s\n", example.Bank, example.Address, strings.Join(reasons, ", "))
+	}
+	for _, example := range r.MissedExamples {
+		fmt.Fprintf(&b, "quality:   possible missed code bank %d $%04X ROM $%06X: %d bytes, %d instructions\n",
+			example.Bank, example.Address, example.ROMOffset, example.Bytes, example.Instructions)
 	}
 	if _, err := io.WriteString(w, b.String()); err != nil {
 		return fmt.Errorf("writing report: %w", err)
@@ -283,19 +297,34 @@ func findMissedCode(report *Report, bank *program.PRGBank, mapperID uint16) {
 			continue
 		}
 		if start >= 0 && i-start >= minMissedCodeRun {
-			addMissedCode(report, data[start:i], bank.BaseAddress+uint16(start), mapperID)
+			addMissedCode(report, bank, data[start:i], start, mapperID)
 		}
 		start = -1
 	}
 }
 
-func addMissedCode(report *Report, data []byte, start, mapperID uint16) {
+func addMissedCode(report *Report, bank *program.PRGBank, data []byte, offset int, mapperID uint16) {
+	start := bank.BaseAddress + uint16(offset)
 	candidates := codeCandidates(data, start, mapperID)
 	for i := 0; len(data)-i >= minMissedCodeRun; {
 		candidate := candidates[i]
-		if candidate.instructions >= minMissedCodeInstructions && candidate.hardware {
+		if candidate.size >= minMissedCodeRun && candidate.instructions >= minMissedCodeInstructions && candidate.hardware {
+			encoded := data[i : i+candidate.size]
+			if skip := inconsistentFlowPrefix(encoded, start+uint16(i)); skip != 0 {
+				i += skip
+				continue
+			}
 			report.MissedCodeBytes += candidate.size
 			report.MissedCodeRuns++
+			if len(report.MissedExamples) < maxExamples {
+				report.MissedExamples = append(report.MissedExamples, MissedExample{
+					Bank:         bank.ID,
+					Address:      start + uint16(i),
+					ROMOffset:    bank.ROMOffset + offset + i,
+					Bytes:        candidate.size,
+					Instructions: candidate.instructions,
+				})
+			}
 			i += candidate.size
 		} else {
 			i++

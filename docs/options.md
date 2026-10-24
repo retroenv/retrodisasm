@@ -182,7 +182,14 @@ The report also counts possible missed code. The scan checks inside data
 runs, including packed byte records and runs with initial padding. It caches
 suffix results and decodes each byte once, without a candidate length limit.
 A candidate must access hardware or call a subroutine, and end with a return
-or jump. These are heuristic candidates.
+or jump. It must contain at least 8 bytes and 4 instructions. A direct branch,
+jump, or call within the candidate must target an instruction start. If a
+transfer targets an operand, the scan rejects the prefix through that transfer
+and checks the suffix. Targets outside the candidate remain unknown; they can
+use other banks or RAM. The report shows up to 20 candidate locations, with
+their bank, CPU address, physical ROM offset, byte count, and instruction count.
+These are heuristic candidates. An execution sample can prove that code overlaps;
+the candidate scan alone cannot prove this.
 
 ```bash
 retrodisasm -quality -o output.asm input.nes
@@ -213,6 +220,11 @@ does not count as decoded. A conflict is a traced instruction start at an
 executed operand byte. A byte that also executed as an opcode is valid
 overlapping code and is excluded from conflicts. Examples use physical ROM
 offsets, so banks at the same CPU address remain distinct.
+The raw count also shows an overlap count. This subset requires execution at
+both the raw start and a later start inside its encoded instruction. The raw
+output record must end at that later start in the same 8 KiB mapping window.
+The check does not infer adjacent CPU bytes across mapping windows. These
+overlapping raw starts remain in the raw count and do not count as decoded.
 If an instruction crosses a CPU bank window, each operand uses the physical
 bank mapped at its CPU address.
 
