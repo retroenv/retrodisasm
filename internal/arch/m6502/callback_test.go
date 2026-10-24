@@ -3,6 +3,9 @@ package m6502
 import (
 	"testing"
 
+	"github.com/retroenv/retrodisasm/internal/offset"
+	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 	"github.com/retroenv/retrogolib/assert"
 	"github.com/retroenv/retrogolib/set"
 )
@@ -77,4 +80,43 @@ func TestStackedCallKeepsPointer(t *testing.T) {
 	}
 	assert.False(t, stackedCallKeepsPointer([]byte{0x6c, 0}))
 	assert.False(t, stackedCallKeepsPointer([]byte{0x4c, 0, 0}))
+}
+
+func TestPreservesStackedCall(t *testing.T) {
+	for _, opcode := range []byte{0xea, 0xa9, 0xa4, 0xae, 0xba, 0x18, 0x4a, 0x6d, 0x0d} {
+		assert.True(t, preservesStackedCall(cpu6502.Opcodes[opcode]))
+	}
+	for _, opcode := range []byte{0x20, 0x60, 0x6c, 0x85, 0x9d, 0x91, 0xe6, 0x46,
+		0x48, 0x08, 0x68, 0x28, 0x9a, 0xd0, 0x00, 0x02, 0x1a} {
+		assert.False(t, preservesStackedCall(cpu6502.Opcodes[opcode]))
+	}
+	assert.False(t, preservesStackedCall(cpu6502.Opcode{}))
+}
+
+func TestStackedCallAtStartOfContext(t *testing.T) {
+	for _, base := range []uint16{0, 0x8000} {
+		mem := &mockMapper{
+			offsets: make(map[uint16]*offset.DisasmOffset),
+		}
+		address := base
+		for _, code := range [][]byte{{0xa9, byte((base + 8) >> 8)}, {0x48}, {0xa9, byte(base + 8)}, {0x48}} {
+			mem.offsets[address] = &offset.DisasmOffset{
+				Offset: program.Offset{
+					Data: code,
+				},
+				Opcode: &Opcode{
+					op: cpu6502.Opcodes[code[0]],
+				},
+			}
+			address += uint16(len(code))
+		}
+		ar := &Arch6502{
+			mapper:          mem,
+			dis:             &mockDisasm{},
+			codeBaseAddress: base,
+		}
+		start, found := ar.followStackedIndirectCall(address, &offset.DisasmOffset{Context: base})
+		assert.True(t, found)
+		assert.Equal(t, base, start)
+	}
 }

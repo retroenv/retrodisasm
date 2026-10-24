@@ -3,6 +3,7 @@ package m6502
 import (
 	"encoding/binary"
 	"fmt"
+	"slices"
 
 	"github.com/retroenv/retrodisasm/internal/offset"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
@@ -25,25 +26,26 @@ func (ar *Arch6502) checkForJumpEngineExit(jumpAddress uint16, offsetInfo *offse
 	if instruction.Name() != cpu6502.JmpName || addressing != cpu6502.IndirectAddressing {
 		return nil
 	}
-	stackedCall := ar.followStackedIndirectCall(jumpAddress, offsetInfo)
+	stackedStart, stackedCall := ar.followStackedIndirectCall(jumpAddress, offsetInfo)
 	if stackedCall && !stackedCallKeepsPointer(offsetInfo.Data) {
 		return nil
 	}
 	ar.recordCallbackUse(jumpAddress, offsetInfo)
-	return ar.checkForIndirectJumpEngine(jumpAddress, offsetInfo, stackedCall)
+	return ar.checkForIndirectJumpEngine(jumpAddress, offsetInfo, stackedStart)
 }
 
 func (ar *Arch6502) checkForIndirectJumpEngine(jumpAddress uint16, offsetInfo *offset.DisasmOffset,
-	stackedCall bool) error {
+	stackedStart uint16) error {
 
 	contextOffsets, contextAddresses := ar.jumpEngine.JumpContextInfo(jumpAddress, offsetInfo)
 	tableOffsets, tableAddresses := contextOffsets, contextAddresses
 	sourceEnd := jumpAddress
-	if stackedCall && len(tableOffsets) >= 8 {
+	index, found := slices.BinarySearch(contextAddresses, stackedStart)
+	if stackedStart != 0 && found {
 		// The return-address pushes do not change the table pointer.
-		tableOffsets = tableOffsets[:len(tableOffsets)-4]
-		tableAddresses = tableAddresses[:len(tableAddresses)-4]
-		sourceEnd -= 6
+		tableOffsets = tableOffsets[:index]
+		tableAddresses = tableAddresses[:index]
+		sourceEnd = stackedStart
 	}
 	if ar.followSplitJumpTable(sourceEnd, offsetInfo, tableOffsets, tableAddresses) {
 		return nil

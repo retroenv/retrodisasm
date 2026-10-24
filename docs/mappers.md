@@ -175,6 +175,10 @@ then execute an indirect `JMP`. If the pushed address plus one is the address
 after `JMP`, the static analysis also follows that continuation. All four
 load and push instructions must be complete and in the current code context.
 Other pushed addresses do not establish a continuation.
+Register and flag preparation can follow either complete load/push pair
+within the jump-engine context window. Such instructions must not write
+memory, change the stack, call a function, or transfer control. Each immediate
+load must remain directly before its push.
 The analysis also follows a split target table before these pushes. The
 table loads must use one index, and the pushes must not change either
 pointer byte. A pointer in the CPU stack or its mirrors does not pass this

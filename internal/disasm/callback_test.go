@@ -62,6 +62,59 @@ func TestStackedSplitCallKeepsTargets(t *testing.T) {
 	assert.Equal(t, "rts", app.PRG[7].Offsets[0x310].Code)
 }
 
+func TestStackedCallWithRegisterPreparation(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		between []byte
+		after   []byte
+		keep    bool
+	}{
+		{name: "load Y", after: []byte{0xa4, 0x1e}, keep: true},
+		{name: "load X", after: []byte{0xae, 0, 3}, keep: true},
+		{name: "change A", after: []byte{0xa9, 3, 0x69, 1}, keep: true},
+		{name: "change index and flags", after: []byte{0xe8, 0x18, 0x98}, keep: true},
+		{name: "between pushes", between: []byte{0xa0, 4, 0xe8}, keep: true},
+		{name: "both positions", between: []byte{0xaa}, after: []byte{0xa4, 0x1e}, keep: true},
+		{name: "pointer write", after: []byte{0x85, 0x19}},
+		{name: "memory modify", after: []byte{0xe6, 0x19}},
+		{name: "push", after: []byte{0x48}},
+		{name: "pop", after: []byte{0x68}},
+		{name: "stack pointer", after: []byte{0x9a}},
+		{name: "call", after: []byte{0x20, 0x80, 0xe1}},
+		{name: "branch", after: []byte{0xd0, 0}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cart := &cartridge.Cartridge{
+				Mapper: 9,
+				PRG:    make([]byte, 0x10000),
+			}
+			code := make([]byte, 0, 24+len(test.between)+len(test.after))
+			code = append(code, 0xa6, 0x10, 0xb1, 0x19, 0xbd, 0, 0xe2, 0x85, 0x19, 0xbd, 2, 0xe2, 0x85, 0x1a)
+			code = append(code, 0xa9, 0xe0, 0x48)
+			code = append(code, test.between...)
+			code = append(code, 0xa9, 0, 0x48)
+			low := len(code) - 2
+			code = append(code, test.after...)
+			code = append(code, 0x6c, 0x19, 0)
+			continuation := len(code)
+			code[low] = byte(continuation - 1)
+			code = append(code, 0x40)
+			copy(cart.PRG[0xe000:], code)
+			cart.PRG[0xe180] = 0x60
+			copy(cart.PRG[0xe200:], []byte{0, 0x10, 0xe3, 0xe3})
+			cart.PRG[0xe300], cart.PRG[0xe310] = 0x60, 0x60
+			copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+			app, err := dis.analyzeMappings(t.Context())
+			assert.NoError(t, err)
+			bank := app.PRG[7]
+			assert.Equal(t, test.keep, bank.Offsets[continuation].Code == "rti")
+			assert.Equal(t, test.keep, bank.Offsets[0x300].Code == "rts")
+			assert.Equal(t, test.keep, bank.Offsets[0x310].Code == "rts")
+		})
+	}
+}
+
 func TestCallbackPointerBytes(t *testing.T) {
 	for _, test := range []struct {
 		name      string
