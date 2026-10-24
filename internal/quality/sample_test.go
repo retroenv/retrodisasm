@@ -207,6 +207,7 @@ func TestCoverageWrite(t *testing.T) {
 	assert.Contains(t, out.String(), "decoded 1 (50.00%)")
 	assert.Contains(t, out.String(), "missing ROM $000002")
 	assert.Contains(t, out.String(), "operand conflict ROM $004002")
+	assert.Contains(t, out.String(), "output code views 0 (physical samples do not confirm CPU origins)")
 	assert.Contains(t, out.String(), "quality: evidence: unobserved decoded 0, unobserved raw 0, "+
 		"warnings at observed starts 0, warnings at unobserved starts 0")
 }

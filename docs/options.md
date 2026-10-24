@@ -264,7 +264,21 @@ improvement only because the warning count decreases. These changes require
 review; they are not confirmed errors. `Regressed` still reports only sampled
 losses and conflicts. Valid new code can need review.
 
-The current measurement version is 2. Comparison rejects older and unknown
+Coverage also records `CodeViews`. Each entry contains a physical ROM offset,
+a CPU address, and the decoded or raw output form. Comparison reports
+`AddedCodeViews` and `RemovedCodeViews`. A change requires review even when
+another CPU address keeps the same physical start decoded. Duplicate views,
+bank IDs, and label names do not change these counts. A physical execution
+sample cannot confirm a specific CPU address. Thus, a view change alone does
+not set `Regressed`.
+
+Indirect jump checks include both pointer reads. They use the NES CPU page
+wrap rule and the existing hardware access warnings. For example,
+`JMP ($428E)` on a mapper without expansion registers has an `unused-address`
+warning. Such a jump also excludes a possible missed-code run. These warnings
+do not prove that an instruction is data.
+
+The current measurement version is 3. Comparison rejects older and unknown
 versions, even when both snapshots have the same version. Measure both outputs
 again with the current rules. Do not change the version number in a saved
 snapshot: older snapshots lack the evidence needed for these checks.

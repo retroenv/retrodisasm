@@ -3,12 +3,14 @@ package quality
 import (
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 
 	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/set"
 )
 
-const measurementVersion = 2
+const measurementVersion = 3
 
 // Sample contains executed opcode and operand locations in physical PRG ROM.
 // Frames is the longest input run. The sample does not describe unexecuted code.
@@ -52,6 +54,10 @@ type Coverage struct {
 	// still identify output problems. UnobservedWarnings has no such proof.
 	ObservedWarnings   []Warning
 	UnobservedWarnings []Warning
+
+	// CodeViews keeps the CPU origin and output form of each traced start.
+	// A physical execution sample does not confirm a specific CPU origin.
+	CodeViews []CodeView
 }
 
 // DecodedPercent returns decoded coverage of the executed sample only.
@@ -76,6 +82,10 @@ func (c Coverage) Write(w io.Writer) error {
 	}
 	if err := c.writeEvidence(w); err != nil {
 		return err
+	}
+	if _, err := fmt.Fprintf(w, "quality: output code views %d (physical samples do not confirm CPU origins)\n",
+		len(c.CodeViews)); err != nil {
+		return fmt.Errorf("writing output views: %w", err)
 	}
 	for _, group := range []struct {
 		name    string
@@ -115,8 +125,9 @@ func Measure(app *program.Program, sample Sample) Coverage {
 		Sample:      sample,
 		PRGChecksum: app.Checksums.PRG,
 	}
-	starts, size := instructionStarts(app)
+	starts, size, views := instructionStarts(app)
 	coverage.ROMSize = size
+	coverage.CodeViews = views
 	for _, physical := range sample.Opcodes {
 		kind, found := starts[physical]
 		switch {
@@ -175,8 +186,9 @@ func measureWarnings(c *Coverage, warnings []Warning) {
 	}
 }
 
-func instructionStarts(app *program.Program) (map[int]codeKind, int) {
+func instructionStarts(app *program.Program) (map[int]codeKind, int, []CodeView) {
 	starts := make(map[int]codeKind)
+	views := set.New[CodeView]()
 	size := 0
 	for _, bank := range app.PRG {
 		size = max(size, bank.ROMOffset+len(bank.Offsets))
@@ -192,9 +204,14 @@ func instructionStarts(app *program.Program) (map[int]codeKind, int) {
 			if previous, found := starts[physical]; !found || kind > previous {
 				starts[physical] = kind
 			}
+			views.Add(CodeView{
+				ROMOffset: physical,
+				Address:   bank.BaseAddress + uint16(i),
+				Decoded:   kind == decodedStart,
+			})
 		}
 	}
-	return starts, size
+	return starts, size, slices.SortedFunc(maps.Keys(views), compareCodeViews)
 }
 
 func normalizeSample(sample Sample) Sample {

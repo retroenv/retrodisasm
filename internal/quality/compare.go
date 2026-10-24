@@ -25,6 +25,11 @@ type Comparison struct {
 	LostUnobservedDecoded   []int
 	AddedObservedWarnings   []Warning
 	AddedUnobservedWarnings []Warning
+
+	// View changes require review even if a different CPU origin keeps the
+	// same physical start decoded. They do not prove a sampled regression.
+	AddedCodeViews   []CodeView
+	RemovedCodeViews []CodeView
 }
 
 // Regressed reports any loss of decoded or traced coverage, or a new conflict.
@@ -32,11 +37,12 @@ func (c Comparison) Regressed() bool {
 	return len(c.Lost) != 0 || len(c.AddedMissing) != 0 || len(c.AddedConflicts) != 0
 }
 
-// NeedsReview reports measured regressions, new warnings, and changes in
-// code outside the sample. These changes do not prove an error.
+// NeedsReview reports measured regressions, new warnings, changes in code
+// outside the sample, and output view changes. These changes do not prove an error.
 func (c Comparison) NeedsReview() bool {
 	return c.Regressed() || len(c.AddedWarnings) != 0 || len(c.AddedUnobserved) != 0 ||
-		len(c.RemovedUnobserved) != 0 || len(c.LostUnobservedDecoded) != 0 || len(c.GainedUnobservedDecoded) != 0
+		len(c.RemovedUnobserved) != 0 || len(c.LostUnobservedDecoded) != 0 || len(c.GainedUnobservedDecoded) != 0 ||
+		len(c.AddedCodeViews) != 0 || len(c.RemovedCodeViews) != 0
 }
 
 // Compare requires the current measurement version and the same PRG size,
@@ -75,6 +81,9 @@ func Compare(before, after Coverage) (Comparison, error) {
 		LostUnobservedDecoded:   difference(before.UnobservedDecoded, after.UnobservedDecoded),
 		AddedObservedWarnings:   warningDifference(after.ObservedWarnings, before.ObservedWarnings),
 		AddedUnobservedWarnings: warningDifference(after.UnobservedWarnings, before.UnobservedWarnings),
+
+		AddedCodeViews:   codeViewDifference(after.CodeViews, before.CodeViews),
+		RemovedCodeViews: codeViewDifference(before.CodeViews, after.CodeViews),
 	}, nil
 }
 

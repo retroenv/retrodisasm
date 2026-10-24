@@ -202,6 +202,9 @@ func instructionReasons(ins instruction, mapperID uint16) []Reason {
 	case ins.codeAsData && name != cpu6502.BitName:
 		reasons = append(reasons, CodeAsData)
 	}
+	if ins.opcode.Addressing == cpu6502.IndirectAddressing {
+		return append(reasons, indirectAccessReasons(ins, mapperID)...)
+	}
 
 	address, ok := dataAddress(ins)
 	if !ok {
@@ -209,6 +212,25 @@ func instructionReasons(ins instruction, mapperID uint16) []Reason {
 	}
 	if reason, ok := instructionAccessReason(ins, address, mapperID); ok {
 		reasons = append(reasons, reason)
+	}
+	return reasons
+}
+
+// indirectAccessReasons checks both pointer reads of an indirect jump. The
+// NES CPU reads the high byte from the same page when the low byte is at $FF.
+// Pointer storage can be in RAM, ROM, or hardware registers.
+func indirectAccessReasons(ins instruction, mapperID uint16) []Reason {
+	if len(ins.data) < 3 {
+		return nil
+	}
+	pointer := uint16(ins.data[1]) | uint16(ins.data[2])<<8
+	high := pointer&0xff00 | (pointer+1)&0xff
+	var reasons []Reason
+	for _, address := range [2]uint16{pointer, high} {
+		reason, found := accessReason(cpu6502.LdaName, address, mapperID)
+		if found && !slices.Contains(reasons, reason) {
+			reasons = append(reasons, reason)
+		}
 	}
 	return reasons
 }
