@@ -57,6 +57,7 @@ func (ex *mappingExplorer) retireAnalyses() {
 			summary.bankRequests = nil
 			continue
 		}
+		ex.retireCallerSites(summary)
 		// A caller can be iterating over the old list during this cleanup.
 		summary.demands = slices.DeleteFunc(slices.Clone(summary.demands), func(id demandID) bool {
 			if ex.currentInputs(ex.demandValues[id].location.context) {
@@ -67,6 +68,35 @@ func (ex *mappingExplorer) retireAnalyses() {
 		})
 	}
 	ex.retireCaches()
+}
+
+// retireCallerSites releases obsolete callers of a current function analysis.
+// Keep old slices intact because a nested call can still be reading them.
+func (ex *mappingExplorer) retireCallerSites(summary *callSummary) {
+	if slices.ContainsFunc(summary.callers, func(site returnSite) bool {
+		return !ex.currentInputs(site.context)
+	}) {
+
+		summary.callers = slices.DeleteFunc(slices.Clone(summary.callers), func(site returnSite) bool {
+			if ex.currentInputs(site.context) {
+				return false
+			}
+			delete(summary.callerSet, site)
+			return true
+		})
+	}
+	if slices.ContainsFunc(summary.bankCallers, func(site bankCaller) bool {
+		return !ex.currentInputs(site.context)
+	}) {
+
+		summary.bankCallers = slices.DeleteFunc(slices.Clone(summary.bankCallers), func(site bankCaller) bool {
+			if ex.currentInputs(site.context) {
+				return false
+			}
+			delete(summary.bankCallerSet, site)
+			return true
+		})
+	}
 }
 
 // retireCaches releases values that only obsolete analyses can use. Demand

@@ -209,6 +209,51 @@ func TestRetiredRAMAnalysisDropsObsoleteDemands(t *testing.T) {
 	assert.Equal(t, []demandID{oldID, currentID}, original)
 }
 
+func TestRetiredAnalysisDropsObsoleteCallers(t *testing.T) {
+	ex := obsoleteRAMExplorer(t)
+	summary := ex.summaries[1]
+	summary.exits = make(map[functionExit]registers)
+	for index, context := range []int{0, 1, rootContext} {
+		var regs registers
+		regs.ram.write(0xff, fullyKnown(byte(index+1)))
+		summary.callers = append(summary.callers, returnSite{
+			context:   context,
+			state:     ex.mem.PowerOn(),
+			pc:        0xe300 + uint16(index),
+			registers: regs,
+		})
+		summary.bankCallers = append(summary.bankCallers, bankCaller{
+			context: context,
+			state:   ex.mem.PowerOn(),
+		})
+	}
+	summary.callerSet = set.NewFromSlice(summary.callers)
+	summary.bankCallerSet = set.NewFromSlice(summary.bankCallers)
+	ex.functions[summary.entry] = []int{1}
+	originalCallers, originalBankCallers := summary.callers, summary.bankCallers
+	for range 2 {
+		ex.retireAnalyses()
+		assert.Equal(t, originalCallers[1:], summary.callers)
+		assert.Equal(t, originalBankCallers[1:], summary.bankCallers)
+		assert.Len(t, summary.callerSet, 2)
+		assert.Len(t, summary.bankCallerSet, 2)
+		assert.False(t, summary.callerSet.Contains(originalCallers[0]))
+		assert.False(t, summary.bankCallerSet.Contains(originalBankCallers[0]))
+		assert.Equal(t, 0, originalCallers[0].context)
+		assert.Equal(t, 0, originalBankCallers[0].context)
+	}
+	ex.ret(flowLocation{
+		context: 1,
+		state:   ex.mem.PowerOn(),
+		pc:      summary.entry,
+	}, registers{})
+	assert.Len(t, ex.pending, 2)
+	for index, work := range ex.pending {
+		assert.Equal(t, originalCallers[index+1].context, work.location.context)
+		assert.Equal(t, fullyKnown(byte(index+2)), work.registers.ram.read(0xff))
+	}
+}
+
 func TestRetiredAnalysisReleasesMapperCaches(t *testing.T) {
 	ex := obsoleteRAMExplorer(t)
 	state := ex.mem.PowerOn()
