@@ -46,6 +46,7 @@ func (mm mmc2) Resolve(state Snapshot, address uint16) []Snapshot {
 	for bank := range mm.SeedCount() {
 		states = append(states, state.with(mmc2Bank, byte(bank)))
 	}
+
 	return states
 }
 
@@ -71,6 +72,7 @@ func (mm mmc2) Windows(state Snapshot) windowSet {
 			romOffset: int(state.registers[mmc2Bank]) * mm.bankSize,
 		}
 	}
+
 	return windows
 }
 

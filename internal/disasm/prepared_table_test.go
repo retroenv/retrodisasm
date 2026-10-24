@@ -50,7 +50,8 @@ func TestPreparedSplitTable(t *testing.T) {
 			copy(cart.PRG[0xe000:], code)
 			cart.PRG[0xe180] = 0x60
 			copy(cart.PRG[0xe200:], []byte{0, 0x10, 0xe3, 0xe3})
-			cart.PRG[0xe300], cart.PRG[0xe310] = 0x60, 0x60
+			cart.PRG[0xe300] = 0x60
+			cart.PRG[0xe310] = 0x60
 			copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
 			app, err := dis.analyzeMappings(t.Context())

@@ -31,9 +31,11 @@ func (a *physicalAnalysis) addBank(bank *program.PRGBank, mapperID uint16) {
 		if info.IsType(program.CodeOffset | program.CodeAsData) {
 			kind = physicalCode
 		}
+
 		for j := i; j < min(len(bank.Offsets), i+len(info.Data)); j++ {
 			a.bytes[bank.ROMOffset+j] = max(a.bytes[bank.ROMOffset+j], kind)
 		}
+
 		if kind != physicalCode {
 			continue
 		}
@@ -46,6 +48,7 @@ func (a *physicalAnalysis) addBank(bank *program.PRGBank, mapperID uint16) {
 			codeAsData: info.IsType(program.CodeAsData),
 		})
 	}
+
 	for _, ins := range instructions {
 		reasons := instructionReasons(ins, mapperID)
 		if target, ok := transferTarget(ins); ok && int(target) >= int(bank.BaseAddress) &&
@@ -53,6 +56,7 @@ func (a *physicalAnalysis) addBank(bank *program.PRGBank, mapperID uint16) {
 
 			reasons = append(reasons, BadTarget)
 		}
+
 		a.addInstruction(Example{
 			Bank:      bank.ID,
 			Address:   ins.address,
@@ -72,11 +76,14 @@ func (a *physicalAnalysis) addInstruction(example Example) {
 				common = append(common, reason)
 			}
 		}
+
 		if compareExamples(previous, example) < 0 {
 			example = previous
 		}
+
 		example.Reasons = common
 	}
+
 	a.instructions[example.ROMOffset] = example
 }
 
@@ -93,6 +100,7 @@ func (a *physicalAnalysis) report() Report {
 			report.DataBytes++
 		}
 	}
+
 	for _, example := range slices.SortedFunc(maps.Values(a.instructions), compareExamples) {
 		if len(example.Reasons) == 0 {
 			continue
@@ -105,11 +113,14 @@ func (a *physicalAnalysis) report() Report {
 				Reason:    reason,
 			})
 		}
+
 		if len(report.Examples) < maxExamples {
 			report.Examples = append(report.Examples, example)
 		}
 	}
+
 	report.Warnings = sortedWarnings(report.Warnings)
+
 	return report
 }
 
@@ -118,6 +129,7 @@ func inspectPhysical(app *program.Program) physicalAnalysis {
 	for _, bank := range app.PRG {
 		size = max(size, bank.ROMOffset+len(bank.Offsets))
 	}
+
 	analysis := physicalAnalysis{
 		bytes:        make([]byte, size),
 		instructions: make(map[int]Example),
@@ -125,6 +137,7 @@ func inspectPhysical(app *program.Program) physicalAnalysis {
 	for _, bank := range app.PRG {
 		analysis.addBank(bank, app.Mapper)
 	}
+
 	return analysis
 }
 

@@ -37,6 +37,7 @@ func (m *Mapper) RAM(state Snapshot, address uint16) (uint16, RAMAccess) {
 			return offset, RAMRead
 		}
 	}
+
 	return offset, RAMRead | RAMWrite
 }
 
@@ -60,6 +61,7 @@ func (mm mmc1) ramAccess(state Snapshot) RAMAccess {
 			return RAMUnknown
 		}
 	}
+
 	if state.registers[mmc1RAMCHR0] != 0 {
 		return 0
 	}
@@ -70,6 +72,7 @@ func (mm mmc1) ramPowerOn(state Snapshot) Snapshot {
 	if mm.snrom {
 		state = state.withUnknown(mmc1CHRMode).withUnknown(mmc1RAMCHR0).withUnknown(mmc1RAMCHR1)
 	}
+
 	return state
 }
 
@@ -87,6 +90,7 @@ func (mm mmc1) writeRAMControl(state Snapshot, address uint16, value byte, known
 			register = mmc1RAMCHR1
 		}
 	}
+
 	if register < 0 {
 		return state
 	}
@@ -109,6 +113,7 @@ func cartridgeRAMSize(cart *cartridge.Cartridge) uint16 {
 	default:
 		return 0
 	}
+
 	size := int(cart.RAM) * 0x2000
 	if cart.NES2 != nil {
 		if cart.NES2.Submapper != 0 && cart.Mapper != 34 {
@@ -121,6 +126,7 @@ func cartridgeRAMSize(cart *cartridge.Cartridge) uint16 {
 			size = 0x2000
 		}
 	}
+
 	if size == 0 || size > 0x2000 || size&(size-1) != 0 {
 		return 0
 	}

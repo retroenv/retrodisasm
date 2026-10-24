@@ -108,6 +108,7 @@ func (ar *Arch6502) branchesIntoProtectedCode(address uint16, opcode cpu6502.Opc
 	default:
 		return false
 	}
+
 	return checker.IsProtectedOperand(target)
 }
 
@@ -147,6 +148,7 @@ func (ar *Arch6502) processParamInstruction(address uint16, offsetInfo *offset.D
 				if ar.options.Assembler == assembler.Asm6 {
 					current = "$"
 				}
+
 				paramAsString = fmt.Sprintf("%s%+d", current, 2+int(int8(opcodes[0])))
 			}
 		}

@@ -269,7 +269,8 @@ func TestMissedCodeRejectsCallAndJumpIntoOperand(t *testing.T) {
 func TestMissedCodeReportsBoundedLocations(t *testing.T) {
 	encoded := []byte{0xa9, 1, 0x8d, 0, 0x20, 0xa2, 0, 0x60}
 	bank := testBank(data(bytes.Repeat(encoded, maxExamples+1)...))
-	bank.ID, bank.ROMOffset = 7, 0x20000
+	bank.ID = 7
+	bank.ROMOffset = 0x20000
 	report := Analyze(&program.Program{PRG: []*program.PRGBank{bank}})
 	assert.Equal(t, maxExamples+1, report.MissedCodeRuns)
 	assert.Len(t, report.MissedExamples, maxExamples)

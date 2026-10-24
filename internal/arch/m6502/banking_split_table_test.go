@@ -25,8 +25,10 @@ func TestExploreSplitDispatchKeepsRAMInputs(t *testing.T) {
 		{load: 0xbe, store: 0x86, transfer: 0xa8, pointer: 0x60ff, reverse: true},
 	} {
 		t.Run(fmt.Sprintf("%02x-%04x", test.load, test.pointer), func(t *testing.T) {
-			low, high := test.pointer, test.pointer&0xff00|uint16(byte(test.pointer+1))
-			first, second := uint16(0xe080), uint16(0xe082)
+			low := test.pointer
+			high := test.pointer&0xff00 | uint16(byte(test.pointer+1))
+			first := uint16(0xe080)
+			second := uint16(0xe082)
 			if test.reverse {
 				low, high = high, low
 				first, second = second, first

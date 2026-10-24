@@ -36,6 +36,7 @@ func (ram *ramConstants) join(other ramConstants) ramConstants {
 	result := ramConstants{values: ram.values.join(other.values)}
 	result.written = ram.written.union(other.written)
 	result.supplied = ram.supplied.intersect(other.supplied)
+
 	return result
 }
 
@@ -45,6 +46,7 @@ func (ram *ramConstants) afterCall(exit ramConstants) ramConstants {
 	result := ramConstants{values: ram.values.afterCall(exit.values, exit.written)}
 	result.written = ram.written.union(exit.written)
 	result.supplied = ram.supplied
+
 	return result
 }
 
@@ -60,6 +62,7 @@ func (regs registers) readMemory(mem *mapper.Mapper, state mapper.Snapshot, addr
 			return fullyKnown(value)
 		}
 	}
+
 	return knownByte{}
 }
 
@@ -84,6 +87,7 @@ func (ins flowInstruction) mapperStore(mem *mapper.Mapper, state mapper.Snapshot
 		return 0, knownByte{}, false
 	}
 	value := ins.modifiedMemory(regs.readMemory(mem, state, address), regs.carry)
+
 	return address, value, true
 }
 
@@ -94,6 +98,7 @@ func (ins flowInstruction) applyRAM(mem *mapper.Mapper, state mapper.Snapshot, r
 		stack.addRange(0x100, 0x200)
 		return regs.ram.clear(stack)
 	}
+
 	if !ins.writesRAM() {
 		return regs.ram
 	}
@@ -109,8 +114,10 @@ func (ins flowInstruction) applyRAM(mem *mapper.Mapper, state mapper.Snapshot, r
 		if ins.op.ReadWritesMemory(cpu6502.MemoryReadWriteInstructions) {
 			value = ins.modifiedMemory(regs.readMemory(mem, state, address), regs.carry)
 		}
+
 		regs.ram.write(offset, value)
 	}
+
 	return regs.ram
 }
 
@@ -139,9 +146,12 @@ func (ins flowInstruction) indexedWriteBase(regs registers) (uint16, bool) {
 
 	case cpu6502.IndirectYAddressing:
 		pointer := byte(ins.operand)
-		low, high := regs.ram.read(uint16(pointer)), regs.ram.read(uint16(pointer+1))
+		low := regs.ram.read(uint16(pointer))
+		high := regs.ram.read(uint16(pointer + 1))
+
 		return uint16(low.value) | uint16(high.value)<<8, low.known() && high.known()
 	}
+
 	return 0, false
 }
 
@@ -159,6 +169,7 @@ func (ins flowInstruction) mapperIndexInputs(mem *mapper.Mapper, regs registers)
 	default:
 		return 0
 	}
+
 	if index.from == noEntry {
 		return 0
 	}
@@ -167,6 +178,7 @@ func (ins flowInstruction) mapperIndexInputs(mem *mapper.Mapper, regs registers)
 			return cpuDependency(index.from)
 		}
 	}
+
 	return 0
 }
 
@@ -180,6 +192,7 @@ func (ins flowInstruction) writesRAM() bool {
 	case cpu6502.AdcName, cpu6502.SbcName, cpu6502.OraName, cpu6502.EorName:
 		return false
 	}
+
 	return ins.op.WritesMemory(cpu6502.MemoryWriteInstructions) ||
 		ins.op.ReadWritesMemory(cpu6502.MemoryReadWriteInstructions)
 }
@@ -193,14 +206,17 @@ func (ins flowInstruction) indirectAddress(regs registers) (uint16, bool) {
 		index = regs.x
 		pointer += index.value
 	}
+
 	if !index.known() {
 		return 0, false
 	}
-	low, high := regs.ram.read(uint16(pointer)), regs.ram.read(uint16(pointer+1))
+	low := regs.ram.read(uint16(pointer))
+	high := regs.ram.read(uint16(pointer + 1))
 	address := uint16(low.value) | uint16(high.value)<<8
 	if ins.op.Addressing == cpu6502.IndirectYAddressing {
 		address += uint16(index.value)
 	}
+
 	return address, low.known() && high.known()
 }
 
@@ -214,7 +230,8 @@ func (ins flowInstruction) indirectCPUDepends(mem *mapper.Mapper, state mapper.S
 		values = []knownByte{regs.readMemory(mem, state, ins.operand), regs.readMemory(mem, state, high)}
 
 	case cpu6502.IndirectXAddressing, cpu6502.IndirectYAddressing:
-		pointer, index := byte(ins.operand), regs.y
+		pointer := byte(ins.operand)
+		index := regs.y
 		if ins.op.Addressing == cpu6502.IndirectXAddressing {
 			index = regs.x
 			if !index.known() {
@@ -225,7 +242,9 @@ func (ins flowInstruction) indirectCPUDepends(mem *mapper.Mapper, state mapper.S
 			}
 			pointer += index.value
 		}
-		low, high := regs.ram.read(uint16(pointer)), regs.ram.read(uint16(pointer+1))
+
+		low := regs.ram.read(uint16(pointer))
+		high := regs.ram.read(uint16(pointer + 1))
 		values = []knownByte{low, high}
 		// Request the index with pointer inputs that callers can still supply.
 		// A byte that was supplied or written as unknown cannot be resolved.
@@ -233,12 +252,14 @@ func (ins flowInstruction) indirectCPUDepends(mem *mapper.Mapper, state mapper.S
 			values = append(values, index)
 		}
 	}
+
 	var needs dependency
 	for _, value := range values {
 		if value.from != noEntry {
 			needs |= cpuDependency(value.from)
 		}
 	}
+
 	return needs
 }
 
@@ -253,6 +274,7 @@ func (ins flowInstruction) jumpTarget(mem *mapper.Mapper, state mapper.Snapshot,
 	low := regs.readMemory(mem, state, ins.operand)
 	highAddress := ins.operand&0xff00 | uint16(byte(ins.operand+1))
 	high := regs.readMemory(mem, state, highAddress)
+
 	return uint16(low.value) | uint16(high.value)<<8, low.known() && high.known()
 }
 

@@ -27,20 +27,25 @@ func (ar *Arch6502) followCallerSplitTable(address, destination uint16, call *of
 		if addresses[i] != end {
 			trace.reset()
 		}
+
 		ins, decoded := decodeTableInstruction(info.Data)
 		if info.Opcode == nil || !decoded || !trace.apply(ins) {
 			trace.reset()
 		}
+
 		end = addresses[i] + uint16(len(info.Data))
 	}
+
 	if end != address {
 		trace.reset()
 	}
+
 	for _, ins := range helper.code {
 		if !trace.apply(ins) {
 			return
 		}
 	}
+
 	table, ok := trace.table()
 	if ok && min(table.low, table.high) >= ar.codeBaseAddress {
 		ar.followSplitTableEntries(table)
@@ -66,7 +71,9 @@ func (ar *Arch6502) callTableHelper(mem *mapper.Mapper, destination uint16) call
 	if ar.tableHelpers == nil {
 		ar.tableHelpers = make(map[callTableKey]callTableHelper)
 	}
+
 	ar.tableHelpers[key] = helper
+
 	return helper
 }
 
@@ -93,6 +100,7 @@ func (ar *Arch6502) readCallTableHelper(mem *mapper.Mapper, start uint16) callTa
 				return callTableHelper{}
 			}
 			helper.valid = true
+
 			return helper
 		}
 		if ins.applyStack(registers{}).unknown || !check.apply(ins) {
@@ -101,6 +109,7 @@ func (ar *Arch6502) readCallTableHelper(mem *mapper.Mapper, start uint16) callTa
 		helper.code = append(helper.code, ins)
 		pc += ins.size
 	}
+
 	return callTableHelper{}
 }
 
@@ -125,6 +134,7 @@ func (ar *Arch6502) readTableInstruction(address uint16) (flowInstruction, bool)
 		}
 		data[i] = value
 	}
+
 	return decodeTableInstruction(data[:size])
 }
 
@@ -159,5 +169,6 @@ func decodeTableInstruction(data []byte) (flowInstruction, bool) {
 	for i := 1; i < size; i++ {
 		ins.operand |= uint16(data[i]) << (8 * (i - 1))
 	}
+
 	return ins, true
 }

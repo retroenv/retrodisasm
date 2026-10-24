@@ -25,6 +25,7 @@ func rawOverlapStarts(app *program.Program, raw, observed []int) []int {
 			}
 		}
 	}
+
 	return sortedUnique(overlaps)
 }
 
@@ -43,5 +44,6 @@ func splitInstruction(bank *program.PRGBank, index int, info program.Offset) boo
 		return false
 	}
 	child := bank.Offsets[next]
+
 	return len(child.Data) != 0 && child.IsType(program.CodeOffset|program.CodeAsData)
 }

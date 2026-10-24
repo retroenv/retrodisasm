@@ -19,7 +19,8 @@ func TestSplitTableSources(t *testing.T) {
 		for _, pointer := range []uint16{0x16, 0xff, 0x6038, 0x60ff} {
 			for _, highFirst := range []bool{false, true} {
 				for _, reversedArrays := range []bool{false, true} {
-					low, high := uint16(0xe200), uint16(0xe204)
+					low := uint16(0xe200)
+					high := uint16(0xe204)
 					if reversedArrays {
 						low, high = high, low
 					}
@@ -55,7 +56,8 @@ func TestSplitTableSourcesRejectsOtherCode(t *testing.T) {
 	for _, distance := range []uint16{0, 1, 257, 0x1000} {
 		invalid := bytes.Clone(code)
 		table := uint16(0xe200) + distance
-		invalid[6], invalid[7] = byte(table), byte(table>>8)
+		invalid[6] = byte(table)
+		invalid[7] = byte(table >> 8)
 		_, ok := splitTableSources(invalid, 0x16)
 		assert.False(t, ok)
 	}

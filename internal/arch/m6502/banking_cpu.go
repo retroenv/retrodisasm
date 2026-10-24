@@ -119,6 +119,7 @@ func (ins flowInstruction) apply(mem *mapper.Mapper, state mapper.Snapshot, regs
 	regs.carry = ins.carryValue(before, value)
 	regs.ram = ins.applyRAM(mem, state, before)
 	regs.stack = ins.applyStack(before)
+
 	return normalizeRegisters(regs)
 }
 
@@ -150,6 +151,7 @@ func (ins flowInstruction) applyRegisters(regs registers, value knownByte) regis
 	default:
 		regs = ins.applyAccumulator(regs, value)
 	}
+
 	return regs
 }
 
@@ -190,6 +192,7 @@ func (ins flowInstruction) flagValue(before, after registers, value knownByte) k
 			return before.nz
 		}
 	}
+
 	if ins.op.Addressing == cpu6502.RelativeAddressing {
 		return before.nz
 	}
@@ -315,8 +318,10 @@ func branchTaken(name string, nz, carry knownByte) (taken, known bool) {
 		default:
 			return false, false
 		}
+
 		return zero == (name == cpu6502.BeqName), true
 	}
+
 	return false, false
 }
 
@@ -380,6 +385,7 @@ func inheritRegisters(caller registers, needs dependency) (registers, dependency
 		if value.from != noEntry {
 			missing |= cpuDependency(value.from)
 		}
+
 		return value
 	}
 
@@ -400,6 +406,7 @@ func composeRegisters(caller, exit registers) registers {
 			returnedRAM.write(address, caller.resolve(value))
 		}
 	}
+
 	returnedRAM.written = exit.ram.written
 
 	return registers{
@@ -469,5 +476,6 @@ func normalizeRegisters(regs registers) registers {
 	regs.x.value &= regs.x.mask
 	regs.y.value &= regs.y.mask
 	regs.nz.value &= regs.nz.mask
+
 	return regs.resolveEqualValues()
 }

@@ -16,6 +16,7 @@ func (dis *Disasm) recordSequentialAddress(address uint16, current instruction.I
 	if dis.sequentialCode == nil {
 		dis.sequentialCode = set.New[uint16]()
 	}
+
 	dis.sequentialCode.Add(address)
 }
 
@@ -54,6 +55,7 @@ func (dis *Disasm) unreferencedSpeculativeSeed(address uint16, info *offset.Disa
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -71,6 +73,7 @@ func (dis *Disasm) hasOutgoingBranch(address uint16) bool {
 			}
 		}
 	}
+
 	return false
 }
 
@@ -88,6 +91,7 @@ func (dis *Disasm) releaseSpeculativeInstruction(address uint16, info *offset.Di
 		dis.offsetsParsed.Remove(at)
 		dis.offsetsToParseAdded.Remove(at)
 	}
+
 	dis.branchDestinations.Remove(address)
 }
 

@@ -24,7 +24,8 @@ func TestUnknownIndexedMapperWriteChangesBank(t *testing.T) {
 		entry = append(entry, code...)
 		entry = append(entry, 0x4c, 0, 0x80)
 		copy(cart.PRG[0xe000:], entry)
-		cart.PRG[0], cart.PRG[0x4000] = 0x60, 0x60
+		cart.PRG[0] = 0x60
+		cart.PRG[0x4000] = 0x60
 		copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 		assert.True(t, markedEntry(mem, ex, lowerBank(0x4000), 0x8000))
@@ -57,7 +58,8 @@ func TestPartialIndexSelectsOnlyMMC3DataRegister(t *testing.T) {
 		0xad, 0x16, 0x40, 0x29, 0xfe, 0xaa,
 		0xa9, 2, 0x9d, 1, 0x80, 0x4c, 0, 0xa0,
 	})
-	cart.PRG[0], cart.PRG[0x4000] = 0x60, 0x60
+	cart.PRG[0] = 0x60
+	cart.PRG[0x4000] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x4000 }, 0xa000))
@@ -71,7 +73,8 @@ func TestUnknownIndexedMapperWriteRequestsStoredValue(t *testing.T) {
 	}
 	copy(cart.PRG[0xe000:], []byte{0xa9, 0, 0x8d, 0, 0xa0, 0xa9, 2, 0x20, 0, 0xe1, 0x4c, 0, 0x80})
 	copy(cart.PRG[0xe100:], []byte{0xae, 0x16, 0x40, 0x9d, 0, 0xa0, 0x60})
-	cart.PRG[0], cart.PRG[0x4000] = 0x60, 0x60
+	cart.PRG[0] = 0x60
+	cart.PRG[0x4000] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 	assert.True(t, markedEntry(mem, ex, lowerBank(0x4000), 0x8000))
@@ -92,7 +95,8 @@ func TestIndexedMapperWriteKeepsWrappedRAMPath(t *testing.T) {
 			0x9d, 0xff, 0xff, 0xa5, 0, 0xc9, 0x10, 0xd0, 3,
 			0x4c, 0, 0xb1, 0x4c, 0, 0xb2,
 		})
-		cart.PRG[base+0x3100], cart.PRG[base+0x3200] = 0x60, 0x60
+		cart.PRG[base+0x3100] = 0x60
+		cart.PRG[base+0x3200] = 0x60
 	}
 	mem, err := mapper.New(&Arch6502{}, cart)
 	assert.NoError(t, err)
@@ -147,7 +151,8 @@ func TestIndexedMapperWriteRequestsInheritedLatch(t *testing.T) {
 		0xa9, 2, 0x20, 0, 0xe1, 0x4c, 0, 0xa0,
 	})
 	copy(cart.PRG[0xe100:], []byte{0x48, 0xad, 0x16, 0x40, 0x29, 0xfe, 0xaa, 0x68, 0x9d, 1, 0x80, 0x60})
-	cart.PRG[0], cart.PRG[0x4000] = 0x60, 0x60
+	cart.PRG[0] = 0x60
+	cart.PRG[0x4000] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x4000 }, 0xa000))
@@ -166,7 +171,8 @@ func TestIndexedModifyUpdatesSharedMapperRAM(t *testing.T) {
 			0xfe, 0xfc, 0x7f, 0xad, 0xfd, 0x7f, 0xc9, 1, 0xd0, 3,
 			0x4c, 0, 0xb1, 0x4c, 0, 0xb2,
 		})
-		cart.PRG[base+0x3100], cart.PRG[base+0x3200] = 0x60, 0x60
+		cart.PRG[base+0x3100] = 0x60
+		cart.PRG[base+0x3200] = 0x60
 	}
 	mem, err := mapper.New(&Arch6502{}, cart)
 	assert.NoError(t, err)
@@ -202,7 +208,8 @@ func TestNonuniformIndexedMapperWriteKeepsGuessedPaths(t *testing.T) {
 		0xad, 0x16, 0x40, 0x29, 1, 0xaa,
 		0xa9, 2, 0x9d, 0, 0x80, 0x4c, 0, 0xa0,
 	})
-	cart.PRG[0], cart.PRG[0x4000] = 0x60, 0x60
+	cart.PRG[0] = 0x60
+	cart.PRG[0x4000] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 	for _, bank := range []int{0, 0x4000} {

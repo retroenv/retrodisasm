@@ -32,6 +32,7 @@ func (values *ramValues) write(address uint16, value knownByte) {
 	if handle := values.block(int(address / 64)); handle != (unique.Handle[ramBlock]{}) {
 		block = handle.Value()
 	}
+
 	if block[address%64] == value {
 		return
 	}
@@ -72,8 +73,10 @@ func (values *ramValues) selectInputs(inputs ramInputs) ramValues {
 				block[offset] = knownByte{}
 			}
 		}
+
 		result.setBlock(index, shareRAMBlock(block))
 	}
+
 	return result
 }
 
@@ -88,12 +91,15 @@ func (values *ramValues) join(other ramValues) ramValues {
 		if left == (unique.Handle[ramBlock]{}) || right == (unique.Handle[ramBlock]{}) {
 			continue
 		}
-		block, second := left.Value(), right.Value()
+		block := left.Value()
+		second := right.Value()
 		for offset := range block {
 			block[offset] = joinKnown(block[offset], second[offset])
 		}
+
 		result.setBlock(index, shareRAMBlock(block))
 	}
+
 	return result
 }
 
@@ -109,18 +115,22 @@ func (values *ramValues) afterCall(exit ramValues, written ramInputs) ramValues 
 		if returned != (unique.Handle[ramBlock]{}) {
 			block = returned.Value()
 		}
+
 		for offset, value := range handle.Value() {
 			if block[offset] == (knownByte{}) && writes&(uint64(1)<<offset) == 0 {
 				block[offset] = value
 			}
 		}
+
 		result.setBlock(index, shareRAMBlock(block))
 	}
+
 	for index, handle := range exit.blocks() {
 		if values.block(index) == (unique.Handle[ramBlock]{}) {
 			result.setBlock(index, handle)
 		}
 	}
+
 	return result
 }
 
@@ -147,10 +157,12 @@ func (values *ramValues) setBlock(index int, handle unique.Handle[ramBlock]) {
 	if values.more != (unique.Handle[ramPages]{}) {
 		pages = values.more.Value()
 	}
+
 	var page ramPage
 	if pages[index/4] != (unique.Handle[ramPage]{}) {
 		page = pages[index/4].Value()
 	}
+
 	if page[index%4] == handle {
 		return
 	}
@@ -160,6 +172,7 @@ func (values *ramValues) setBlock(index int, handle unique.Handle[ramBlock]) {
 	} else {
 		pages[index/4] = unique.Make(page)
 	}
+
 	if pages == (ramPages{}) {
 		values.more = unique.Handle[ramPages]{}
 	} else {
@@ -174,6 +187,7 @@ func (values *ramValues) blocks() iter.Seq2[int, unique.Handle[ramBlock]] {
 				return
 			}
 		}
+
 		if values.more == (unique.Handle[ramPages]{}) {
 			return
 		}

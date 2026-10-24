@@ -14,6 +14,7 @@ func (dis *Disasm) followRetainedCode(ctx context.Context) error {
 	}
 	dis.protectParsedOperands()
 	defer func() { dis.protectedOperands = nil }()
+
 	return dis.followCodeHints(ctx, dis.retained)
 }
 
@@ -51,10 +52,12 @@ func (vd viewDiscovery) retainEntries(view mapper.View) mapper.View {
 			view.Retained = append(view.Retained, address)
 		}
 	}
+
 	slices.Sort(view.Retained)
 	view.Retained = slices.Compact(view.Retained)
 	previous := slices.Concat(vd.view.Speculative, vd.view.RetainedSpeculative)
 	view.RetainedSpeculative = retainSpeculativeEntries(view, previous)
+
 	return view
 }
 
@@ -69,6 +72,8 @@ func retainSpeculativeEntries(view mapper.View, previous []uint16) []uint16 {
 			entries = append(entries, address)
 		}
 	}
+
 	slices.Sort(entries)
+
 	return slices.Compact(entries)
 }

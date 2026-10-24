@@ -27,6 +27,7 @@ func (ex *mappingExplorer) followIndexedMapperWrite(work flowWork, ins flowInstr
 		ex.trace(work.location.state).stops.Add(work.location.pc)
 		ex.addStop(work.location, prgWindows)
 		ex.depend(work.location.context, cpuNeeds)
+
 		return true
 	}
 	if address, value, uniform := ex.uniformIndexedWrite(work, ins, index); uniform {
@@ -35,6 +36,7 @@ func (ex *mappingExplorer) followIndexedMapperWrite(work flowWork, ins flowInstr
 		next.branch = false
 		regs := ins.apply(ex.mem, work.location.state, work.registers)
 		ex.followWrite(work.location, next, regs, address, value)
+
 		return true
 	}
 	for value := range 256 {
@@ -48,6 +50,7 @@ func (ex *mappingExplorer) followIndexedMapperWrite(work flowWork, ins flowInstr
 			ex.executeInstruction(next, ins)
 		}
 	}
+
 	return true
 }
 
@@ -80,9 +83,13 @@ func (ex *mappingExplorer) uniformIndexedWrite(work flowWork, ins flowInstructio
 			return 0, knownByte{}, false
 		}
 		if !first {
-			first, result, representative, stored = true, states[0], address, data
+			first = true
+			result = states[0]
+			representative = address
+			stored = data
 		}
 	}
+
 	return representative, stored, first
 }
 
@@ -107,6 +114,7 @@ func (ex *mappingExplorer) indexedWriteNeeds(work flowWork, ins flowInstruction,
 			cpuNeeds |= cpuDependency(stored.from)
 		}
 	}
+
 	return modeled, bankNeeds, cpuNeeds
 }
 
@@ -122,6 +130,7 @@ func (ins flowInstruction) unknownMapperIndex(mem *mapper.Mapper, regs registers
 	if ins.op.Addressing == cpu6502.AbsoluteXAddressing {
 		index = regs.x
 	}
+
 	if index.known() {
 		return knownByte{}, false
 	}
@@ -130,6 +139,7 @@ func (ins flowInstruction) unknownMapperIndex(mem *mapper.Mapper, regs registers
 			return index, true
 		}
 	}
+
 	return knownByte{}, false
 }
 
@@ -140,6 +150,7 @@ func (ins flowInstruction) withWriteIndex(regs registers, value byte) registers 
 		if regs.equal&equalAX != 0 {
 			regs.a = known
 		}
+
 		if regs.equal&equalXY != 0 {
 			regs.y = known
 		}
@@ -148,9 +159,11 @@ func (ins flowInstruction) withWriteIndex(regs registers, value byte) registers 
 		if regs.equal&equalAY != 0 {
 			regs.a = known
 		}
+
 		if regs.equal&equalXY != 0 {
 			regs.x = known
 		}
 	}
+
 	return regs
 }

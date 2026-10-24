@@ -86,7 +86,8 @@ func TestStackBoundsAndJoins(t *testing.T) {
 	stack = stack.pop()
 	assert.True(t, stack.unknown)
 
-	left, right := stackConstants{}, stackConstants{}
+	left := stackConstants{}
+	right := stackConstants{}
 	left = left.push(fullyKnown(0x30))
 	right = right.push(fullyKnown(0x31))
 	joined := left.join(right)

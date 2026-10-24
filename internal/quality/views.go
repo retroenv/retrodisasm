@@ -22,6 +22,7 @@ func codeViewDifference(first, second []CodeView) []CodeView {
 			result = append(result, view)
 		}
 	}
+
 	return result
 }
 

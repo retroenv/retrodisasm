@@ -27,6 +27,7 @@ func (ex *mappingExplorer) followCopyLoop(loc, next flowLocation, regs registers
 			}
 			regs = ins.apply(ex.mem, loc.state, regs)
 		}
+
 		taken, known = branchTaken(branch.op.Instruction.Name, regs.nz, regs.carry)
 		if !known {
 			return false
@@ -36,6 +37,7 @@ func (ex *mappingExplorer) followCopyLoop(loc, next flowLocation, regs registers
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -43,7 +45,8 @@ func (ex *mappingExplorer) copyLoopBody(loc flowLocation, start uint16) []flowIn
 	var body []flowInstruction
 	for pc := start; pc < loc.pc; {
 		at := loc
-		at.pc, at.branch = pc, false
+		at.pc = pc
+		at.branch = false
 		_, sequential := ex.seen[at]
 		at.branch = true
 		_, branched := ex.seen[at]
@@ -58,6 +61,7 @@ func (ex *mappingExplorer) copyLoopBody(loc flowLocation, start uint16) []flowIn
 		body = append(body, ins)
 		pc += uint16(ins.size)
 	}
+
 	return body
 }
 
@@ -72,5 +76,6 @@ func (ex *mappingExplorer) copyLoopStep(loc flowLocation, ins flowInstruction, r
 		return true
 	}
 	address, known := ins.address(regs)
+
 	return known && address < 0x2000 && address&0x7ff < 0x100
 }

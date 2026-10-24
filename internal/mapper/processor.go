@@ -108,6 +108,7 @@ func (m *Mapper) getProgramOffset(address uint16, offsetInfo *offset.DisasmOffse
 				// register maps, so it has no label.
 				target = fmt.Sprintf("$%04X", uint16(programOffset.Data[0])|uint16(programOffset.Data[1])<<8)
 			}
+
 			programOffset.Code = ".word " + target
 		}
 

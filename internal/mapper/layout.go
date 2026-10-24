@@ -108,11 +108,13 @@ func (m *Mapper) Widen(a, b Snapshot) Snapshot {
 			inherited := (a.inherited | a.bound) & (b.inherited | b.bound) & bit
 			a = a.withUnknown(register)
 			a.inherited |= inherited
+
 			continue
 		}
 		a.bound &= b.bound | ^bit
 		a.guessed |= b.guessed & bit
 	}
+
 	return a
 }
 
@@ -123,6 +125,7 @@ func (m *Mapper) ResolveGuess(state Snapshot, address uint16) []Snapshot {
 	for i, candidate := range states {
 		states[i].guessed |= state.unknown &^ candidate.unknown
 	}
+
 	return states
 }
 
@@ -141,6 +144,7 @@ func (m *Mapper) ForgetGuesses(state Snapshot, address uint16) Snapshot {
 			state.inherited |= inherited
 		}
 	}
+
 	return state
 }
 
@@ -153,6 +157,7 @@ func (m *Mapper) ResolveBound(state Snapshot, address uint16, mask uint8) []Snap
 	for i, candidate := range states {
 		states[i].bound |= guessed &^ candidate.unknown
 	}
+
 	return states
 }
 
@@ -191,6 +196,7 @@ func (m *Mapper) CommonState(states iter.Seq[Snapshot]) Snapshot {
 			common = common.withUnknown(register)
 		}
 	}
+
 	return common
 }
 
@@ -209,6 +215,7 @@ func (m *Mapper) Inherit(state Snapshot, keep uint8) Snapshot {
 		state = state.withUnknown(register)
 		state.inherited |= bit
 	}
+
 	return state
 }
 
@@ -226,6 +233,7 @@ func (m *Mapper) Compose(caller, exit Snapshot) Snapshot {
 		exit.bound = exit.bound&^bit | caller.bound&bit
 		exit.guessed = exit.guessed&^bit | caller.guessed&bit
 	}
+
 	return exit
 }
 
@@ -246,6 +254,7 @@ func (m *Mapper) Bind(state, caller Snapshot, mask uint8) Snapshot {
 			state = state.withUnknown(register)
 		}
 	}
+
 	return state
 }
 
@@ -297,6 +306,7 @@ func (m *Mapper) WritePartial(state Snapshot, address uint16, value, mask byte) 
 			value = 0
 		}
 	}
+
 	return m.layout.WritePartial(state, address, value&mask, mask)
 }
 
@@ -433,6 +443,7 @@ func (m *Mapper) selectMapping(mapping Mapping) {
 	for _, bnk := range m.banks {
 		bnk.mapped = false
 	}
+
 	for address := 0; address < 0x10000; address += m.bankWindowSize {
 		romOffset := mapping[address/0x2000]
 		if romOffset < 0 {
@@ -443,10 +454,12 @@ func (m *Mapper) selectMapping(mapping Mapping) {
 		if len(m.banks) > 1 && origin != mapped.bank.baseAddress {
 			mapped.bank = m.alternateView(mapped.bank, origin)
 		}
+
 		mapped.bank.initializeOffsets()
 		mapped.bank.mapped = true
 		m.setMappedBank(uint16(address), mapped)
 	}
+
 	m.mapVoid()
 }
 
@@ -463,6 +476,7 @@ func (m *Mapper) mapVoid() {
 			m.void = newBank(make([]byte, m.bankWindowSize))
 			m.void.initializeOffsets()
 		}
+
 		m.mapped[window] = mappedBank{
 			bank: m.void,
 			id:   voidBankID,
@@ -499,6 +513,7 @@ func (s Snapshot) with(register int, value byte) Snapshot {
 	s.inherited &^= 1 << register
 	s.bound &^= 1 << register
 	s.guessed &^= 1 << register
+
 	return s
 }
 
@@ -510,6 +525,7 @@ func (s Snapshot) withUnknown(register int) Snapshot {
 	s.inherited &^= 1 << register
 	s.bound &^= 1 << register
 	s.guessed &^= 1 << register
+
 	return s
 }
 

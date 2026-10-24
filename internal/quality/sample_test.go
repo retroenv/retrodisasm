@@ -146,7 +146,10 @@ func TestCompareRejectsHiddenRegressions(t *testing.T) {
 		Conflicts: []int{1},
 	}
 	after := before
-	after.Decoded, after.Raw, after.Missing, after.Conflicts = []int{2, 4}, nil, []int{0}, []int{3}
+	after.Decoded = []int{2, 4}
+	after.Raw = nil
+	after.Missing = []int{0}
+	after.Conflicts = []int{3}
 	change, err := Compare(before, after)
 	assert.NoError(t, err)
 	assert.Equal(t, []int{2, 4}, change.Gained)
@@ -155,11 +158,14 @@ func TestCompareRejectsHiddenRegressions(t *testing.T) {
 	assert.Equal(t, []int{3}, change.AddedConflicts)
 	assert.Equal(t, []int{1}, change.RemovedConflicts)
 	assert.True(t, change.Regressed())
-	after.Decoded, after.Missing, after.Conflicts = []int{0, 2, 4}, nil, nil
+	after.Decoded = []int{0, 2, 4}
+	after.Missing = nil
+	after.Conflicts = nil
 	change, err = Compare(before, after)
 	assert.NoError(t, err)
 	assert.False(t, change.Regressed())
-	after.Decoded, after.Missing = []int{0}, []int{2, 4}
+	after.Decoded = []int{0}
+	after.Missing = []int{2, 4}
 	change, err = Compare(before, after)
 	assert.NoError(t, err)
 	assert.True(t, change.Regressed())

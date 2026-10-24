@@ -60,7 +60,8 @@ func Compare(before, after Coverage) (Comparison, error) {
 	if before.Hinted != after.Hinted {
 		return Comparison{}, errors.New("quality comparison requires the same execution hint mode")
 	}
-	first, second := normalizeSample(before.Sample), normalizeSample(after.Sample)
+	first := normalizeSample(before.Sample)
+	second := normalizeSample(after.Sample)
 	if first.Frames != second.Frames || !slices.Equal(first.Opcodes, second.Opcodes) ||
 		!slices.Equal(first.Operands, second.Operands) {
 
@@ -95,6 +96,7 @@ func warningDifference(first, second []Warning) []Warning {
 			result = append(result, warning)
 		}
 	}
+
 	return result
 }
 
@@ -116,5 +118,6 @@ func difference(first, second []int) []int {
 			result = append(result, value)
 		}
 	}
+
 	return result
 }

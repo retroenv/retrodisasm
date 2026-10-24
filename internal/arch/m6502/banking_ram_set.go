@@ -26,6 +26,7 @@ func (inputs *ramInputs) addRange(start, end uint16) {
 	if inputs.more != (unique.Handle[ramInputBits]{}) {
 		more = inputs.more.Value()
 	}
+
 	for start < end {
 		index := int(start / 64)
 		next := min(end, (start/64+1)*64)
@@ -33,13 +34,16 @@ func (inputs *ramInputs) addRange(start, end uint16) {
 		if next%64 != 0 {
 			mask &= (uint64(1) << (next % 64)) - 1
 		}
+
 		if index < len(inputs.zero) {
 			inputs.zero[index] |= mask
 		} else {
 			more[index] |= mask
 		}
+
 		start = next
 	}
+
 	if more != (ramInputBits{}) {
 		inputs.more = unique.Make(more)
 	}
@@ -60,7 +64,8 @@ func (inputs *ramInputs) contains(address uint16) bool {
 }
 
 func (inputs *ramInputs) add(address uint16) {
-	index, bit := int(address/64), uint64(1)<<(address%64)
+	index := int(address / 64)
+	bit := uint64(1) << (address % 64)
 	if index < len(inputs.zero) {
 		inputs.zero[index] |= bit
 		return
@@ -69,6 +74,7 @@ func (inputs *ramInputs) add(address uint16) {
 	if inputs.more != (unique.Handle[ramInputBits]{}) {
 		more = inputs.more.Value()
 	}
+
 	if more[index]&bit != 0 {
 		return
 	}
@@ -81,6 +87,7 @@ func (inputs *ramInputs) union(other ramInputs) ramInputs {
 	for index := range result.zero {
 		result.zero[index] |= other.zero[index]
 	}
+
 	if inputs.more == other.more || other.more == (unique.Handle[ramInputBits]{}) {
 		return result
 	}
@@ -88,11 +95,14 @@ func (inputs *ramInputs) union(other ramInputs) ramInputs {
 		result.more = other.more
 		return result
 	}
-	left, right := inputs.more.Value(), other.more.Value()
+	left := inputs.more.Value()
+	right := other.more.Value()
 	for index := range left {
 		left[index] |= right[index]
 	}
+
 	result.more = unique.Make(left)
+
 	return result
 }
 
@@ -101,6 +111,7 @@ func (inputs *ramInputs) intersect(other ramInputs) ramInputs {
 	for index := range result.zero {
 		result.zero[index] &= other.zero[index]
 	}
+
 	if inputs.more == other.more {
 		return result
 	}
@@ -108,13 +119,16 @@ func (inputs *ramInputs) intersect(other ramInputs) ramInputs {
 	if inputs.more == (unique.Handle[ramInputBits]{}) || other.more == (unique.Handle[ramInputBits]{}) {
 		return result
 	}
-	left, right := inputs.more.Value(), other.more.Value()
+	left := inputs.more.Value()
+	right := other.more.Value()
 	for index := range left {
 		left[index] &= right[index]
 	}
+
 	if left != (ramInputBits{}) {
 		result.more = unique.Make(left)
 	}
+
 	return result
 }
 
@@ -124,11 +138,13 @@ func (inputs *ramInputs) addresses() iter.Seq[uint16] {
 		if inputs.more != (unique.Handle[ramInputBits]{}) {
 			words = inputs.more.Value()
 		}
+
 		copy(words[:], inputs.zero[:])
 		limit := len(inputs.zero)
 		if inputs.more != (unique.Handle[ramInputBits]{}) {
 			limit = len(words)
 		}
+
 		for word, mask := range words[:limit] {
 			for mask != 0 {
 				bit := bits.TrailingZeros64(mask)

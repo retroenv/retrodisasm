@@ -29,6 +29,7 @@ func (ar *Arch6502) followPreparedSplitTable(address uint16, jump *offset.Disasm
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -37,6 +38,7 @@ func (ar *Arch6502) preparedTableContext(end, context uint16) ([]*offset.DisasmO
 	if int(end)-int(lower) > jumpEngineMaxContextSize {
 		lower = end - jumpEngineMaxContextSize
 	}
+
 	var instructions []*offset.DisasmOffset
 	var addresses []uint16
 	for end > lower {
@@ -51,8 +53,10 @@ func (ar *Arch6502) preparedTableContext(end, context uint16) ([]*offset.DisasmO
 		addresses = append(addresses, address)
 		end = address
 	}
+
 	slices.Reverse(instructions)
 	slices.Reverse(addresses)
+
 	return instructions, addresses
 }
 
@@ -74,6 +78,7 @@ func (ar *Arch6502) tablePreparationKeepsPointer(context []*offset.DisasmOffset,
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -87,6 +92,7 @@ func (ar *Arch6502) tablePreparationInstruction(ins flowInstruction, pointer [2]
 		return false
 	}
 	physical, writable := ar.callbackRAMAddress(ins.operand)
+
 	return writable && physical != pointer[0] && physical != pointer[1]
 }
 

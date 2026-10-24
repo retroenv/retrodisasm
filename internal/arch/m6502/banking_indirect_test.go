@@ -33,7 +33,8 @@ func TestKnownIndirectIndexedAddresses(t *testing.T) {
 		_, known = ins.address(regs)
 		assert.False(t, known)
 		regs.ram.write(0, fullyKnown(0xff))
-		regs.x, regs.y = knownByte{}, knownByte{}
+		regs.x = knownByte{}
+		regs.y = knownByte{}
 		_, known = ins.address(regs)
 		assert.False(t, known)
 	}
@@ -55,7 +56,8 @@ func TestIndirectXPointerIndexWrap(t *testing.T) {
 }
 
 func TestReturnedRAMKeepsUnchangedCallerConstants(t *testing.T) {
-	caller, exit := registers{}, registers{}
+	caller := registers{}
+	exit := registers{}
 	caller.ram.write(0x10, fullyKnown(1))
 	caller.ram.write(0x11, fullyKnown(2))
 	exit.ram.write(0x10, fullyKnown(3))

@@ -17,6 +17,7 @@ func (ar *Arch6502) inlineCallDataSize(start uint16) uint16 {
 		}
 		data = append(data, value)
 	}
+
 	return returnAddressAdvance(data)
 }
 
@@ -38,6 +39,7 @@ func (ex *mappingExplorer) inlineCallDataSize(state mapper.Snapshot, start uint1
 		data[i] = value
 		count++
 	}
+
 	return returnAddressAdvance(data[:count])
 }
 
@@ -48,6 +50,7 @@ func returnAddressAdvance(data []byte) uint16 {
 	for len(data) >= 2 && (data[0] == 0x85 || data[0] == 0x86 || data[0] == 0x84) {
 		data = data[2:]
 	}
+
 	if len(data) < 19 {
 		return 0
 	}
@@ -55,11 +58,15 @@ func returnAddressAdvance(data []byte) uint16 {
 	if size != 2 && size != 3 {
 		return 0
 	}
-	transfer, restore := byte(0xa8), byte(0x98)
+	transfer := byte(0xa8)
+	restore := byte(0x98)
 	if data[11] == 0xaa {
-		transfer, restore = 0xaa, 0x8a
+		transfer = 0xaa
+		restore = 0x8a
 	}
-	low, high := data[2], data[2]+1
+
+	low := data[2]
+	high := data[2] + 1
 	expected := []byte{
 		0x68, 0x85, low, 0x68, 0x85, high,
 		0xa5, low, 0x18, 0x69, size, transfer,

@@ -38,6 +38,7 @@ func newSplitCallerState(mem *mapper.Mapper, pointer uint16) (splitCallerState, 
 		}
 		trace.pointer[i] = physical
 	}
+
 	return trace, trace.pointer[0] != trace.pointer[1]
 }
 
@@ -59,6 +60,7 @@ func (trace *splitCallerState) apply(ins flowInstruction) bool {
 	default:
 		return false
 	}
+
 	return true
 }
 
@@ -70,6 +72,7 @@ func (trace *splitCallerState) load(ins flowInstruction) {
 	case cpu6502.LdyName:
 		destination = entryY
 	}
+
 	var value tableValue
 	switch ins.op.Addressing {
 	case cpu6502.AbsoluteXAddressing:
@@ -77,10 +80,12 @@ func (trace *splitCallerState) load(ins flowInstruction) {
 	case cpu6502.AbsoluteYAddressing:
 		value.index = entryY
 	}
+
 	if value.index != noEntry {
 		value.address = ins.operand
 		value.version = trace.versions[value.index]
 	}
+
 	trace.write(destination, value)
 }
 
@@ -88,14 +93,22 @@ func (trace *splitCallerState) transfer(ins flowInstruction) {
 	var source, destination registerID
 	switch ins.op.Instruction.Name {
 	case cpu6502.TaxName:
-		source, destination = entryA, entryX
+		source = entryA
+		destination = entryX
+
 	case cpu6502.TayName:
-		source, destination = entryA, entryY
+		source = entryA
+		destination = entryY
+
 	case cpu6502.TxaName:
-		source, destination = entryX, entryA
+		source = entryX
+		destination = entryA
+
 	case cpu6502.TyaName:
-		source, destination = entryY, entryA
+		source = entryY
+		destination = entryA
 	}
+
 	trace.write(destination, trace.values[source])
 }
 
@@ -119,11 +132,13 @@ func (trace *splitCallerState) store(ins flowInstruction) bool {
 	case cpu6502.StyName:
 		source = entryY
 	}
+
 	for i, pointer := range trace.pointer {
 		if address == pointer {
 			trace.bytes[i] = trace.values[source]
 		}
 	}
+
 	return true
 }
 
@@ -134,7 +149,8 @@ func (trace *splitCallerState) reset() {
 }
 
 func (trace *splitCallerState) table() (splitJumpTable, bool) {
-	low, high := trace.bytes[0], trace.bytes[1]
+	low := trace.bytes[0]
+	high := trace.bytes[1]
 	if low.index == noEntry || low.index != high.index || low.version != high.version {
 		return splitJumpTable{}, false
 	}

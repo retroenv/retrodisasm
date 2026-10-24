@@ -36,9 +36,11 @@ func (ex *mappingExplorer) callStack(key callKey, site returnSite) callKey {
 		key.registers.stack = key.registers.stack.push(fullyKnown(byte(address >> 8))).push(fullyKnown(byte(address)))
 		key.returnPC = site.pc
 	}
+
 	if site.tail && site.context != rootContext {
 		key.returnPC = ex.summaries[site.context].returnPC
 	}
+
 	return key
 }
 
@@ -60,6 +62,7 @@ func (ins flowInstruction) applyStack(regs registers) stackConstants {
 	case cpu6502.TxsName:
 		return unknownStack()
 	}
+
 	if ins.mayWriteStack(regs) {
 		return unknownStack()
 	}
@@ -93,8 +96,10 @@ func (st stackConstants) push(value knownByte) stackConstants {
 	if int(st.depth) == len(st.values) {
 		st = unknownStack()
 	}
+
 	st.values[st.depth] = value
 	st.depth++
+
 	return st
 }
 
@@ -105,6 +110,7 @@ func (st stackConstants) pop() stackConstants {
 	}
 	st.depth--
 	st.values[st.depth] = knownByte{}
+
 	return st
 }
 
@@ -119,7 +125,8 @@ func (st stackConstants) returnTarget() (uint16, bool) {
 	if st.depth < 2 {
 		return 0, false
 	}
-	low, high := st.values[st.depth-1], st.values[st.depth-2]
+	low := st.values[st.depth-1]
+	high := st.values[st.depth-2]
 	if !low.known() || !high.known() {
 		return 0, false
 	}
@@ -137,6 +144,7 @@ func (st stackConstants) resolve(caller registers) stackConstants {
 	for i := range st.depth {
 		st.values[i] = caller.resolve(st.values[i])
 	}
+
 	return st
 }
 
@@ -148,6 +156,7 @@ func (st stackConstants) join(other stackConstants) stackConstants {
 	for i := range st.depth {
 		st.values[i] = joinKnown(st.values[i], other.values[i])
 	}
+
 	return st
 }
 

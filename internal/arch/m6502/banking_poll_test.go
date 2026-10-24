@@ -59,7 +59,9 @@ func TestRAMBankHelperTailJump(t *testing.T) {
 			0x20, 0, 0xe1, 0x40,
 		})
 		copy(cart.PRG[0xe100:], append([]byte{0xa5, 0x10, 0x8d, 0, 0xa0}, jump...))
-		cart.PRG[0x2000], cart.PRG[0x4000], cart.PRG[0x6000] = 0x60, 0x60, 0x60
+		cart.PRG[0x2000] = 0x60
+		cart.PRG[0x4000] = 0x60
+		cart.PRG[0x6000] = 0x60
 		copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 		assert.True(t, markedEntry(mem, ex, lowerBank(0x4000), 0x8000))

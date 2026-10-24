@@ -23,6 +23,7 @@ func (m *Mapper) RAMModes(state Snapshot) Snapshot {
 			modes = modes.with(register, state.registers[register])
 		}
 	}
+
 	return modes
 }
 
@@ -41,6 +42,7 @@ func (m *Mapper) WithRAMModes(state, modes Snapshot) Snapshot {
 			state = state.with(register, modes.registers[register])
 		}
 	}
+
 	return state
 }
 
@@ -61,6 +63,7 @@ func (m *Mapper) ramModeRegisters(state Snapshot) uint8 {
 		if !state.known(mmc1CHRMode) || state.registers[mmc1CHRMode] != 0 {
 			mask |= 1 << mmc1RAMCHR1
 		}
+
 		return mask
 
 	default:

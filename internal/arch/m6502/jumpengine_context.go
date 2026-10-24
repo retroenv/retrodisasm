@@ -28,6 +28,7 @@ func (ar *Arch6502) backwardJumpContext(address, context uint16) ([]*offset.Disa
 	if int(address)-int(lower) > jumpEngineMaxContextSize {
 		lower = address - jumpEngineMaxContextSize
 	}
+
 	var instructions []*offset.DisasmOffset
 	var addresses []uint16
 	for address > lower {
@@ -39,8 +40,10 @@ func (ar *Arch6502) backwardJumpContext(address, context uint16) ([]*offset.Disa
 		addresses = append(addresses, start)
 		address = start
 	}
+
 	slices.Reverse(instructions)
 	slices.Reverse(addresses)
+
 	return instructions, addresses
 }
 
@@ -53,6 +56,7 @@ func (ar *Arch6502) contextWritesJumpPointer(context []*offset.DisasmOffset, jum
 	for _, info := range context[len(context)-4:] {
 		code = append(code, info.Data...)
 	}
+
 	pointer := binary.LittleEndian.Uint16(jump[1:])
 	lowRAM, lowWritable := ar.callbackRAMAddress(pointer)
 	highPointer := pointer&0xff00 | uint16(byte(pointer+1))
@@ -68,6 +72,7 @@ func (ar *Arch6502) contextWritesJumpPointer(context []*offset.DisasmOffset, jum
 		return true
 	}
 	_, split := splitTableRanges(low, high)
+
 	return split
 }
 
@@ -79,5 +84,6 @@ func localTableSource(info *offset.DisasmOffset) bool {
 		return false
 	}
 	_, terminal := cpu6502.NotExecutingFollowingOpcodeInstructions[ins.Name()]
+
 	return !terminal
 }

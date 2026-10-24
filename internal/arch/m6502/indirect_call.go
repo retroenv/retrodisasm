@@ -23,6 +23,7 @@ func (ar *Arch6502) followStackedIndirectCall(address uint16, jump *offset.Disas
 	if int(address)-int(lower) > jumpEngineMaxContextSize {
 		lower = address - jumpEngineMaxContextSize
 	}
+
 	lowStart, low, known := ar.previousLiteralPush(address, lower)
 	if !known {
 		return 0, false
@@ -54,6 +55,7 @@ func (ar *Arch6502) previousLiteralPush(end, lower uint16) (uint16, byte, bool) 
 		}
 		end = address
 	}
+
 	return 0, 0, false
 }
 
@@ -65,6 +67,7 @@ func (ar *Arch6502) previousCallInstruction(end, lower uint16) (uint16, *offset.
 			return address, info
 		}
 	}
+
 	return 0, nil
 }
 
@@ -80,6 +83,7 @@ func stackedCallKeepsPointer(code []byte) bool {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -102,5 +106,6 @@ func preservesStackedCall(opcode cpu6502.Opcode) bool {
 		cpu6502.JmpName, cpu6502.JsrName, cpu6502.RtsName, cpu6502.RtiName, cpu6502.BrkName:
 		return false
 	}
+
 	return true
 }

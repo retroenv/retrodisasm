@@ -21,6 +21,7 @@ func (ar *Arch6502) followRTSJumpTable(address uint16, ret *offset.DisasmOffset)
 		code = append(code, info.Data...)
 		previous += uint16(size)
 	}
+
 	table, ok := rtsTableSources(code)
 	if !ok || min(table.low, table.high) < ar.codeBaseAddress {
 		return
@@ -45,6 +46,7 @@ func (ar *Arch6502) followRTSContinuation(address uint16, ret *offset.DisasmOffs
 		code = append(code, info.Data...)
 		previous += uint16(size)
 	}
+
 	target, ok := rtsContinuationTarget(code)
 	if ok && target >= ar.codeBaseAddress && target < ar.LastCodeAddress() {
 		ar.dis.AddAddressToParse(target, target, address-14, nil, true)
@@ -54,7 +56,8 @@ func (ar *Arch6502) followRTSContinuation(address uint16, ret *offset.DisasmOffs
 func (ar *Arch6502) followRTSTableEntries(table rtsJumpTable) {
 	limit := int(ar.LastCodeAddress())
 	for i := range table.count {
-		low, high := int(table.low)+i*table.stride, int(table.high)+i*table.stride
+		low := int(table.low) + i*table.stride
+		high := int(table.high) + i*table.stride
 		if max(low, high) >= limit || !ar.isTableByte(uint16(low)) || !ar.isTableByte(uint16(high)) {
 			return
 		}
@@ -123,8 +126,10 @@ func rtsTableSources(code []byte) (rtsJumpTable, bool) {
 		stride: 1,
 	}
 	if count == 1 {
-		table.count, table.stride = 128, 2
+		table.count = 128
+		table.stride = 2
 	}
+
 	return table, true
 }
 

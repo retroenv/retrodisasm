@@ -87,10 +87,12 @@ func (mm mmc1) Resolve(state Snapshot, address uint16) []Snapshot {
 		if mode < 0x08 {
 			step = 2 // 32 KiB mode ignores the low bank bit
 		}
+
 		for bank := 0; bank < mm.size/0x4000; bank += step {
 			states = append(states, candidate.with(mmc1PRG, byte(bank)))
 		}
 	}
+
 	return states
 }
 
@@ -100,6 +102,7 @@ func (mm mmc1) maps(state Snapshot, address uint16) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -151,11 +154,13 @@ func (mm mmc1) Write(state Snapshot, address uint16, value byte) (Snapshot, bool
 		} else {
 			state = state.with(mmc1Control, 0x0c)
 		}
+
 		return state, true
 	}
 	if state.known(mmc1Shift) {
 		state.registers[mmc1Shift] |= (value & 1) << state.registers[mmc1Count]
 	}
+
 	return mm.shift(state, address), true
 }
 
@@ -186,10 +191,14 @@ func (mm mmc1) shift(state Snapshot, address uint16) Snapshot {
 	register := -1
 	switch address & 0xe000 {
 	case 0x8000:
-		register, value = mmc1Control, value&0x0c
+		register = mmc1Control
+		value &= 0x0c
+
 	case 0xe000:
-		register, value = mmc1PRG, value&byte(mm.size/0x4000-1)
+		register = mmc1PRG
+		value &= byte(mm.size/0x4000 - 1)
 	}
+
 	if register >= 0 {
 		if known {
 			state = state.with(register, value)
@@ -200,5 +209,6 @@ func (mm mmc1) shift(state Snapshot, address uint16) Snapshot {
 
 	state = state.with(mmc1Shift, 0)
 	state.registers[mmc1Count] = 0
+
 	return state
 }

@@ -141,7 +141,8 @@ func TestEqualRegistersSupplyKnownBitsAndEntryValues(t *testing.T) {
 	assert.Equal(t, fullyKnown(0xa5), resolved.a)
 	assert.Equal(t, resolved.a, resolved.x)
 	assert.Equal(t, resolved.a, resolved.y)
-	regs.a, regs.x = knownByte{}, knownByte{}
+	regs.a = knownByte{}
+	regs.x = knownByte{}
 	resolved = normalizeRegisters(regs)
 	assert.Equal(t, knownByte{from: entryY}, resolved.a)
 	assert.Equal(t, resolved.a, resolved.x)

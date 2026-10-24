@@ -31,7 +31,8 @@ func TestExecutedCodeSample(t *testing.T) {
 	assert.Equal(t, []int{0, 3}, opcodes)
 	assert.Equal(t, []int{1, 4}, operands)
 	assert.Equal(t, uint64(120), frames)
-	opcodes[0], operands[0] = 99, 99
+	opcodes[0] = 99
+	operands[0] = 99
 	opcodes, operands, _ = dis.ExecutedCode()
 	assert.Equal(t, []int{0, 3}, opcodes)
 	assert.Equal(t, []int{1, 4}, operands)
@@ -132,11 +133,13 @@ func TestExecutedBranchToOperandUsesRelativeExpression(t *testing.T) {
 		t.Run(assemblerName, func(t *testing.T) {
 			for _, backward := range []bool{false, true} {
 				input := []byte{0xa5, 0, 0xd0, 1, 0xa9, 0x60, 0x60}
-				opcodes, operands := []int{0, 2, 4, 6}, []int{1, 3, 5}
+				opcodes := []int{0, 2, 4, 6}
+				operands := []int{1, 3, 5}
 				delta := "+3"
 				if backward {
 					input = []byte{0xa9, 0, 0xd0, 0xfd, 0x60}
-					opcodes, operands = []int{0, 2, 4}, []int{1, 3}
+					opcodes = []int{0, 2, 4}
+					operands = []int{1, 3}
 					delta = "-1"
 				}
 				dis := testProgram(t, options.NewDisassembler(assemblerName, "nes"), cartridge.New(), input)

@@ -34,6 +34,7 @@ func (ex *mappingExplorer) followSplitDispatch(loc, next flowLocation, regs regi
 	if table.load == 0xb9 || table.load == 0xbe {
 		index = regs.y
 	}
+
 	if index.from != noEntry {
 		ex.depend(loc.context, cpuDependency(index.from))
 		return
@@ -70,6 +71,7 @@ func (ex *mappingExplorer) splitDispatchSource(loc flowLocation, pointer uint16)
 		}
 		_, _, second, _ := tableByteSource(code)
 		_, destination, _, _ := tableByteSource(second)
+
 		return splitDispatch{
 			table:    table,
 			load:     code[0],
@@ -78,6 +80,7 @@ func (ex *mappingExplorer) splitDispatchSource(loc flowLocation, pointer uint16)
 			highRAM:  highRAM,
 		}, true
 	}
+
 	return splitDispatch{}, false
 }
 
@@ -95,8 +98,10 @@ func (ex *mappingExplorer) splitDispatchCode(loc flowLocation, start uint16) ([]
 			value, _ := ex.mem.ReadSnapshot(loc.state, address+i)
 			code = append(code, value)
 		}
+
 		address += uint16(ins.size)
 	}
+
 	return code, true
 }
 
@@ -111,6 +116,7 @@ func (ex *mappingExplorer) hasSplitDispatchInstruction(loc flowLocation, address
 			}
 		}
 	}
+
 	return false
 }
 
@@ -129,6 +135,7 @@ func (ex *mappingExplorer) splitDispatchEntries(state mapper.Snapshot, table spl
 			high:   high,
 		})
 	}
+
 	return entries
 }
 
@@ -140,10 +147,12 @@ func (table splitDispatch) registers(regs registers, index byte, entry splitDisp
 	} else {
 		regs.x = fullyKnown(index)
 	}
+
 	value := fullyKnown(entry.low)
 	if table.lastHigh {
 		value = fullyKnown(entry.high)
 	}
+
 	switch table.load {
 	case 0xbd, 0xb9:
 		regs.a = value
@@ -152,7 +161,9 @@ func (table splitDispatch) registers(regs registers, index byte, entry splitDisp
 	case 0xbc:
 		regs.y = value
 	}
+
 	regs.nz = value
+
 	return regs
 }
 
@@ -162,5 +173,6 @@ func splitDispatchIndexBounded(index knownByte, count int) bool {
 			return false
 		}
 	}
+
 	return true
 }

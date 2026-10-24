@@ -134,18 +134,22 @@ func (r Report) Write(w io.Writer) error {
 	for _, reason := range r.SortedReasons() {
 		fmt.Fprintf(&b, "quality:   %-16s %d\n", reason, r.Reasons[reason])
 	}
+
 	for _, example := range r.Examples {
 		reasons := make([]string, len(example.Reasons))
 		for i, reason := range example.Reasons {
 			reasons[i] = string(reason)
 		}
+
 		fmt.Fprintf(&b, "quality:   bank %d $%04X ROM $%06X: %s\n",
 			example.Bank, example.Address, example.ROMOffset, strings.Join(reasons, ", "))
 	}
+
 	for _, example := range r.MissedExamples {
 		fmt.Fprintf(&b, "quality:   possible missed code bank %d $%04X ROM $%06X: %d bytes, %d instructions\n",
 			example.Bank, example.Address, example.ROMOffset, example.Bytes, example.Instructions)
 	}
+
 	if _, err := io.WriteString(w, b.String()); err != nil {
 		return fmt.Errorf("writing report: %w", err)
 	}
@@ -163,7 +167,9 @@ func Analyze(app *program.Program) Report {
 	for _, bank := range app.PRG {
 		findMissedCode(&missed, bank, app.Mapper, analysis.bytes)
 	}
+
 	missed.report(&report)
+
 	return report
 }
 
@@ -202,6 +208,7 @@ func instructionReasons(ins instruction, mapperID uint16) []Reason {
 	case ins.codeAsData && name != cpu6502.BitName:
 		reasons = append(reasons, CodeAsData)
 	}
+
 	if ins.opcode.Addressing == cpu6502.IndirectAddressing {
 		return append(reasons, indirectAccessReasons(ins, mapperID)...)
 	}
@@ -213,6 +220,7 @@ func instructionReasons(ins instruction, mapperID uint16) []Reason {
 	if reason, ok := instructionAccessReason(ins, address, mapperID); ok {
 		reasons = append(reasons, reason)
 	}
+
 	return reasons
 }
 
@@ -232,6 +240,7 @@ func indirectAccessReasons(ins instruction, mapperID uint16) []Reason {
 			reasons = append(reasons, reason)
 		}
 	}
+
 	return reasons
 }
 
@@ -251,6 +260,7 @@ func instructionAccessReason(ins instruction, address, mapperID uint16) (Reason,
 			}
 		}
 	}
+
 	return reason, true
 }
 
@@ -260,6 +270,7 @@ func accessReason(name string, address, mapperID uint16) (Reason, bool) {
 	if address >= 0x2000 && address < 0x4000 {
 		address = 0x2000 | address&7
 	}
+
 	switch {
 	case unusedAddress(address, mapperID):
 		return UnusedAddress, true
@@ -270,6 +281,7 @@ func accessReason(name string, address, mapperID uint16) (Reason, bool) {
 	case writes(name) && address >= 0x8000 && mapperID == 0:
 		return ROMWrite, true
 	}
+
 	return "", false
 }
 
@@ -281,6 +293,7 @@ func findMissedCode(missed *missedCode, bank *program.PRGBank, mapperID uint16, 
 			untraced[i] = false
 		}
 	}
+
 	start := -1
 	for i := 0; i <= len(bank.Offsets); i++ {
 		isData := i < len(untraced) && untraced[i]
@@ -288,11 +301,13 @@ func findMissedCode(missed *missedCode, bank *program.PRGBank, mapperID uint16, 
 			if start < 0 {
 				start = i
 			}
+
 			continue
 		}
 		if start >= 0 && i-start >= minMissedCodeRun {
 			addMissedCode(missed, bank, data[start:i], start, mapperID)
 		}
+
 		start = -1
 	}
 }
@@ -335,6 +350,7 @@ func bankData(bank *program.PRGBank) ([]byte, []bool) {
 			}
 		}
 	}
+
 	for i, info := range bank.Offsets {
 		if info.IsType(program.CodeOffset | program.CodeAsData) {
 			for j := i; j < min(len(bank.Offsets), i+max(1, len(info.Data))); j++ {
@@ -342,6 +358,7 @@ func bankData(bank *program.PRGBank) ([]byte, []bool) {
 			}
 		}
 	}
+
 	return data, untraced
 }
 
@@ -374,6 +391,7 @@ func codeCandidates(data []byte, start, mapperID uint16) []codeCandidate {
 		if address, ok := dataAddress(ins); ok && address >= 0x2000 && address < 0x4018 {
 			candidate.hardware = true
 		}
+
 		if !endsFlow(opcode) {
 			if i+size >= len(data) || candidates[i+size].size == 0 {
 				continue
@@ -383,8 +401,10 @@ func codeCandidates(data []byte, start, mapperID uint16) []codeCandidate {
 			candidate.instructions += suffix.instructions
 			candidate.hardware = candidate.hardware || suffix.hardware
 		}
+
 		candidates[i] = candidate
 	}
+
 	return candidates
 }
 
@@ -396,6 +416,7 @@ func dataAddress(ins instruction) (uint16, bool) {
 	default:
 		return 0, false
 	}
+
 	name := ins.opcode.Instruction.Name
 	if name == cpu6502.JmpName || name == cpu6502.JsrName || len(ins.data) < 3 {
 		return 0, false
@@ -412,6 +433,7 @@ func transferTarget(ins instruction) (uint16, bool) {
 		(ins.opcode.Instruction.Name == cpu6502.JmpName || ins.opcode.Instruction.Name == cpu6502.JsrName):
 		return uint16(ins.data[1]) | uint16(ins.data[2])<<8, true
 	}
+
 	return 0, false
 }
 
@@ -423,6 +445,7 @@ func unusedAddress(address, mapperID uint16) bool {
 		// MMC5 and Namco 163 have registers in this area.
 		return mapperID != 5 && mapperID != 19
 	}
+
 	return false
 }
 
@@ -431,6 +454,7 @@ func writeOnlyRegister(address uint16) bool {
 	case 0x2000, 0x2001, 0x2003, 0x2005, 0x2006, 0x4014:
 		return true
 	}
+
 	return address >= 0x4000 && address < 0x4014
 }
 
@@ -442,6 +466,7 @@ func reads(name string) bool {
 		cpu6502.AslName, cpu6502.LsrName, cpu6502.RolName, cpu6502.RorName:
 		return true
 	}
+
 	return false
 }
 
@@ -451,6 +476,7 @@ func writes(name string) bool {
 		cpu6502.AslName, cpu6502.LsrName, cpu6502.RolName, cpu6502.RorName:
 		return true
 	}
+
 	return false
 }
 
@@ -461,6 +487,7 @@ func endsFlow(opcode cpu6502.Opcode) bool {
 	case cpu6502.JmpName:
 		return opcode.Addressing == cpu6502.AbsoluteAddressing || opcode.Addressing == cpu6502.IndirectAddressing
 	}
+
 	return false
 }
 

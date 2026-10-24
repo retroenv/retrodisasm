@@ -219,7 +219,9 @@ func (v *Vars) SetToProgram(app *program.Program) {
 }
 
 func (v *Vars) refreshAccess(info *variable) {
-	info.reads, info.writes, info.indexedUsage = false, false, false
+	info.reads = false
+	info.writes = false
+	info.indexedUsage = false
 	for _, ref := range info.usageAt {
 		opcode := ref.Mapped.OffsetInfo(ref.Index).Opcode
 		if opcode == nil {

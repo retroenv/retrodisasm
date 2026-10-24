@@ -29,6 +29,7 @@ func (ex *mappingExplorer) forwardLoopExit(loc, next flowLocation, branch flowIn
 		}
 		pc = nextPC
 	}
+
 	return false
 }
 
@@ -50,11 +51,13 @@ func (ex *mappingExplorer) loopPointerExit(state mapper.Snapshot, pc uint16) boo
 		next += uint16(high.size)
 		high, ok = readFlowInstruction(ex.mem, state, next)
 	}
+
 	if !ok || !indexedPointerLoad(high) || high.op.Addressing != low.op.Addressing {
 		return false
 	}
 	other, _, ok := ex.pointerStore(state, next+uint16(high.size))
 	wrapped := address&0xff00 | uint16(byte(address+1))
+
 	return ok && (other == address+1 || other == wrapped)
 }
 
@@ -66,6 +69,7 @@ func (ex *mappingExplorer) pointerStore(state mapper.Snapshot, pc uint16) (uint1
 		return 0, 0, false
 	}
 	address, access := ex.mem.RAM(state, ins.operand)
+
 	return address, pc + uint16(ins.size), access&(mapper.RAMRead|mapper.RAMWrite) == mapper.RAMRead|mapper.RAMWrite
 }
 

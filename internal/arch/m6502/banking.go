@@ -302,6 +302,7 @@ func (ex *mappingExplorer) explore(ctx context.Context) error {
 			ex.pending = ex.pending[:len(ex.pending)-1]
 			ex.step(work)
 		}
+
 		if ex.limited || !ex.resolveDeferred() {
 			return nil
 		}
@@ -317,7 +318,9 @@ func (ex *mappingExplorer) resolveDeferred() bool {
 	for _, work := range ex.deferred[ex.deferredDone:] {
 		ex.resolveBanks(work)
 	}
+
 	ex.deferredDone = len(ex.deferred)
+
 	return len(ex.pending) > 0
 }
 
@@ -352,6 +355,7 @@ func (ex *mappingExplorer) enqueueModes(work flowWork, modes mapper.Snapshot) {
 	if ex.isCallEntry(next) {
 		kind = mapper.CallLocation
 	}
+
 	ex.markFlow(next, next.pc, kind)
 	ex.enqueue(next, work.registers)
 }
@@ -406,11 +410,13 @@ func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction
 				ex.trace(loc.state).stops.Add(loc.pc)
 				ex.addStop(loc, prgWindows)
 				ex.depend(loc.context, cpuDependency(value.from))
+
 				return
 			}
 			// A register can share its address with writable cartridge RAM.
 			regs := ins.apply(ex.mem, loc.state, work.registers)
 			ex.followWrite(loc, next, regs, address, value)
+
 			return
 		}
 	}
@@ -458,16 +464,19 @@ func (ex *mappingExplorer) readDepends(state mapper.Snapshot, ins flowInstructio
 	default:
 		return 0
 	}
+
 	switch ins.op.Instruction.Name {
 	case cpu6502.StaName, cpu6502.StxName, cpu6502.StyName, cpu6502.JmpName, cpu6502.JsrName:
 		if ins.op.Addressing != cpu6502.IndirectAddressing {
 			return 0
 		}
 	}
+
 	address, known := ins.address(regs)
 	if !known {
 		address = ins.operand
 	}
+
 	return ex.mem.Depends(state, address)
 }
 
@@ -483,6 +492,7 @@ func (ex *mappingExplorer) resolve(work flowWork) {
 			}
 		}
 	}
+
 	ex.resolveBanks(work)
 }
 
@@ -496,6 +506,7 @@ func (ex *mappingExplorer) resolveBanks(work flowWork) {
 			depends |= ex.mem.Depends(loc.state, loc.pc+i)
 		}
 	}
+
 	if depends != 0 {
 		ex.suspend(work, depends)
 		return
@@ -522,10 +533,12 @@ func (ex *mappingExplorer) guess(states []mapper.Snapshot, loc flowLocation) []m
 	if ex.isCallEntry(loc) {
 		kind = mapper.CallLocation
 	}
+
 	for _, state := range states {
 		loc.state = state
 		ex.markFlow(loc, loc.pc, kind)
 	}
+
 	return states
 }
 
@@ -552,6 +565,7 @@ func (ex *mappingExplorer) plausibleCode(state mapper.Snapshot, pc uint16) bool 
 	if len(ex.probes) < mappingLocationLimit {
 		ex.probes[key] = codeProbe(plausible)
 	}
+
 	return plausible
 }
 
@@ -589,8 +603,10 @@ func (ex *mappingExplorer) plausiblePath(state mapper.Snapshot, pc uint16, seen 
 			}
 			return true
 		}
+
 		pc += uint16(ins.size)
 	}
+
 	return true
 }
 
@@ -661,6 +677,7 @@ func (ex *mappingExplorer) followJumpTarget(loc, next flowLocation, regs registe
 	if ins.op.Addressing == cpu6502.IndirectAddressing {
 		ex.markFlow(loc, target, mapper.EntryLocation)
 	}
+
 	next.pc = target
 	next.branch = true
 	ex.enqueueFrom(loc, next, regs)
@@ -680,6 +697,7 @@ func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, 
 		next.path = ex.loopBranchPath(loc, next, regs, ins)
 		ex.enqueueFrom(loc, next, regs)
 	}
+
 	if taken || !known {
 		branch := next
 		branch.pc += uint16(int16(int8(ins.operand)))
@@ -687,11 +705,14 @@ func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, 
 		if exitFirst {
 			branch.path = next.path | 1
 		}
+
 		if known {
 			regs = ex.pollingLoopRegisters(loc, branch.pc, regs)
 		}
+
 		ex.enqueueFrom(loc, branch, regs)
 	}
+
 	if !exitFirst && (!taken || !known) {
 		ex.enqueueFrom(loc, next, regs)
 	}
@@ -705,6 +726,7 @@ func (ex *mappingExplorer) enqueueFrom(loc, next flowLocation, regs registers) {
 		next.state = ex.mem.ForgetGuesses(next.state, next.pc)
 		ex.markFlow(next, next.pc, mapper.EntryLocation)
 	}
+
 	ex.enqueue(next, regs)
 }
 
@@ -722,6 +744,7 @@ func (ex *mappingExplorer) jump(loc flowLocation, target uint16, regs registers)
 		loc.state = state
 		ex.markFlow(loc, target, mapper.EntryLocation)
 	}
+
 	ex.callFrom(target, returnSite{
 		context:     loc.context,
 		path:        loc.path,
@@ -800,6 +823,7 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 		for _, exit := range summary.exitOrder {
 			ex.returnTo(site, exit, summary.exits[exit])
 		}
+
 		ex.addBankCaller(id, site)
 	}
 
@@ -876,6 +900,7 @@ func (ex *mappingExplorer) serve(site bankCaller, d demand) {
 			return
 		}
 	}
+
 	candidates := ex.guess(ex.mem.ResolveBound(state, pc, needs), d.location)
 	for _, candidate := range candidates {
 		d.location.state = candidate
@@ -898,6 +923,7 @@ func (ex *mappingExplorer) losesWidenedMapping(loc flowLocation) bool {
 		return false
 	}
 	_, mapped := ex.mem.ReadSnapshot(ex.mem.Widen(state, loc.state), loc.pc)
+
 	return !mapped
 }
 
@@ -931,6 +957,7 @@ func (ex *mappingExplorer) ret(loc flowLocation, regs registers) {
 	if target, known := regs.stack.returnTarget(); known && summary.returnPC != 0 && target == summary.returnPC {
 		regs.stack = regs.stack.pop().pop()
 	}
+
 	exit := functionExit{
 		state:       loc.state,
 		path:        loc.path,
@@ -944,6 +971,7 @@ func (ex *mappingExplorer) ret(loc flowLocation, regs registers) {
 	} else {
 		summary.exitOrder = append(summary.exitOrder, exit)
 	}
+
 	summary.exits[exit] = regs
 
 	for _, site := range summary.callers {
@@ -969,6 +997,7 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit functionExit, regs reg
 			pc:          site.pc,
 			speculative: site.speculative || exit.speculative,
 		}, returned)
+
 		return
 	}
 	state := ex.mem.ForgetGuesses(ex.mem.Compose(site.state, exit.state), site.pc)
@@ -991,7 +1020,8 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit functionExit, regs reg
 // returnKind marks a new return bank as speculative when the caller's bank
 // was a guess. The initial code probe did not check this bank's continuation.
 func (ex *mappingExplorer) returnKind(site returnSite, state mapper.Snapshot) mapper.LocationKind {
-	before, after := ex.views.Mapping(site.state), ex.views.Mapping(state)
+	before := ex.views.Mapping(site.state)
+	after := ex.views.Mapping(state)
 	window := site.pc / windowSize
 	if after[window] < 0 || before[window] == after[window] {
 		return mapper.EntryLocation
@@ -1022,9 +1052,11 @@ func (ex *mappingExplorer) addReturnStop(site returnSite, state mapper.Snapshot)
 	if before[window] >= 0 && after[window] >= 0 && before[window] != after[window] {
 		changed = 1 << window
 	}
+
 	if previous, exists := ex.returnStops[key]; exists {
 		changed &= previous
 	}
+
 	ex.returnStops[key] = changed
 }
 
@@ -1047,6 +1079,7 @@ func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, a
 			state = ex.mem.GuessModes(state)
 			state = ex.mem.GuessRAMModes(state)
 		}
+
 		ex.observeModes(state)
 		ex.observeRAMModes(state)
 		changed |= before.Changed(ex.views.Mapping(state))
@@ -1054,6 +1087,7 @@ func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, a
 		ex.markFlow(next, next.pc, mapper.EntryLocation)
 		ex.enqueue(next, regs)
 	}
+
 	ex.addStop(loc, changed)
 }
 
@@ -1088,6 +1122,7 @@ func (ex *mappingExplorer) markFlow(loc flowLocation, address uint16, kind mappe
 			kind = mapper.SpeculativeLocation
 		}
 	}
+
 	ex.mark(loc.state, address, kind)
 }
 
@@ -1105,6 +1140,7 @@ func (ex *mappingExplorer) writeStates(state mapper.Snapshot, address uint16, va
 			states = append(states, next)
 		}
 	}
+
 	return states
 }
 
@@ -1132,6 +1168,7 @@ func (ex *mappingExplorer) enqueueResolved(loc flowLocation, regs registers) {
 	if len(ex.seen) >= mappingLocationLimit {
 		ex.retireAnalyses()
 	}
+
 	if len(ex.seen) >= mappingLocationLimit {
 		ex.limited = true
 		return
@@ -1168,6 +1205,7 @@ func (ex *mappingExplorer) widen(loc flowLocation) flowLocation {
 	if ex.stateCounts[key] > widenLimit {
 		ex.widened[key] = loc.state
 	}
+
 	return loc
 }
 
@@ -1216,10 +1254,12 @@ func (ex *mappingExplorer) exploreInterrupts(ctx context.Context) error {
 		for _, state := range ex.mem.ResolveState(common, cpu6502.InterruptVectorStartAddress) {
 			ex.seedVectors(state, interruptVectors...)
 		}
+
 		if err := ex.explore(ctx); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
 
@@ -1231,6 +1271,7 @@ func (ex *mappingExplorer) states() iter.Seq[mapper.Snapshot] {
 				return
 			}
 		}
+
 		for loc := range ex.seen {
 			if loc.state.Inherited() == 0 && !yield(loc.state) {
 				return
@@ -1274,6 +1315,7 @@ func (ex *mappingExplorer) unexplored(entries []mapper.Entry) []mapper.Entry {
 			result = append(result, entry)
 		}
 	}
+
 	return result
 }
 
@@ -1384,8 +1426,10 @@ func (ex *mappingExplorer) results() mapper.Exploration {
 		if entry.speculative {
 			kind = mapper.SpeculativeCodeLocation
 		}
+
 		ex.views.Add(entry.state, entry.pc, kind)
 	}
+
 	for _, mark := range slices.SortedFunc(maps.Keys(ex.marks), compareCallEntries) {
 		ex.views.Add(mark.state, mark.pc, ex.marks[mark])
 	}
@@ -1398,6 +1442,7 @@ func (ex *mappingExplorer) results() mapper.Exploration {
 		for key, windows := range ex.returnStops {
 			changes[key] |= windows
 		}
+
 		for key, windows := range changes {
 			if windows == 0 {
 				continue
@@ -1408,6 +1453,7 @@ func (ex *mappingExplorer) results() mapper.Exploration {
 				Windows:  windows,
 			})
 		}
+
 		slices.SortFunc(stops, func(a, b mapper.Stop) int {
 			return cmp.Or(cmp.Compare(a.Physical, b.Physical), cmp.Compare(a.Address, b.Address))
 		})

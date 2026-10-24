@@ -20,9 +20,12 @@ func (original *ramConstants) clear(inputs ramInputs) ramConstants {
 				block[offset] = knownByte{}
 			}
 		}
+
 		ram.values.setBlock(index, shareRAMBlock(block))
 	}
+
 	ram.written = ram.written.union(inputs)
+
 	return ram
 }
 
@@ -38,14 +41,18 @@ func (ins flowInstruction) unknownRAMWrite(mem *mapper.Mapper, state mapper.Snap
 	if !known {
 		return unknownRAM()
 	}
-	start, end := uint32(base), uint32(base)+0x100
+	start := uint32(base)
+	end := uint32(base) + 0x100
 	for _, mirror := range []uint32{0, 0x800, 0x1000, 0x1800, 0x10000} {
-		first, last := max(start, mirror), min(end, mirror+0x800)
+		first := max(start, mirror)
+		last := min(end, mirror+0x800)
 		if first < last {
 			writes.addRange(uint16(first-mirror), uint16(last-mirror))
 		}
 	}
+
 	writes = writes.union(unknownCartridgeWrites(mem, state, start, end))
+
 	return regs.ram.clear(writes)
 }
 
@@ -58,6 +65,7 @@ func unknownCartridgeWrites(mem *mapper.Mapper, state mapper.Snapshot, start, en
 			words[offset/64] |= uint64(1) << (offset % 64)
 		}
 	}
+
 	if words == (ramInputBits{}) {
 		return ramInputs{}
 	}

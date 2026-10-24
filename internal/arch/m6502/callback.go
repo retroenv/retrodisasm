@@ -30,6 +30,7 @@ func (ar *Arch6502) AllowInferredEntry(address, from uint16) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -42,6 +43,7 @@ func (ar *Arch6502) allowInferredOpcode(address uint16) bool {
 		return true
 	}
 	checker, known := ar.dis.(codeEvidence)
+
 	return known && (checker.IsExecutedOpcode(address) || checker.IsExploredOpcode(address))
 }
 
@@ -57,6 +59,7 @@ func (ar *Arch6502) recordCallbackDataUse(info *offset.DisasmOffset) {
 	if ar.callbackData == nil {
 		ar.callbackData = set.New[callbackPointer]()
 	}
+
 	ar.callbackData.Add(callbackPointer{
 		low:  low,
 		high: high,
@@ -73,6 +76,7 @@ func (ar *Arch6502) recordCallbackUse(address uint16, jump *offset.DisasmOffset)
 			return
 		}
 	}
+
 	pointerAddress := binary.LittleEndian.Uint16(jump.Data[1:])
 	low, lowRAM := ar.callbackRAMAddress(pointerAddress)
 	high, highRAM := ar.callbackRAMAddress(pointerAddress&0xff00 | uint16(byte(pointerAddress+1)))
@@ -86,6 +90,7 @@ func (ar *Arch6502) recordCallbackUse(address uint16, jump *offset.DisasmOffset)
 	if ar.callbackUses == nil {
 		ar.callbackUses = set.New[callbackPointer]()
 	}
+
 	if ar.callbackUses.Contains(pointer) {
 		return
 	}
@@ -144,6 +149,7 @@ func (ar *Arch6502) callbackAssignmentBytes(address uint16, storeSize int) []byt
 		code = append(code, info.Data...)
 		address += uint16(size)
 	}
+
 	return code
 }
 
@@ -156,6 +162,7 @@ func (ar *Arch6502) callbackRAMAddress(address uint16) (uint16, bool) {
 		return 0, false
 	}
 	physical, access := mem.RAM(mem.Snapshot(), address)
+
 	return physical, access == mapper.RAMRead|mapper.RAMWrite
 }
 
@@ -173,6 +180,7 @@ func (ar *Arch6502) addCallbackStore(pointer callbackPointer, address, from uint
 	if ar.callbackStores == nil {
 		ar.callbackStores = make(map[callbackPointer][]callbackTarget)
 	}
+
 	ar.callbackStores[pointer] = append(ar.callbackStores[pointer], target)
 	if ar.callbackUses.Contains(pointer) {
 		ar.queueCallbackTarget(pointer, target)
@@ -183,9 +191,11 @@ func (ar *Arch6502) queueCallbackTarget(pointer callbackPointer, target callback
 	if ar.callbackSources == nil {
 		ar.callbackSources = make(map[callbackTarget][]callbackPointer)
 	}
+
 	if !slices.Contains(ar.callbackSources[target], pointer) {
 		ar.callbackSources[target] = append(ar.callbackSources[target], pointer)
 	}
+
 	ar.dis.AddInferredAddressToParse(target.address, target.from)
 }
 
@@ -221,6 +231,7 @@ func literalStore(code []byte) (address uint16, value byte, remaining []byte, ok
 	default:
 		return 0, 0, nil, false
 	}
+
 	address = uint16(code[3])
 	size := 4
 	switch code[2] {
@@ -235,6 +246,7 @@ func literalStore(code []byte) (address uint16, value byte, remaining []byte, ok
 	default:
 		return 0, 0, nil, false
 	}
+
 	return address, code[1], code[size:], true
 }
 
@@ -243,5 +255,6 @@ func literalStoreOpcode(opcode byte) bool {
 	case 0x85, 0x86, 0x84, 0x8d, 0x8e, 0x8c:
 		return true
 	}
+
 	return false
 }

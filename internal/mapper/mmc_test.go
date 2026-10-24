@@ -228,7 +228,8 @@ func TestWidenKeepsEqualRegisters(t *testing.T) {
 		PRG:    make([]byte, 0x10000),
 	})
 	assert.NoError(t, err)
-	left, right := mem.PowerOn(), mem.PowerOn()
+	left := mem.PowerOn()
+	right := mem.PowerOn()
 	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 3}, {0x8000, 7}, {0x8001, 4}} {
 		left, _ = mem.Write(left, write[0], byte(write[1]))
 	}
@@ -254,7 +255,8 @@ func TestViewBuilderHintKeepsMapping(t *testing.T) {
 		PRG:    make([]byte, 0x10000),
 	})
 	assert.NoError(t, err)
-	explored, emulated := mem.PowerOn(), mem.PowerOn()
+	explored := mem.PowerOn()
+	emulated := mem.PowerOn()
 	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 3}, {0x8000, 7}, {0x8001, 4}} {
 		explored, _ = mem.Write(explored, write[0], byte(write[1]))
 	}

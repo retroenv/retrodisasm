@@ -22,6 +22,7 @@ func (m *missedCode) add(example MissedExample) {
 	for i := example.ROMOffset; i < example.ROMOffset+example.Bytes; i++ {
 		m.bytes[i] = true
 	}
+
 	previous, found := m.candidates[example.ROMOffset]
 	if !found || example.Bytes > previous.Bytes ||
 		(example.Bytes == previous.Bytes && compareMissedExamples(example, previous) < 0) {
@@ -37,6 +38,7 @@ func (m *missedCode) report(report *Report) {
 			report.MissedCodeBytes++
 		}
 	}
+
 	examples := slices.SortedFunc(maps.Values(m.candidates), compareMissedExamples)
 	report.MissedExamples = examples[:min(len(examples), maxExamples)]
 }

@@ -21,6 +21,7 @@ func (ex *mappingExplorer) allowedTransferTarget(state mapper.Snapshot, address 
 		return true
 	}
 	ins := cpu6502.Opcodes[value].Instruction
+
 	return ins != nil && !ins.Unofficial && ins.Name != cpu6502.KilName
 }
 
@@ -33,6 +34,7 @@ func (ex *mappingExplorer) endsInlineCall(state mapper.Snapshot, ins flowInstruc
 	if !unchanged {
 		state = ex.mem.Inherit(state, 0)
 	}
+
 	return ex.inlineJumpDispatcher(state, ins.operand)
 }
 
@@ -67,7 +69,9 @@ func (ex *mappingExplorer) inlineJumpDispatcher(state mapper.Snapshot, start uin
 		case cpu6502.TxsName, cpu6502.RtsName, cpu6502.RtiName:
 			return false
 		}
+
 		size += ins.size
 	}
+
 	return false
 }

@@ -134,7 +134,9 @@ func TestRetiredRAMAnalysisKeepsCode(t *testing.T) {
 		state:   state,
 		pc:      0xe000,
 	}
-	ex.seen[old], ex.seen[current], ex.seen[root] = registers{}, registers{}, registers{}
+	ex.seen[old] = registers{}
+	ex.seen[current] = registers{}
+	ex.seen[root] = registers{}
 	before := ex.exploredCode()
 	ex.retireAnalyses()
 	assert.Len(t, ex.seen, 2)
@@ -188,7 +190,8 @@ func TestRetiredRAMAnalysisDropsObsoleteDemands(t *testing.T) {
 		context: 1,
 		pc:      0xe200,
 	}}
-	oldID, currentID := ex.shareDemand(old), ex.shareDemand(current)
+	oldID := ex.shareDemand(old)
+	currentID := ex.shareDemand(current)
 	ex.summaries[0].demands = []demandID{currentID}
 	ex.summaries[0].demandSet.Add(currentID)
 	ex.summaries[1].demands = []demandID{oldID, currentID}
@@ -197,7 +200,8 @@ func TestRetiredRAMAnalysisDropsObsoleteDemands(t *testing.T) {
 	original := ex.summaries[1].demands
 	oldKey := callKey{entry: callEntry{pc: 0xe100}}
 	currentKey := callKey{entry: callEntry{pc: 0xe200}}
-	ex.contexts[oldKey], ex.contexts[currentKey] = 0, 1
+	ex.contexts[oldKey] = 0
+	ex.contexts[currentKey] = 1
 	ex.retireAnalyses()
 	assert.Len(t, ex.contexts, 1)
 	assert.Equal(t, 1, ex.contexts[currentKey])
@@ -230,7 +234,8 @@ func TestRetiredAnalysisDropsObsoleteCallers(t *testing.T) {
 	summary.callerSet = set.NewFromSlice(summary.callers)
 	summary.bankCallerSet = set.NewFromSlice(summary.bankCallers)
 	ex.functions[summary.entry] = []int{1}
-	originalCallers, originalBankCallers := summary.callers, summary.bankCallers
+	originalCallers := summary.callers
+	originalBankCallers := summary.bankCallers
 	for range 2 {
 		ex.retireAnalyses()
 		assert.Equal(t, originalCallers[1:], summary.callers)
@@ -295,7 +300,8 @@ func TestRetiredAnalysisReleasesDemandSnapshots(t *testing.T) {
 	}
 	current := old
 	current.location.context = 1
-	oldID, currentID := ex.shareDemand(old), ex.shareDemand(current)
+	oldID := ex.shareDemand(old)
+	currentID := ex.shareDemand(current)
 	for range 2 {
 		ex.retireAnalyses()
 		assert.Len(t, ex.demandIDs, 1)
@@ -320,7 +326,8 @@ func TestRetiredAnalysisReleasesOldInputVariants(t *testing.T) {
 			ram: ramConstants{supplied: ex.ramNeeds[0xe200]},
 		},
 	}
-	oldCPU, oldRAM := current, current
+	oldCPU := current
+	oldRAM := current
 	oldCPU.inputs = 0
 	oldRAM.registers.ram.supplied = ramInputs{zero: [4]uint64{1}}
 	ex.ramVariants[current] = 2

@@ -17,13 +17,17 @@ func unrom512Layout(cart *cartridge.Cartridge) (simpleModel, error) {
 	if cart.NES2 != nil {
 		submapper = cart.NES2.Submapper
 	}
+
 	if submapper > 4 || submapper == 2 && cart.Battery != 0 {
 		return simpleModel{}, fmt.Errorf("unsupported UNROM-512 board: submapper %d, battery %d", submapper, cart.Battery)
 	}
-	start, conflicts := uint16(0x8000), busConflictAND
+	start := uint16(0x8000)
+	conflicts := busConflictAND
 	if cart.Battery != 0 || submapper == 1 || submapper == 3 || submapper == 4 {
-		start, conflicts = 0xc000, busConflictNone
+		start = 0xc000
+		conflicts = busConflictNone
 	}
+
 	return simpleModel{
 		size:          size,
 		mode:          switchLower,

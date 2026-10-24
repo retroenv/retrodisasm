@@ -26,6 +26,7 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 	if isABranchDestination {
 		dis.addUnmappedExplorationEntry(address, from, currentInstruction == nil)
 	}
+
 	if !dis.isValidCodeAddress(address) {
 		return
 	}
@@ -46,12 +47,14 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 		offsetInfo.BranchFrom = append(offsetInfo.BranchFrom, bankRef)
 		dis.branchDestinations.Add(address)
 	}
+
 	if !dis.followsExploredFlow(address, from, currentInstruction, isABranchDestination) {
 		return
 	}
 	if isABranchDestination {
 		dis.addExplorationEntry(address, from, currentInstruction == nil)
 	}
+
 	dis.recordSequentialAddress(address, currentInstruction, isABranchDestination)
 
 	if dis.offsetsToParseAdded.Contains(address) {
@@ -83,6 +86,7 @@ func (dis *Disasm) AddInferredAddressToParse(address, from uint16) {
 	if dis.inferredEntriesAdded == nil {
 		dis.inferredEntriesAdded = set.New[inferredEntry]()
 	}
+
 	if dis.inferredEntriesAdded.Contains(entry) {
 		return
 	}
@@ -119,6 +123,7 @@ func (dis *Disasm) IsProtectedOperand(address uint16) bool {
 		return false
 	}
 	_, owner, found := dis.findInstructionOwner(address)
+
 	return found && owner.Code != ""
 }
 
@@ -165,6 +170,7 @@ func (dis *Disasm) followsExploredFlow(address, from uint16, current instruction
 			return true
 		}
 		dis.AddInferredAddressToParse(address, from)
+
 		return false
 	}
 	if dis.isExplored(address) {
@@ -213,6 +219,7 @@ func (dis *Disasm) isExplored(address uint16) bool {
 	if !dis.speculativeFlow && dis.knownExplored != nil {
 		code = dis.knownExplored
 	}
+
 	return ok && code.Contains(codeKey(physical, address))
 }
 
@@ -228,6 +235,7 @@ func (dis *Disasm) unexploredEntries() []explorationDestination {
 				continue
 			}
 		}
+
 		if _, exists := addresses[entry.address]; !exists || !entry.speculative {
 			addresses[entry.address] = explorationDestination{
 				address:     entry.address,
@@ -235,10 +243,12 @@ func (dis *Disasm) unexploredEntries() []explorationDestination {
 			}
 		}
 	}
+
 	destinations := make([]explorationDestination, 0, len(addresses))
 	for _, address := range slices.Sorted(maps.Keys(addresses)) {
 		destinations = append(destinations, addresses[address])
 	}
+
 	return destinations
 }
 
@@ -270,9 +280,11 @@ func (dis *Disasm) isValidCodeAddress(address uint16) bool {
 
 // followExecutionFlow parses opcodes and follows the execution flow to parse all code.
 func (dis *Disasm) followExecutionFlow(ctx context.Context) error {
-	protected, speculative := dis.protectedOperands, dis.speculativeFlow
+	protected := dis.protectedOperands
+	speculative := dis.speculativeFlow
 	defer func() {
-		dis.protectedOperands, dis.speculativeFlow = protected, speculative
+		dis.protectedOperands = protected
+		dis.speculativeFlow = speculative
 	}()
 	for {
 		// Check for context cancellation
@@ -476,8 +488,10 @@ func (dis *Disasm) promoteInferredEntry() bool {
 		dis.protectParsedOperands()
 		dis.speculativeFlow = true
 		dis.AddAddressToParse(entry.address, entry.address, entry.from, nil, true)
+
 		return true
 	}
+
 	return false
 }
 

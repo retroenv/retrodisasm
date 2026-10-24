@@ -75,6 +75,7 @@ func (dis *Disasm) analyzeMappings(ctx context.Context) (*program.Program, error
 		for _, entry := range entries {
 			dis.emulated = append(dis.emulated, entry.Address)
 		}
+
 		return dis.analyze(ctx)
 	}
 	explorer, ok := dis.arch.(mappingExplorer)
@@ -117,6 +118,7 @@ func (dis *Disasm) analyzeMappings(ctx context.Context) (*program.Program, error
 			if exploration.Limited {
 				dis.logger.Warn("Mapper exploration limit reached; some bank code can be missing")
 			}
+
 			return dis.mergeViews(ctx, exploration, index)
 		}
 		hints.Entries = append(hints.Entries, entries...)
@@ -151,8 +153,10 @@ func (dis *Disasm) discoverViews(ctx context.Context, exploration mapper.Explora
 			rounds.discovered[view.Key()] = result
 			analyzed++
 		}
+
 		entries = append(entries, index.newEntries(dis.mapper, view, result.destinations, rounds.seeded)...)
 	}
+
 	return entries, analyzed, nil
 }
 
@@ -171,6 +175,7 @@ func (dis *Disasm) explorationHints(ctx context.Context) (mapper.ExplorationHint
 		return hints, err
 	}
 	hints.Emulated = entries
+
 	return hints, nil
 }
 
@@ -222,6 +227,7 @@ func (dis *Disasm) emulationEntries(ctx context.Context) ([]mapper.Entry, error)
 			}
 			states[start.Mapping] = state
 		}
+
 		entries = append(entries, mapper.Entry{
 			State:   state,
 			Address: start.Address,
@@ -233,6 +239,7 @@ func (dis *Disasm) emulationEntries(ctx context.Context) ([]mapper.Entry, error)
 		log.Int("starts", len(result.Starts)),
 		log.Int("ignored", ignored),
 		log.Int("mappings", len(states)))
+
 	return entries, nil
 }
 
@@ -249,6 +256,7 @@ func (dis *Disasm) mergeViews(ctx context.Context, exploration mapper.Exploratio
 	if physical, ok := dis.mapper.Mapping(dis.mapper.PowerOn()).Physical(0xffff); ok {
 		merger.vectors = physical
 	}
+
 	for _, view := range exploration.Views {
 		next, err := dis.newViewAnalysis(ctx, view, index, index.viewStops(view.Mapping))
 		if err != nil {
@@ -319,6 +327,7 @@ func (dis *Disasm) newViewAnalysis(ctx context.Context, view mapper.View, index 
 	for _, address := range view.Handlers {
 		next.AddAddressToParse(address, address, 0, nil, false)
 	}
+
 	if err := next.followExecutionFlow(ctx); err != nil {
 		return nil, err
 	}
@@ -335,11 +344,14 @@ func (dis *Disasm) newViewAnalysis(ctx context.Context, view mapper.View, index 
 			// label in this view.
 			next.branchDestinations.Add(address)
 		}
+
 		next.AddAddressToParse(address, address, 0, nil, false)
 	}
+
 	for _, address := range view.Entries {
 		next.AddAddressToParse(address, address, 0, nil, false)
 	}
+
 	next.emulated = view.Hints
 	next.retained = view.Retained
 	next.speculative = view.Speculative
@@ -377,6 +389,7 @@ func (dis *Disasm) followCode(ctx context.Context) error {
 	}
 	dis.historicalFlow = true
 	defer func() { dis.historicalFlow = false }()
+
 	return dis.followSpeculativeCode(ctx, dis.retainedSpeculative)
 }
 
@@ -406,6 +419,7 @@ func (dis *Disasm) followCodeHints(ctx context.Context, entries []uint16) error 
 			}
 		}
 	}
+
 	return dis.followExecutionFlow(ctx)
 }
 
@@ -433,6 +447,7 @@ func (dis *Disasm) followSpeculativeCode(ctx context.Context, entries []uint16) 
 			info.SetType(program.CallDestination)
 			dis.branchDestinations.Add(address)
 		}
+
 		dis.offsetsParsed.Remove(address)
 		dis.offsetsToParseAdded.Remove(address)
 		dis.AddAddressToParse(address, address, 0, nil, false)
@@ -441,7 +456,9 @@ func (dis *Disasm) followSpeculativeCode(ctx context.Context, entries []uint16) 
 			return err
 		}
 	}
+
 	dis.deferInferred = previousDefer
+
 	return dis.followExecutionFlow(ctx)
 }
 
@@ -532,6 +549,7 @@ func newExplorationIndex(exploration mapper.Exploration) *explorationIndex {
 				index.physicalCode.Add(physical)
 			}
 		}
+
 		for _, address := range view.KnownCode {
 			if physical, ok := view.Mapping.Physical(address); ok {
 				index.knownCode.Add(codeKey(physical, address))
@@ -539,8 +557,10 @@ func newExplorationIndex(exploration mapper.Exploration) *explorationIndex {
 			}
 		}
 	}
+
 	index.physicalCodeList = set.Sorted(index.physicalCode)
 	index.knownPhysicalCodeList = set.Sorted(index.knownPhysicalCode)
+
 	return index
 }
 
@@ -570,7 +590,9 @@ func (ei *explorationIndex) viewStops(mapping mapper.Mapping) []uint16 {
 			stops = append(stops, stop.Address)
 		}
 	}
+
 	slices.Sort(stops)
+
 	return slices.Compact(stops)
 }
 
@@ -607,6 +629,7 @@ func (ei *explorationIndex) newEntries(mem *mapper.Mapper, view mapper.View, des
 			}
 			states = resolveEntry(mem, view, address, physical)
 		}
+
 		if seeded.Contains(key) {
 			continue
 		}
@@ -624,6 +647,7 @@ func (ei *explorationIndex) newEntries(mem *mapper.Mapper, view mapper.View, des
 			})
 		}
 	}
+
 	return entries
 }
 
@@ -640,6 +664,7 @@ func resolveEntry(mem *mapper.Mapper, view mapper.View, address uint16, physical
 		state := mem.EntryState(mem.WithModes(view.State, modes), address)
 		states = append(states, mem.ResolveROM(state, address, physical)...)
 	}
+
 	return states
 }
 

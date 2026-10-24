@@ -41,7 +41,8 @@ func (ar *Arch6502) checkForIndirectJumpEngine(jumpAddress uint16, offsetInfo *o
 	stackedStart uint16) error {
 
 	contextOffsets, contextAddresses := ar.jumpTableContext(jumpAddress, offsetInfo)
-	tableOffsets, tableAddresses := contextOffsets, contextAddresses
+	tableOffsets := contextOffsets
+	tableAddresses := contextAddresses
 	sourceEnd := jumpAddress
 	index, found := slices.BinarySearch(contextAddresses, stackedStart)
 	if stackedStart != 0 && found {
@@ -50,6 +51,7 @@ func (ar *Arch6502) checkForIndirectJumpEngine(jumpAddress uint16, offsetInfo *o
 		tableAddresses = tableAddresses[:index]
 		sourceEnd = stackedStart
 	}
+
 	if ar.followSplitJumpTable(sourceEnd, offsetInfo, tableOffsets, tableAddresses) {
 		return nil
 	}
@@ -69,6 +71,7 @@ func (ar *Arch6502) checkForIndirectJumpEngine(jumpAddress uint16, offsetInfo *o
 	if len(dataReferences) > 1 {
 		external = ar.jumpEngine.GetFunctionTableReference(offsetInfo.Context, dataReferences)
 	}
+
 	inline := contextSize < jumpEngineMaxContextSize && ar.consumesReturnAddress(offsetInfo.Context, jumpAddress)
 	if !inline && !external {
 		return nil
@@ -90,6 +93,7 @@ func (ar *Arch6502) checkForIndirectJumpEngine(jumpAddress uint16, offsetInfo *o
 	if contextSize >= jumpEngineMaxContextSize {
 		offsetInfo.Comment = "jump engine detected"
 	}
+
 	return nil
 }
 
@@ -126,8 +130,10 @@ func (ar *Arch6502) consumesReturnAddress(start, end uint16) bool {
 		case cpu6502.TxsName, cpu6502.KilName:
 			return false
 		}
+
 		address += uint16(len(info.Data))
 	}
+
 	return depth <= -2
 }
 

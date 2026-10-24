@@ -25,22 +25,26 @@ func (ar *Arch6502) followSplitJumpTable(sourceEnd uint16, jump *offset.DisasmOf
 		if i+1 < len(addresses) {
 			next = addresses[i+1]
 		}
+
 		if addresses[i]+uint16(len(info.Data)) != next {
 			return false
 		}
 	}
+
 	pointer := binary.LittleEndian.Uint16(jump.Data[1:])
 	table, ok := splitTableSources(code, pointer)
 	if !ok || min(table.low, table.high) < ar.codeBaseAddress {
 		return false
 	}
 	ar.followSplitTableEntries(table)
+
 	return true
 }
 
 func (ar *Arch6502) followSplitTableEntries(table splitJumpTable) {
 	for i := range table.count {
-		low, high := table.low+i, table.high+i
+		low := table.low + i
+		high := table.high + i
 		if int(max(table.low, table.high))+int(i) >= int(ar.LastCodeAddress()) ||
 			!ar.isTableByte(low) || !ar.isTableByte(high) {
 
@@ -104,6 +108,7 @@ func pointerTableSources(code []byte, pointer uint16) (uint16, uint16, bool) {
 		first, second = second, first
 		dest1, dest2 = dest2, dest1
 	}
+
 	if dest1 != pointer || dest2 != highPointer {
 		return 0, 0, false
 	}
@@ -139,6 +144,7 @@ func tableByteSource(code []byte) (table, destination uint16, remaining []byte, 
 	default:
 		return 0, 0, nil, false
 	}
+
 	size := 5
 	destination = uint16(code[4])
 	switch code[3] {
@@ -153,5 +159,6 @@ func tableByteSource(code []byte) (table, destination uint16, remaining []byte, 
 	default:
 		return 0, 0, nil, false
 	}
+
 	return binary.LittleEndian.Uint16(code[1:3]), destination, code[size:], true
 }

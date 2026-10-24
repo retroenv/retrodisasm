@@ -36,6 +36,7 @@ func (ex *mappingExplorer) enqueueRAMModes(work flowWork, modes mapper.Snapshot)
 	if ex.isCallEntry(next) {
 		kind = mapper.CallLocation
 	}
+
 	ex.markFlow(next, next.pc, kind)
 	ex.enqueue(next, work.registers)
 }

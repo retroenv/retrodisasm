@@ -29,8 +29,11 @@ func (p *Pipeline) writeQualityReport(ctx context.Context, dis *disasm.Disasm, a
 		if err != nil {
 			return fmt.Errorf("measuring execution coverage: %w", err)
 		}
-		opcodes, operands, frames = sample.Code, sample.Operands, sample.Frames
+		opcodes = sample.Code
+		operands = sample.Operands
+		frames = sample.Frames
 	}
+
 	if frames != 0 || opts.QualityFrames != 0 {
 		coverage := quality.Measure(app, quality.Sample{
 			Frames:   frames,
@@ -40,6 +43,7 @@ func (p *Pipeline) writeQualityReport(ctx context.Context, dis *disasm.Disasm, a
 		coverage.Hinted = hinted
 		report.Coverage = &coverage
 	}
+
 	if err := report.Write(p.report); err != nil {
 		return fmt.Errorf("report output: %w", err)
 	}

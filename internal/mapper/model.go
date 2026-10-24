@@ -121,6 +121,7 @@ func colorDreamsLayout(cart *cartridge.Cartridge) (simpleModel, error) {
 			return simpleModel{}, fmt.Errorf("unsupported Color Dreams submapper %d", cart.NES2.Submapper)
 		}
 	}
+
 	return simpleModel{
 		size:      size,
 		mode:      switchWhole,
@@ -165,6 +166,7 @@ func mmcLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 		if cart.Mapper == 10 {
 			bankSize = 0x4000
 		}
+
 		return mmc2{
 			size:     size,
 			bankSize: bankSize,

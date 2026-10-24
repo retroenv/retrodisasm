@@ -66,6 +66,7 @@ func (mm mmc3) PowerOn() Snapshot {
 	for _, register := range []int{mmc3Target, mmc3R6, mmc3R7, mmc3Swap, mmc3RAM} {
 		state = state.withUnknown(register)
 	}
+
 	return state
 }
 
@@ -92,6 +93,7 @@ func (mm mmc3) Resolve(state Snapshot, address uint16) []Snapshot {
 			states = append(states, candidate)
 		}
 	}
+
 	return states
 }
 
@@ -103,6 +105,7 @@ func (mm mmc3) resolveRegister(state Snapshot, register, count int) []Snapshot {
 	for bank := range count {
 		states = append(states, state.with(register, byte(bank)))
 	}
+
 	return states
 }
 
@@ -116,6 +119,7 @@ func (mm mmc3) Seed(index int) Snapshot {
 	} else {
 		state.registers[mmc3R7] = byte(index - count)
 	}
+
 	return state.withUnknown(mmc3RAM)
 }
 
@@ -126,18 +130,22 @@ func (mm mmc3) Windows(state Snapshot) windowSet {
 	if state.known(mmc3R7) {
 		windows[1] = window{0xa000, 0x2000, int(state.registers[mmc3R7]) * 0x2000}
 	}
+
 	if !state.known(mmc3Swap) {
 		return windows
 	}
 
-	switchable, fixedAddress := uint16(0x8000), uint16(0xc000)
+	switchable := uint16(0x8000)
+	fixedAddress := uint16(0xc000)
 	if state.registers[mmc3Swap] != 0 {
 		switchable, fixedAddress = fixedAddress, switchable
 	}
+
 	windows[2] = window{fixedAddress, 0x2000, mm.size - 0x4000}
 	if state.known(mmc3R6) {
 		windows[3] = window{switchable, 0x2000, int(state.registers[mmc3R6]) * 0x2000}
 	}
+
 	return windows
 }
 
@@ -184,6 +192,7 @@ func (mm mmc3) WritePartial(state Snapshot, address uint16, value, mask byte) (S
 		} else {
 			state = state.withUnknown(mmc3Target)
 		}
+
 		if mask&mmc3SwapMode != 0 {
 			state = state.with(mmc3Swap, value&mmc3SwapMode)
 		}
@@ -200,6 +209,7 @@ func (mm mmc3) WritePartial(state Snapshot, address uint16, value, mask byte) (S
 	default:
 		return state, false
 	}
+
 	return state, true
 }
 

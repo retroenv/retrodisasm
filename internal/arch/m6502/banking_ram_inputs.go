@@ -21,7 +21,8 @@ func (ex *mappingExplorer) invalidateInputs(entry uint16) {
 }
 
 func (ex *mappingExplorer) requireInputs(work flowWork, ins flowInstruction) bool {
-	loc, regs := work.location, work.registers
+	loc := work.location
+	regs := work.registers
 	needs := ins.indirectCPUDepends(ex.mem, loc.state, regs) | ins.mapperIndexInputs(ex.mem, regs)
 	needs |= mapperDependency(ex.stackBankInputs(work, ins))
 	if needs != 0 {
@@ -34,6 +35,7 @@ func (ex *mappingExplorer) requireInputs(work flowWork, ins flowInstruction) boo
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -54,6 +56,7 @@ func (ex *mappingExplorer) stackBankInputs(work flowWork, ins flowInstruction) u
 		return 0
 	}
 	entry := ex.summaries[loc.context].entry
+
 	return ex.mem.BoundReadRegisters(loc.state, loc.pc-1) &^ uint8(ex.needs[entry])
 }
 
@@ -69,6 +72,7 @@ func (ex *mappingExplorer) functionRAMInputs(loc flowLocation, ins flowInstructi
 	case cpu6502.IndirectAddressing, cpu6502.IndirectXAddressing, cpu6502.IndirectYAddressing:
 		return needs
 	}
+
 	entry := callEntry{
 		state: loc.state,
 		pc:    ex.summaries[loc.context].entry,
@@ -78,6 +82,7 @@ func (ex *mappingExplorer) functionRAMInputs(loc flowLocation, ins flowInstructi
 		helper = codeProbe(ex.isRAMBankHelper(entry))
 		ex.ramHelpers[entry] = helper
 	}
+
 	if helper {
 		return needs
 	}
@@ -98,6 +103,7 @@ func (ex *mappingExplorer) isRAMBankHelper(entry callEntry) bool {
 		case cpu6502.JsrName, cpu6502.BrkName, cpu6502.RtiName:
 			return false
 		}
+
 		if ins.op.Addressing == cpu6502.RelativeAddressing {
 			return false
 		}
@@ -105,8 +111,10 @@ func (ex *mappingExplorer) isRAMBankHelper(entry callEntry) bool {
 			_, handled := ex.mem.Write(entry.state, ins.operand, 0)
 			store = store || handled
 		}
+
 		entry.pc += uint16(ins.size)
 	}
+
 	return false
 }
 
@@ -124,26 +132,32 @@ func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (regist
 			}
 		}
 	}
+
 	var missingRAM ramInputs
 	inputs := ex.ramNeeds[target]
 	for address := range inputs.addresses() {
 		if site.context != rootContext && site.registers.ram.missing(address) {
 			missingRAM.add(address)
 		}
+
 		value := site.registers.ram.read(address)
 		if value.from != noEntry {
 			missing |= cpuDependency(value.from)
 		}
 	}
+
 	if missing != 0 {
 		ex.depend(site.context, missing)
 	}
+
 	if missingRAM != (ramInputs{}) {
 		ex.dependRAM(site.context, missingRAM)
 	}
+
 	regs.ram.written = ramInputs{}
 	regs.ram.values = site.registers.ram.values.selectInputs(inputs)
 	regs.ram.supplied = inputs
+
 	return regs, missing == 0 && missingRAM == (ramInputs{})
 }
 
@@ -174,6 +188,7 @@ func (ex *mappingExplorer) widenRAMInputs(key callKey) callKey {
 		return base
 	}
 	ex.ramVariants[base]++
+
 	return key
 }
 
@@ -200,9 +215,11 @@ func (ins flowInstruction) ramInputs(mem *mapper.Mapper, state mapper.Snapshot, 
 			}
 			pointer += regs.x.value
 		}
+
 		request(uint16(pointer))
 		request(uint16(pointer + 1))
 	}
+
 	if ins.op.Instruction.Name != cpu6502.JmpName &&
 		(ins.op.ReadsMemory(cpu6502.MemoryReadInstructions) ||
 			ins.op.ReadWritesMemory(cpu6502.MemoryReadWriteInstructions)) {
@@ -211,5 +228,6 @@ func (ins flowInstruction) ramInputs(mem *mapper.Mapper, state mapper.Snapshot, 
 			request(address)
 		}
 	}
+
 	return needs
 }

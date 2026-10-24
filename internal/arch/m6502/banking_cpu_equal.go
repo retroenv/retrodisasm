@@ -11,21 +11,27 @@ func (regs registers) resolveEqualValues() registers {
 
 	case equalAX:
 		value := equalKnown(regs.a, regs.x)
-		regs.a, regs.x = value, value
+		regs.a = value
+		regs.x = value
 
 	case equalAY:
 		value := equalKnown(regs.a, regs.y)
-		regs.a, regs.y = value, value
+		regs.a = value
+		regs.y = value
 
 	case equalXY:
 		value := equalKnown(regs.x, regs.y)
-		regs.x, regs.y = value, value
+		regs.x = value
+		regs.y = value
 
 	default:
 		value := equalKnown(equalKnown(regs.a, regs.x), regs.y)
-		regs.a, regs.x, regs.y = value, value, value
+		regs.a = value
+		regs.x = value
+		regs.y = value
 		regs.equal = equalAX | equalAY | equalXY
 	}
+
 	return regs
 }
 
@@ -57,6 +63,7 @@ func (ins flowInstruction) registerEqualities(equal registerEqualities) register
 			return equal &^ (equalAX | equalAY)
 		}
 	}
+
 	return equal
 }
 
@@ -65,6 +72,7 @@ func (equal registerEqualities) copyRegister(keep, copied, implied registerEqual
 	if equal&keep != 0 {
 		result |= implied
 	}
+
 	return result
 }
 
@@ -75,12 +83,15 @@ func (equal registerEqualities) forInputs(needs dependency) registerEqualities {
 	if pair := cpuDependency(entryA) | cpuDependency(entryX); needs&pair == pair {
 		supplied |= equalAX
 	}
+
 	if pair := cpuDependency(entryA) | cpuDependency(entryY); needs&pair == pair {
 		supplied |= equalAY
 	}
+
 	if pair := cpuDependency(entryX) | cpuDependency(entryY); needs&pair == pair {
 		supplied |= equalXY
 	}
+
 	return equal & supplied
 }
 
@@ -90,12 +101,15 @@ func (regs registers) returnEqualities(caller registers) registerEqualities {
 	if caller.equal.sameEntry(regs.a.from, regs.x.from) {
 		equal |= equalAX
 	}
+
 	if caller.equal.sameEntry(regs.a.from, regs.y.from) {
 		equal |= equalAY
 	}
+
 	if caller.equal.sameEntry(regs.x.from, regs.y.from) {
 		equal |= equalXY
 	}
+
 	return equal
 }
 
@@ -129,5 +143,6 @@ func equalKnown(left, right knownByte) knownByte {
 	} else if value.from == noEntry {
 		value.from = right.from
 	}
+
 	return value
 }

@@ -24,6 +24,7 @@ func (dis *Disasm) branchOperandExpression(address uint16, info *offset.DisasmOf
 	if owner.Label == "" {
 		owner.Label = fmt.Sprintf(labelNaming, ownerAddress)
 	}
+
 	return fmt.Sprintf("%s+%d", owner.Label, address-ownerAddress), true
 }
 
@@ -36,10 +37,12 @@ func (dis *Disasm) followConditionalTarget(address, from uint16, current instruc
 	}
 	// The same physical bytes can be code at another CPU origin. This
 	// supplies an instruction boundary, not a mapper transition.
+
 	code := dis.knownPhysical
 	if dis.speculativeFlow {
 		code = dis.exploredPhysical
 	}
+
 	if physical, mapped := dis.mapper.Resolve(address); mapped && code.Contains(physical) {
 		return true
 	}
@@ -50,9 +53,11 @@ func (dis *Disasm) followConditionalTarget(address, from uint16, current instruc
 		validator, ok := dis.arch.(speculativeBranchValidator)
 		allowed = ok && validator.AllowSpeculativeBranch(from)
 	}
+
 	if allowed {
 		dis.AddInferredAddressToParse(address, from)
 	}
+
 	return false
 }
 

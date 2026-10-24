@@ -94,6 +94,7 @@ func (pm *programMerger) setBase(next *program.Program) {
 		maps.Copy(next.Constants, pm.app.Constants)
 		maps.Copy(next.Variables, pm.app.Variables)
 	}
+
 	pm.app = next
 	pm.physical = pm.physical[:0]
 	for i, bank := range next.PRG {
@@ -119,6 +120,7 @@ func (pm *programMerger) result(prg []byte) *program.Program {
 			if i+1 < len(pm.physical) {
 				end = pm.physical[i+1].ROMOffset
 			}
+
 			base = canonical
 			fillRawBank(base, prg[base.ROMOffset:end])
 		}
@@ -139,6 +141,7 @@ func (pm *programMerger) result(prg []byte) *program.Program {
 				convertOriginLabels(view)
 				maps.Copy(base.Constants, view.Constants)
 			}
+
 			for _, label := range pm.labels[key] {
 				for _, name := range label.names {
 					base.Constants[name] = origin + uint16(label.index)
@@ -151,7 +154,9 @@ func (pm *programMerger) result(prg []byte) *program.Program {
 		splitLabeledRecords(base)
 		merged = append(merged, base)
 	}
+
 	pm.app.PRG = merged
+
 	return pm.app
 }
 
@@ -170,6 +175,7 @@ func (pm *programMerger) baseView(canonical *program.PRGBank) *program.PRGBank {
 	if base != nil {
 		score = pm.viewScore(key, base)
 	}
+
 	for _, origin := range pm.origins[canonical.ID] {
 		key := mapper.ViewKey{
 			Bank:   canonical.ID,
@@ -183,9 +189,11 @@ func (pm *programMerger) baseView(canonical *program.PRGBank) *program.PRGBank {
 			return view
 		}
 		if next := pm.viewScore(key, view); next.compare(score) > 0 {
-			base, score = view, next
+			base = view
+			score = next
 		}
 	}
+
 	return base
 }
 
@@ -221,6 +229,7 @@ func holdsVectors(app *program.Program, owned mapper.ViewKey) bool {
 			return bankHoldsVectors(bank)
 		}
 	}
+
 	return false
 }
 
@@ -241,12 +250,14 @@ func collectLabels(bank *program.PRGBank) []bankLabel {
 		if info.Label != "" {
 			names = append(names, info.Label)
 		}
+
 		names = append(names, info.Aliases...)
 		labels = append(labels, bankLabel{
 			index: i,
 			names: names,
 		})
 	}
+
 	return labels
 }
 
@@ -291,6 +302,7 @@ func instructionOperands(bank *program.PRGBank) []bool {
 			operands[j] = true
 		}
 	}
+
 	return operands
 }
 
@@ -301,6 +313,7 @@ func copyInto(target map[int]map[string]uint16, id int, values map[string]uint16
 	if target[id] == nil {
 		target[id] = make(map[string]uint16)
 	}
+
 	maps.Copy(target[id], values)
 }
 
@@ -311,6 +324,7 @@ func codeBytes(bank *program.PRGBank) int {
 			count += len(info.Data)
 		}
 	}
+
 	return count
 }
 

@@ -17,11 +17,13 @@ func TestDisasmStopsAtKIL(t *testing.T) {
 			for _, branch := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%02x/banked=%t/branch=%t", opcode, banked, branch), func(t *testing.T) {
 					cart := cartridge.New()
-					base, bankIndex := 0, 0
+					base := 0
+					bankIndex := 0
 					if banked {
 						cart.Mapper = 2
 						cart.PRG = make([]byte, 0x10000)
-						base, bankIndex = 0xc000, 3
+						base = 0xc000
+						bankIndex = 3
 						copy(cart.PRG[len(cart.PRG)-4:], []byte{0, 0xc0})
 					}
 					copy(cart.PRG[base:], []byte{0xea, 0xea, opcode, 0xa9, 0x42, 0x60})

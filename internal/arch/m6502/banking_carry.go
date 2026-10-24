@@ -24,6 +24,7 @@ func (ins flowInstruction) carryValue(before registers, value knownByte) knownBy
 		if ins.op.Addressing == cpu6502.AccumulatorAddressing {
 			value = before.a
 		}
+
 		left := ins.op.Instruction.Name == cpu6502.AslName || ins.op.Instruction.Name == cpu6502.RolName
 		return shiftCarry(value, left)
 
@@ -40,6 +41,7 @@ func shiftCarry(value knownByte, left bool) knownByte {
 	if left {
 		bit = 0x80
 	}
+
 	if value.mask&bit == 0 {
 		return knownByte{}
 	}
@@ -73,7 +75,9 @@ func addKnown(left, right, carry knownByte, subtract bool) (knownByte, knownByte
 	if subtract {
 		value = ^value
 	}
+
 	sum := uint16(left.value) + uint16(value) + uint16(carry.value)
+
 	return fullyKnown(byte(sum)), fullyKnown(byte(sum >> 8))
 }
 

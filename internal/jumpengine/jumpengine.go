@@ -129,6 +129,7 @@ func (j *JumpEngine) GetFunctionTableReference(context uint16, dataReferences []
 	j.jumpEngineCallers = append(j.jumpEngineCallers, jumpEngine)
 
 	j.jumpEngineCallersAdded[context].tableStartAddress = smallestReference
+
 	return true
 }
 
@@ -216,6 +217,7 @@ func (j *JumpEngine) HandleInlineCallers(context, size, codeBaseAddress uint16) 
 			return err
 		}
 	}
+
 	return nil
 }
 
@@ -302,6 +304,7 @@ func (j *JumpEngine) handleInlineCaller(caller, size, codeBaseAddress uint16) er
 		}
 		data[i] = value
 	}
+
 	j.inlineCallers.Add(caller)
 	j.dis.DeleteFunctionReturnToParse(address)
 	for i, value := range data {
@@ -309,10 +312,12 @@ func (j *JumpEngine) handleInlineCaller(caller, size, codeBaseAddress uint16) er
 		operand.Data = []byte{value}
 		operand.SetType(program.DataOffset)
 	}
+
 	if _, err := j.processJumpEngineEntry(address, &jumpEngineCaller{}, codeBaseAddress); err != nil {
 		return err
 	}
 	j.dis.AddAddressToParse(address+size, info.Context, caller, nil, false)
+
 	return nil
 }
 

@@ -63,6 +63,7 @@ func (ex *mappingExplorer) shareDemand(d demand) demandID {
 	id := demandID(len(ex.demandValues))
 	ex.demandIDs[d] = id
 	ex.demandValues = append(ex.demandValues, d)
+
 	return id
 }
 
@@ -109,6 +110,7 @@ func (ex *mappingExplorer) repeatBankRequest(d demand, missing uint8) bool {
 			registers: regs,
 		}
 	}
+
 	return false
 }
 
@@ -118,9 +120,11 @@ func (ex *mappingExplorer) bankRequestCache(context int) map[bankRequest]*bankRe
 	if context != rootContext {
 		requests = &ex.summaries[context].bankRequests
 	}
+
 	if *requests == nil {
 		*requests = make(map[bankRequest]*bankRequestValues)
 	}
+
 	return *requests
 }
 

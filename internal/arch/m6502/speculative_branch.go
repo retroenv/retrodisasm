@@ -19,6 +19,7 @@ func (ar *Arch6502) AllowSpeculativeBranch(from uint16) bool {
 	default:
 		return false
 	}
+
 	if ar.ramFlagLoad(from, info.Context, false) {
 		return true
 	}
@@ -31,6 +32,7 @@ func (ar *Arch6502) AllowSpeculativeBranch(from uint16) bool {
 	}
 	name := info.Opcode.Instruction().Name()
 	negative := name == cpu6502.BmiName || name == cpu6502.BplName
+
 	return maskedRAMFlagVaries(mask.Data[0], mask.Data[1], negative) && ar.ramFlagLoad(from-2, info.Context, true)
 }
 
@@ -54,14 +56,17 @@ func (ar *Arch6502) ramFlagLoad(end, context uint16, accumulator bool) bool {
 		default:
 			continue
 		}
+
 		address := uint16(info.Data[1])
 		if size == 3 {
 			address |= uint16(info.Data[2]) << 8
 		}
+
 		if address < 0x2000 {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -80,6 +85,7 @@ func maskedRAMFlagVaries(operation, mask byte, negative bool) bool {
 	if negative {
 		mask &= 0x80
 	}
+
 	switch operation {
 	case 0x29:
 		return mask != 0

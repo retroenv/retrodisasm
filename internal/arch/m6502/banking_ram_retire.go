@@ -18,6 +18,7 @@ func (ex *mappingExplorer) functionCallers(entry uint16) []returnSite {
 			sites = append(sites, site)
 		}
 	}
+
 	for _, id := range ex.functions[entry] {
 		for _, site := range ex.summaries[id].callers {
 			if !ex.currentInputs(site.context) || seen.Contains(site) {
@@ -27,6 +28,7 @@ func (ex *mappingExplorer) functionCallers(entry uint16) []returnSite {
 			sites = append(sites, site)
 		}
 	}
+
 	return sites
 }
 
@@ -44,17 +46,20 @@ func (ex *mappingExplorer) retireAnalyses() {
 		})
 		delete(ex.seen, loc)
 	}
+
 	ex.retireCallers()
 	for key, id := range ex.contexts {
 		if !ex.currentInputs(id) {
 			delete(ex.contexts, key)
 		}
 	}
+
 	for context, summary := range ex.summaries {
 		if !ex.currentInputs(context) {
 			summary.demands = nil
 			summary.demandSet = nil
 			summary.bankRequests = nil
+
 			continue
 		}
 		ex.retireCallerSites(summary)
@@ -67,6 +72,7 @@ func (ex *mappingExplorer) retireAnalyses() {
 			return true
 		})
 	}
+
 	ex.retireCaches()
 }
 
@@ -85,6 +91,7 @@ func (ex *mappingExplorer) retireCallerSites(summary *callSummary) {
 			return true
 		})
 	}
+
 	if slices.ContainsFunc(summary.bankCallers, func(site bankCaller) bool {
 		return !ex.currentInputs(site.context)
 	}) {
@@ -108,23 +115,27 @@ func (ex *mappingExplorer) retireCaches() {
 			delete(ex.widened, key)
 		}
 	}
+
 	for key := range ex.stateCounts {
 		if !ex.currentInputs(key.context) {
 			delete(ex.stateCounts, key)
 		}
 	}
+
 	for d, id := range ex.demandIDs {
 		if !ex.currentInputs(d.location.context) {
 			delete(ex.demandIDs, d)
 			ex.demandValues[id].values = unique.Handle[registers]{}
 		}
 	}
+
 	for key := range ex.ramVariants {
 		entry := key.entry.pc
 		if key.inputs != ex.needs[entry] || key.registers.ram.supplied != ex.ramNeeds[entry] {
 			delete(ex.ramVariants, key)
 		}
 	}
+
 	for key := range ex.cpuVariants {
 		entry := key.entry.pc
 		if key.inputs != ex.needs[entry] || key.registers.ram.supplied != ex.ramNeeds[entry] {
@@ -145,6 +156,7 @@ func (ex *mappingExplorer) retireCallers() {
 				sites = append(sites, site)
 			}
 		}
+
 		for _, id := range ids {
 			if ex.currentInputs(id) {
 				continue
@@ -156,6 +168,7 @@ func (ex *mappingExplorer) retireCallers() {
 					sites = append(sites, site)
 				}
 			}
+
 			summary.callers = nil
 			summary.callerSet = nil
 			summary.bankCallers = nil
@@ -163,6 +176,7 @@ func (ex *mappingExplorer) retireCallers() {
 			summary.exits = nil
 			summary.exitOrder = nil
 		}
+
 		ex.retiredCallers[entry] = sites
 	}
 }
@@ -172,6 +186,7 @@ func (ex *mappingExplorer) exploredCode() set.Set[callEntry] {
 	for entry := range ex.retiredCode {
 		code.Add(entry)
 	}
+
 	for loc := range ex.seen {
 		code.Add(callEntry{
 			state:       loc.state,
@@ -179,5 +194,6 @@ func (ex *mappingExplorer) exploredCode() set.Set[callEntry] {
 			speculative: loc.speculative,
 		})
 	}
+
 	return code
 }

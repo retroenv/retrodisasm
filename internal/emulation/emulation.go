@@ -89,6 +89,7 @@ func Run(ctx context.Context, cart *cartridge.Cartridge, opts Options) (Result, 
 			results[i], errs[i] = runScript(ctx, cart, opts, script(opts.Frames))
 		})
 	}
+
 	wg.Wait()
 	if err := errors.Join(errs...); err != nil {
 		return Result{}, err
@@ -135,18 +136,21 @@ func (r *recorder) hook(cpu *cpu6502.CPU, ins *cpu6502.Instruction, _ ...any) {
 	if !changed && r.recheck {
 		changed = r.currentMapping() != r.mapping
 	}
+
 	r.recheck = false
 	if changed {
 		r.mapping = r.currentMapping()
 		r.valid = true
 		start = true
 	}
+
 	if start {
 		r.starts.Add(Location{
 			Mapping: r.mapping,
 			Address: pc,
 		})
 	}
+
 	r.code.Add(physical)
 
 	opcode := cpu6502.Opcodes[r.rom[physical]]
@@ -167,11 +171,13 @@ func (r *recorder) recordOperands(pc uint16, physical int, size uint16) {
 		if address < prgStartAddress {
 			continue
 		}
-		operand, ok := physical+i, true
+		operand := physical + i
+		ok := true
 		// An operand in the next CPU window can use another physical bank.
 		if address/windowSize != pc/windowSize {
 			operand, ok = r.prg.PRGROMOffset(address)
 		}
+
 		if ok && operand >= 0 && operand < len(r.rom) {
 			r.operands.Add(operand)
 		}
@@ -183,11 +189,13 @@ func (r *recorder) currentMapping() mapper.Mapping {
 	for i := range mapping {
 		mapping[i] = -1
 	}
+
 	for window := prgStartAddress / windowSize; window < len(mapping); window++ {
 		if offset, ok := r.prg.PRGROMOffset(uint16(window * windowSize)); ok && offset < len(r.rom) {
 			mapping[window] = offset
 		}
 	}
+
 	return mapping
 }
 
@@ -197,7 +205,8 @@ func runScript(ctx context.Context, cart *cartridge.Cartridge, opts Options,
 
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			result, err = Result{}, fmt.Errorf("emulator failed: %v", recovered)
+			result = Result{}
+			err = fmt.Errorf("emulator failed: %v", recovered)
 		}
 	}()
 	return run(ctx, cart, opts, inputs)
@@ -259,6 +268,7 @@ func isTransfer(ins *cpu6502.Instruction) bool {
 	case cpu6502.JmpName, cpu6502.JsrName, cpu6502.RtsName, cpu6502.RtiName, cpu6502.BrkName:
 		return true
 	}
+
 	return false
 }
 
@@ -268,6 +278,7 @@ func isStore(ins *cpu6502.Instruction) bool {
 		cpu6502.AslName, cpu6502.LsrName, cpu6502.RolName, cpu6502.RorName:
 		return true
 	}
+
 	return ins.Unofficial
 }
 
@@ -309,6 +320,7 @@ func inputScript(frames uint64) []nes.InputEvent {
 			Buttons: gameButtons[(frame/30)%uint64(len(gameButtons))],
 		})
 	}
+
 	return events
 }
 
@@ -327,6 +339,7 @@ func menuInputScript(frames uint64) []nes.InputEvent {
 			Buttons: gameButtons[(frame/30)%uint64(len(gameButtons))],
 		})
 	}
+
 	return events
 }
 
@@ -354,6 +367,7 @@ func randomInputScript(menuSelection bool) func(frames uint64) []nes.InputEvent 
 				})
 			}
 		}
+
 		return events
 	}
 }
@@ -365,9 +379,11 @@ func randomButtons(rng *rand.Rand) controller.Button {
 	if buttons&controller.Left != 0 {
 		buttons &^= controller.Right
 	}
+
 	if buttons&controller.Up != 0 {
 		buttons &^= controller.Down
 	}
+
 	return buttons
 }
 
@@ -392,14 +408,18 @@ func mergeResults(results []Result) Result {
 		for _, start := range result.Starts {
 			starts.Add(start)
 		}
+
 		for _, offset := range result.Code {
 			code.Add(offset)
 		}
+
 		for _, offset := range result.Operands {
 			operands.Add(offset)
 		}
+
 		frames = max(frames, result.Frames)
 	}
+
 	return Result{
 		Starts:   set.SortedFunc(starts, compareLocations),
 		Code:     set.Sorted(code),
@@ -418,7 +438,9 @@ func operandsWithoutCode(operands, code set.Set[int]) []int {
 			result = append(result, offset)
 		}
 	}
+
 	slices.Sort(result)
+
 	return result
 }
 

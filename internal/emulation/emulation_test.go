@@ -180,7 +180,8 @@ func TestInputScriptsAreValid(t *testing.T) {
 
 func TestMergeResults(t *testing.T) {
 	var low, high mapper.Mapping
-	low[4], high[4] = 0, 0x2000
+	low[4] = 0
+	high[4] = 0x2000
 	result := mergeResults([]Result{
 		{
 			Starts:   []Location{{Mapping: high, Address: 0x8000}},

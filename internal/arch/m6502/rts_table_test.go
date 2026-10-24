@@ -11,7 +11,8 @@ func TestRTSTableSources(t *testing.T) {
 	for _, load := range []byte{0xbd, 0xb9} {
 		for _, distance := range []uint16{1, 2, 12, 256} {
 			for _, highFirst := range []bool{false, true} {
-				low, high := uint16(0xe200), uint16(0xe200)+distance
+				low := uint16(0xe200)
+				high := uint16(0xe200) + distance
 				if highFirst {
 					low, high = high, low
 				}
@@ -20,9 +21,11 @@ func TestRTSTableSources(t *testing.T) {
 				assert.True(t, ok)
 				assert.Equal(t, low, table.low)
 				assert.Equal(t, high, table.high)
-				count, stride := int(distance), 1
+				count := int(distance)
+				stride := 1
 				if distance == 1 {
-					count, stride = 128, 2
+					count = 128
+					stride = 2
 				}
 				assert.Equal(t, count, table.count)
 				assert.Equal(t, stride, table.stride)
@@ -45,7 +48,8 @@ func TestRTSTableSourcesRejectsOtherCode(t *testing.T) {
 	}
 	for _, high := range []uint16{0xe200, 0xe301} {
 		invalid := bytes.Clone(code)
-		invalid[1], invalid[2] = byte(high), byte(high>>8)
+		invalid[1] = byte(high)
+		invalid[2] = byte(high >> 8)
 		_, ok := rtsTableSources(invalid)
 		assert.False(t, ok)
 	}

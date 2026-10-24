@@ -89,7 +89,8 @@ func TestExplorePointerFromEntryRegisters(t *testing.T) {
 		copy(cart.PRG[0xe000:], reset)
 		copy(cart.PRG[0xe100:], append(helper, 0x60))
 		cart.PRG[0xe280] = 2
-		cart.PRG[0x4000], cart.PRG[0x6000] = 0x60, 0x60
+		cart.PRG[0x4000] = 0x60
+		cart.PRG[0x6000] = 0x60
 		copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 		assert.True(t, markedEntry(mem, ex, lowerBank(0x4000), 0x8000))
@@ -128,7 +129,8 @@ func TestExploreIndirectEntryRegisterDependencies(t *testing.T) {
 			copy(cart.PRG[0xe100:], test.helper)
 			cart.PRG[0xe280] = 2
 			copy(cart.PRG[0xe290:], []byte{0xa9, 2, 0x8d, 0, 0xa0, 0x60})
-			cart.PRG[0x4000], cart.PRG[0x6000] = 0x60, 0x60
+			cart.PRG[0x4000] = 0x60
+			cart.PRG[0x6000] = 0x60
 			copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 			mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 			assert.True(t, markedEntry(mem, ex, lowerBank(0x4000), 0x8000))

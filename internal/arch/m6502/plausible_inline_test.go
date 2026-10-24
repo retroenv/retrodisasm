@@ -66,9 +66,11 @@ func TestPlausibleDispatcherAfterCallUsesFixedBank(t *testing.T) {
 			Mapper: 9,
 			PRG:    make([]byte, 0x10000),
 		}
-		address, physical := uint16(0xe100), 0xe100
+		address := uint16(0xe100)
+		physical := 0xe100
 		if !fixed {
-			address, physical = 0x8100, 0x100
+			address = 0x8100
+			physical = 0x100
 		}
 		copy(cart.PRG[0xe000:], []byte{0x20, 0, 0xe2, 0x20, byte(address), byte(address >> 8), 0x02})
 		copy(cart.PRG[physical:], []byte{0x68, 0x68, 0x6c, 0x0c, 0})

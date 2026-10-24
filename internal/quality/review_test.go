@@ -27,7 +27,8 @@ func TestCompareReviewsCodeOutsideSample(t *testing.T) {
 		Code: "sta $2002",
 		Type: program.CodeOffset,
 	}
-	bank.Offsets[3].Data, bank.Offsets[4].Data = nil, nil
+	bank.Offsets[3].Data = nil
+	bank.Offsets[4].Data = nil
 	bank.Offsets[5] = program.Offset{
 		Data: []byte{0x60},
 		Code: "rts",

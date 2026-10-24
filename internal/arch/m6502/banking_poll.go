@@ -21,11 +21,13 @@ func (ex *mappingExplorer) pollingLoopRegisters(loc flowLocation, start uint16, 
 		last = ins
 		pc += uint16(ins.size)
 	}
+
 	if address, ok := last.polledRAMAddress(); ok {
 		if offset, access := ex.mem.RAM(loc.state, address); access != 0 {
 			regs.ram.write(offset, knownByte{})
 		}
 	}
+
 	return regs
 }
 
@@ -36,11 +38,14 @@ func (ins flowInstruction) polledRAMAddress() (uint16, bool) {
 	default:
 		return 0, false
 	}
+
 	switch ins.op.Addressing {
 	case cpu6502.ZeroPageAddressing, cpu6502.AbsoluteAddressing:
 	default:
 		return 0, false
 	}
+
 	_, ok := ramAddress(ins.operand)
+
 	return ins.operand, ok
 }

@@ -32,6 +32,7 @@ func (dis *Disasm) processJumpDestinations() {
 				if !bankRef.Table {
 					offsetInfo.Code = dis.arch.FormatBranchReference(offsetInfo, name)
 				}
+
 				offsetInfo.BranchingTo = ""
 			}
 		}
@@ -52,9 +53,11 @@ func (dis *Disasm) branchDestinationName(address uint16, info *offset.DisasmOffs
 			info.Label = fmt.Sprintf(labelNaming, address)
 		}
 	}
+
 	if info.IsType(program.CodeOffset|program.CodeAsData|program.FunctionReference) && len(info.Data) == 0 {
 		dis.splitInstructionAt(address, "branch into instruction detected")
 	}
+
 	return info.Label
 }
 

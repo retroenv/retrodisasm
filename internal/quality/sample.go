@@ -74,6 +74,7 @@ func (c Coverage) Write(w io.Writer) error {
 	if c.Hinted {
 		mode = "hinted output"
 	}
+
 	if _, err := fmt.Fprintf(w, "quality: sample (%s): %d frames, observed %d instructions, decoded %d (%.2f%%), "+
 		"raw %d (overlap %d), missing %d, operand conflicts %d, unobserved traced starts %d\n",
 		mode, c.Sample.Frames, len(c.Sample.Opcodes), len(c.Decoded), c.DecodedPercent(),
@@ -102,6 +103,7 @@ func (c Coverage) Write(w io.Writer) error {
 			}
 		}
 	}
+
 	return nil
 }
 
@@ -139,14 +141,17 @@ func Measure(app *program.Program, sample Sample) Coverage {
 			coverage.Missing = append(coverage.Missing, physical)
 		}
 	}
+
 	for _, physical := range sample.Operands {
 		if _, found := starts[physical]; found {
 			coverage.Conflicts = append(coverage.Conflicts, physical)
 		}
 	}
+
 	measureUnobserved(&coverage, starts)
 	measureWarnings(&coverage, analyzeInstructions(app).Warnings)
 	coverage.RawOverlaps = rawOverlapStarts(app, coverage.Raw, sample.Opcodes)
+
 	return coverage
 }
 
@@ -169,6 +174,7 @@ func measureUnobserved(c *Coverage, starts map[int]codeKind) {
 			c.UnobservedRaw = append(c.UnobservedRaw, physical)
 		}
 	}
+
 	slices.Sort(c.UnobservedLocations)
 	slices.Sort(c.UnobservedDecoded)
 	slices.Sort(c.UnobservedRaw)
@@ -201,9 +207,11 @@ func instructionStarts(app *program.Program) (map[int]codeKind, int, []CodeView)
 			if info.Code != "" && !info.IsType(program.CodeAsData) {
 				kind = decodedStart
 			}
+
 			if previous, found := starts[physical]; !found || kind > previous {
 				starts[physical] = kind
 			}
+
 			views.Add(CodeView{
 				ROMOffset: physical,
 				Address:   bank.BaseAddress + uint16(i),
@@ -211,6 +219,7 @@ func instructionStarts(app *program.Program) (map[int]codeKind, int, []CodeView)
 			})
 		}
 	}
+
 	return starts, size, slices.SortedFunc(maps.Keys(views), compareCodeViews)
 }
 
@@ -223,6 +232,7 @@ func normalizeSample(sample Sample) Sample {
 			sample.Operands = append(sample.Operands, physical)
 		}
 	}
+
 	return sample
 }
 

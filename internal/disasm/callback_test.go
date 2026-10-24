@@ -52,7 +52,8 @@ func TestStackedSplitCallKeepsTargets(t *testing.T) {
 		0xa9, 0xe0, 0x48, 0xa9, 0x16, 0x48, 0x6c, 0x19, 0, 0x40,
 	})
 	copy(cart.PRG[0xe200:], []byte{0, 0x10, 0xe3, 0xe3})
-	cart.PRG[0xe300], cart.PRG[0xe310] = 0x60, 0x60
+	cart.PRG[0xe300] = 0x60
+	cart.PRG[0xe310] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
 	app, err := dis.analyzeMappings(t.Context())
@@ -102,7 +103,8 @@ func TestStackedCallWithRegisterPreparation(t *testing.T) {
 			copy(cart.PRG[0xe000:], code)
 			cart.PRG[0xe180] = 0x60
 			copy(cart.PRG[0xe200:], []byte{0, 0x10, 0xe3, 0xe3})
-			cart.PRG[0xe300], cart.PRG[0xe310] = 0x60, 0x60
+			cart.PRG[0xe300] = 0x60
+			cart.PRG[0xe310] = 0x60
 			copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
 			app, err := dis.analyzeMappings(t.Context())
@@ -181,7 +183,8 @@ func TestCallbackExcludesSharedDataPointers(t *testing.T) {
 		0xa0, 0, 0xb1, 0x19, 0x4c, 12, 0xe0,
 	})
 	copy(cart.PRG[0xe080:], []byte{0xa9, 0, 0x85, 0x19, 0xa9, 0xe2, 0x85, 0x1a, 0x6c, 0x19, 0})
-	cart.PRG[0xe100], cart.PRG[0xe200] = 0x60, 0x40
+	cart.PRG[0xe100] = 0x60
+	cart.PRG[0xe200] = 0x40
 	copy(cart.PRG[0xfffa:], []byte{0x80, 0xe0, 0, 0xe0, 0x80, 0xe0})
 	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
 	app, err := dis.analyzeMappings(t.Context())

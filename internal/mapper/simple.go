@@ -91,6 +91,7 @@ func (sm simpleModel) Resolve(state Snapshot, _ uint16) []Snapshot {
 	for bank := range sm.SeedCount() {
 		states = append(states, sm.Seed(bank))
 	}
+
 	return states
 }
 
@@ -149,6 +150,7 @@ func (sm simpleModel) WritePartial(state Snapshot, address uint16, value, mask b
 	if sm.mode == switchWhole || sm.bankMask != 0 {
 		bits = (bits & sm.bankMask) << sm.bankShift
 	}
+
 	if count <= 0x100 && count&(count-1) == 0 && mask&bits == bits {
 		return sm.Write(state, address, value)
 	}

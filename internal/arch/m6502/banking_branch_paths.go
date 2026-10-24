@@ -49,14 +49,17 @@ func (ex *mappingExplorer) loopBranchPath(loc, next flowLocation, regs registers
 		if ex.loopPaths == nil {
 			ex.loopPaths = make(map[loopOrigin]*loopPaths)
 		}
+
 		ex.nextLoopPath = base
 		paths = &loopPaths{
 			base: base,
 		}
 		ex.loopPaths[origin] = paths
 	}
+
 	target := next.pc + uint16(int16(int8(branch.operand)))
 	index := ex.loopPointerIndex(loc, target, regs)
+
 	return paths.base + branchPath(paths.indexKey(index))*2
 }
 
@@ -79,7 +82,8 @@ func (paths *loopPaths) indexKey(index knownByte) uint16 {
 	if !index.known() {
 		return 0
 	}
-	word, bit := index.value/64, uint64(1)<<(index.value%64)
+	word := index.value / 64
+	bit := uint64(1) << (index.value % 64)
 	if paths.indices[word]&bit == 0 {
 		if paths.count == loopIndexLimit {
 			return 0
@@ -87,6 +91,7 @@ func (paths *loopPaths) indexKey(index knownByte) uint16 {
 		paths.indices[word] |= bit
 		paths.count++
 	}
+
 	return uint16(index.value) + 1
 }
 

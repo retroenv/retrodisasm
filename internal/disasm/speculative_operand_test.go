@@ -32,11 +32,14 @@ func TestSequentialCodeReplacesUnreferencedSpeculativeSeed(t *testing.T) {
 				Mapper: 9,
 				PRG:    make([]byte, 0x10000),
 			}
-			cart.PRG[0xe000], cart.PRG[0xe200] = 0x60, 0x60
+			cart.PRG[0xe000] = 0x60
+			cart.PRG[0xe200] = 0x60
 			copy(cart.PRG[0xe0f0:], []byte{0x20, 0, 0xe2, 0xa9, 1, 0x60})
 			copy(cart.PRG[0xe180:], []byte{0x4c, 0xf4, 0xe0})
 			if test.outgoing {
-				cart.PRG[0xe0f4], cart.PRG[0xe0f6], cart.PRG[0xe160] = 0x20, 0xe1, 0x60
+				cart.PRG[0xe0f4] = 0x20
+				cart.PRG[0xe0f6] = 0xe1
+				cart.PRG[0xe160] = 0x60
 			}
 			copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
@@ -75,7 +78,8 @@ func TestExecutedSpeculativeSeedKeepsOverlap(t *testing.T) {
 		Mapper: 9,
 		PRG:    make([]byte, 0x10000),
 	}
-	cart.PRG[0xe000], cart.PRG[0xe200] = 0x60, 0x60
+	cart.PRG[0xe000] = 0x60
+	cart.PRG[0xe200] = 0x60
 	copy(cart.PRG[0xe0f0:], []byte{0x20, 0, 0xe2, 0xa9, 1, 0x60})
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)

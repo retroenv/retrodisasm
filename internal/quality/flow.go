@@ -11,6 +11,7 @@ func inconsistentFlowPrefix(data []byte, start uint16) int {
 		starts[i] = true
 		i += opcodeSize(cpu6502.Opcodes[data[i]])
 	}
+
 	invalidEnd := 0
 	for i := 0; i < len(data); {
 		opcode := cpu6502.Opcodes[data[i]]
@@ -26,7 +27,9 @@ func inconsistentFlowPrefix(data []byte, start uint16) int {
 				invalidEnd = i + size
 			}
 		}
+
 		i += size
 	}
+
 	return invalidEnd
 }

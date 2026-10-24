@@ -85,6 +85,7 @@ func (key Mapping) Mapped() uint8 {
 			windows |= 1 << i
 		}
 	}
+
 	return windows
 }
 
@@ -96,5 +97,6 @@ func (key Mapping) Changed(other Mapping) uint8 {
 			windows |= 1 << i
 		}
 	}
+
 	return windows
 }

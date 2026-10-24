@@ -123,6 +123,7 @@ func (b *ViewBuilder) Mapping(state Snapshot) Mapping {
 		mapping = b.mem.Mapping(state)
 		b.mappings[state] = mapping
 	}
+
 	return mapping
 }
 
@@ -154,6 +155,7 @@ func (b *ViewBuilder) Views() []View {
 		for address := range data.speculativeCalls {
 			calls.Add(address)
 		}
+
 		view.Calls = slices.Sorted(maps.Keys(calls))
 		view.Hints = slices.Sorted(maps.Keys(data.hints))
 		view.Code = slices.Sorted(maps.Keys(data.code))
@@ -166,9 +168,11 @@ func (b *ViewBuilder) Views() []View {
 		view.Modes = set.SortedFunc(data.modes, CompareSnapshots)
 		views = append(views, view)
 	}
+
 	slices.SortFunc(views, func(a, b View) int {
 		return cmp.Or(cmp.Compare(a.Bank, b.Bank), cmp.Compare(a.Origin, b.Origin))
 	})
+
 	return views
 }
 
@@ -181,6 +185,7 @@ func (m *Mapper) NewView(state Snapshot, mapping Mapping) *Mapper {
 		next.state = state
 		next.selectMapping(mapping)
 	}
+
 	return next
 }
 
@@ -219,6 +224,7 @@ func (m *Mapper) Modes(state Snapshot) Snapshot {
 			modes = modes.with(register, state.registers[register])
 		}
 	}
+
 	return modes
 }
 
@@ -231,6 +237,7 @@ func (m *Mapper) WithModes(state, modes Snapshot) Snapshot {
 			state = state.with(register, modes.registers[register])
 		}
 	}
+
 	return state
 }
 
@@ -249,6 +256,7 @@ func (m *Mapper) MappingState(mapping Mapping) (Snapshot, bool) {
 			state = state.withUnknown(register)
 		}
 	}
+
 	return m.searchMapping(state, mapping)
 }
 
@@ -265,6 +273,7 @@ func (m *Mapper) EntryState(state Snapshot, address uint16) Snapshot {
 			state = state.withUnknown(register)
 		}
 	}
+
 	return state
 }
 
@@ -278,6 +287,7 @@ func (m *Mapper) ResolveROM(state Snapshot, address uint16, physical int) []Snap
 			states = append(states, candidate)
 		}
 	}
+
 	return states
 }
 
@@ -289,6 +299,7 @@ func (s Snapshot) WithoutInherited() Snapshot {
 			s = s.withUnknown(register)
 		}
 	}
+
 	return s
 }
 
@@ -300,6 +311,7 @@ func (s Snapshot) WithoutGuesses() Snapshot {
 			s = s.withUnknown(register)
 		}
 	}
+
 	return s
 }
 
@@ -314,6 +326,7 @@ func (s Snapshot) share(other Snapshot) Snapshot {
 			s = s.withUnknown(register)
 		}
 	}
+
 	return s
 }
 
@@ -357,9 +370,11 @@ func (b *ViewBuilder) add(state Snapshot, address uint16, kind LocationKind) {
 	if known {
 		data.known.Add(address)
 	}
+
 	if b.mem.UnknownModes(state) == 0 && b.mem.GuessedModes(state) == 0 {
 		data.modes.Add(b.mem.Modes(state))
 	}
+
 	data.addLocation(address, kind, known)
 	data.code.Add(address)
 }
@@ -378,6 +393,7 @@ func (b *ViewBuilder) viewKey(state Snapshot, address uint16) (ViewKey, Mapping,
 		Bank:   bnk.id,
 		Origin: address - uint16(physical-bnk.romOffset),
 	}
+
 	return key, mapping, true
 }
 
@@ -390,6 +406,7 @@ func (b *ViewBuilder) addHints() {
 	for key := range b.views {
 		explored.Add(key)
 	}
+
 	for _, hint := range b.hints {
 		key, _, ok := b.viewKey(hint.State, hint.Address)
 		if !ok {
@@ -399,10 +416,12 @@ func (b *ViewBuilder) addHints() {
 			data := b.views[key]
 			data.hints.Add(hint.Address)
 			data.code.Add(hint.Address)
+
 			continue
 		}
 		b.add(hint.State, hint.Address, HintLocation)
 	}
+
 	b.hints = nil
 }
 
@@ -418,6 +437,7 @@ func (b *ViewBuilder) openWindows(state Snapshot, mapping Mapping) uint8 {
 			open |= 1 << window
 		}
 	}
+
 	return open
 }
 
@@ -438,6 +458,7 @@ func (m *Mapper) searchMapping(state Snapshot, mapping Mapping) (Snapshot, bool)
 	for window < len(mapping) && (mapping[window] < 0 || current[window] == mapping[window]) {
 		window++
 	}
+
 	if window == len(mapping) {
 		return state, true
 	}
@@ -446,6 +467,7 @@ func (m *Mapper) searchMapping(state Snapshot, mapping Mapping) (Snapshot, bool)
 			return found, true
 		}
 	}
+
 	return Snapshot{}, false
 }
 
