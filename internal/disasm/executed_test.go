@@ -127,6 +127,61 @@ func TestExecutedBranchDoesNotProveTargetExecution(t *testing.T) {
 	}
 }
 
+func TestExecutedBranchToOperandUsesRelativeExpression(t *testing.T) {
+	for _, assemblerName := range []string{assembler.Ca65, assembler.Asm6, assembler.Nesasm, assembler.Retroasm} {
+		t.Run(assemblerName, func(t *testing.T) {
+			for _, backward := range []bool{false, true} {
+				input := []byte{0xa5, 0, 0xd0, 1, 0xa9, 0x60, 0x60}
+				opcodes, operands := []int{0, 2, 4, 6}, []int{1, 3, 5}
+				delta := "+3"
+				if backward {
+					input = []byte{0xa9, 0, 0xd0, 0xfd, 0x60}
+					opcodes, operands = []int{0, 2, 4}, []int{1, 3}
+					delta = "-1"
+				}
+				dis := testProgram(t, options.NewDisassembler(assemblerName, "nes"), cartridge.New(), input)
+				dis.executed = &executedCode{
+					opcodes:  set.NewFromSlice(opcodes),
+					operands: set.NewFromSlice(operands),
+				}
+				assert.NoError(t, dis.followCode(t.Context()))
+				pc := "*"
+				if assemblerName == assembler.Asm6 {
+					pc = "$"
+				}
+				branch := dis.mapper.OffsetInfo(0x8002)
+				expected := "bne " + pc + delta
+				if assemblerName == assembler.Retroasm {
+					expected = "bne $8005"
+					if backward {
+						expected = "bne $8001"
+					}
+				}
+				assert.Equal(t, expected, branch.Code)
+				assert.False(t, branch.IsType(program.CodeAsData))
+				assert.False(t, dis.mapper.OffsetInfo(0x8000).IsType(program.CodeAsData))
+			}
+		})
+	}
+}
+
+func TestExecutedHintSplitsAnOwnedOperand(t *testing.T) {
+	input := []byte{0xa9, 0x98, 0x60}
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cartridge.New(), input)
+	dis.executed = &executedCode{
+		opcodes: set.NewFromSlice([]int{0, 1, 2}),
+	}
+	dis.emulated = []uint16{0x8001}
+	assert.NoError(t, dis.followExecutionFlow(t.Context()))
+	dis.protectParsedOperands()
+	assert.False(t, dis.IsProtectedOperand(0x8001))
+	assert.NoError(t, dis.followCode(t.Context()))
+	assert.Equal(t, []byte{0xa9}, dis.mapper.OffsetInfo(0x8000).Data)
+	assert.True(t, dis.mapper.OffsetInfo(0x8000).IsType(program.CodeAsData))
+	assert.Equal(t, "tya", dis.mapper.OffsetInfo(0x8001).Code)
+	assert.Equal(t, "rts", dis.mapper.OffsetInfo(0x8002).Code)
+}
+
 func TestDisasmCutsInstructionOverExecutedOpcode(t *testing.T) {
 	// The program takes the branch at $8002 and jumps from $8007 to $8006
 	// through a pointer in RAM. The analysis decodes the instruction at

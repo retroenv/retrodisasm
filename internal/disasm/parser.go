@@ -28,6 +28,7 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 		return
 	}
 	offsetInfo := dis.mapper.OffsetInfo(address)
+	dis.releaseExecutedOperand(address)
 	isCall := isABranchDestination && currentInstruction != nil && currentInstruction.IsCall()
 	setOffsetContext(offsetInfo, address, context, isCall)
 
@@ -79,6 +80,9 @@ func (dis *Disasm) IsExploredOpcode(address uint16) bool {
 // and the entries supplied to later exploration rounds. In fallback phases,
 // it also checks instructions parsed after the phase started.
 func (dis *Disasm) IsProtectedOperand(address uint16) bool {
+	if dis.IsExecutedOpcode(address) {
+		return false
+	}
 	if dis.protectedOperands.Contains(address) || dis.IsExecutedOperand(address) {
 		return true
 	}
@@ -91,6 +95,25 @@ func (dis *Disasm) IsProtectedOperand(address uint16) bool {
 	}
 	_, owner, found := dis.findInstructionOwner(address)
 	return found && owner.Code != ""
+}
+
+func (dis *Disasm) releaseExecutedOperand(address uint16) {
+	if !dis.executedInstructionInOperand(address) {
+		return
+	}
+	dis.branchDestinations.Add(address)
+	dis.splitParsedInstructionAtBranchDestination(address)
+	dis.offsetsToParseAdded.Remove(address)
+}
+
+// executedInstructionInOperand reports an executed start that an earlier
+// instruction owns. The start must be released before its hint is parsed.
+func (dis *Disasm) executedInstructionInOperand(address uint16) bool {
+	if !dis.IsExecutedOpcode(address) {
+		return false
+	}
+	info := dis.mapper.OffsetInfo(address)
+	return info != nil && len(info.Data) == 0 && info.IsType(program.CodeOffset)
 }
 
 // followsMappingFlow keeps an executed continuation after a possible bank

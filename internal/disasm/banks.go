@@ -381,7 +381,8 @@ func (dis *Disasm) followCodeHints(ctx context.Context, entries []uint16) error 
 	for _, address := range entries {
 		info := dis.mapper.OffsetInfo(address)
 		if info == nil || info.CodeHint == program.DataOffset ||
-			info.IsType(program.CodeOffset|program.CodeAsData|program.FunctionReference|program.JumpTable) {
+			info.IsType(program.CodeOffset|program.CodeAsData|program.FunctionReference|program.JumpTable) &&
+				!dis.executedInstructionInOperand(address) {
 
 			continue
 		}

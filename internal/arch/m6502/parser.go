@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/retroenv/retrodisasm/internal/assembler"
 	"github.com/retroenv/retrodisasm/internal/instruction"
 	"github.com/retroenv/retrodisasm/internal/offset"
 	"github.com/retroenv/retrodisasm/internal/program"
@@ -135,6 +136,18 @@ func (ar *Arch6502) processParamInstruction(address uint16, offsetInfo *offset.D
 		addr, ok := param.(cpu6502.Absolute)
 		if ok {
 			ar.dis.AddAddressToParse(uint16(addr), offsetInfo.Context, pc, opcode.Instruction(), true)
+			checker, hasEvidence := ar.dis.(codeEvidence)
+			if ar.options.Assembler != assembler.Retroasm && opcode.Addressing() == int(cpu6502.RelativeAddressing) &&
+				hasEvidence && checker.IsProtectedOperand(uint16(addr)) {
+
+				// A protected operand has no label. Use the encoded distance
+				// so that a relocatable bank does not need an absolute target.
+				current := "*"
+				if ar.options.Assembler == assembler.Asm6 {
+					current = "$"
+				}
+				paramAsString = fmt.Sprintf("%s%+d", current, 2+int(int8(opcodes[0])))
+			}
 		}
 	}
 

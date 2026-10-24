@@ -14,6 +14,8 @@ has no model.
 | MMC4 (mapper 10) | Switchable 16 KiB at `$8000`, last 16 KiB fixed at `$C000` | Follows writes to `$A000-$AFFF`; 32-256 KiB PRG |
 | Color Dreams (mapper 11) | Switchable 32 KiB at `$8000-$FFFF` | Bits 0-1 of writes to `$8000-$FFFF` select PRG; standard boards with 32-128 KiB PRG |
 | UNROM-512 (mapper 30) | Switchable 16 KiB at `$8000`, last 16 KiB fixed at `$C000` | Bits 0-4 select PRG; 32-512 KiB PRG; board-specific register ranges and bus conflicts |
+| BNROM (mapper 34) | Switchable 32 KiB at `$8000-$FFFF` | Writes to `$8000-$FFFF` select PRG with AND bus conflicts; 32 KiB-8 MiB PRG |
+| NINA-001/002 (mapper 34) | Switchable 32 KiB at `$8000-$FFFF` | Writes to `$7FFD` select PRG without bus conflicts; register addresses also hold RAM |
 | GxROM (mapper 66) | Switchable 32 KiB at `$8000-$FFFF` | Bits 4-5 of writes to `$8000-$FFFF` select PRG; standard boards with 32-128 KiB PRG |
 
 Color Dreams keeps all four 8 KiB CPU windows in the same 32 KiB bank.
@@ -32,6 +34,18 @@ CHR, nametable, and LED controls do not change PRG. Flash and LED writes at
 `$8000-$BFFF` do not change the bank register on those boards. Static analysis
 uses the input ROM bytes and does not execute flash erase or program commands.
 The emulator dependency supports UNROM-512 emulation hints.
+
+Mapper 34 submapper 1 selects NINA-001/002, and submapper 2 selects BNROM.
+Submapper 0 and legacy headers select NINA when CHR ROM is larger than 8 KiB.
+Other submappers are rejected. Both models require a power-of-two PRG size.
+Unconnected bank bits are ignored. The bank register is unknown at power-on.
+NINA has unbanked RAM at `$6000-$7FFF`. A write to `$7FFD` keeps the full byte
+in RAM and selects a PRG bank. Writes to `$7FFE` and `$7FFF` also update RAM;
+their CHR bank selection does not change PRG. Legacy NINA headers imply 8 KiB
+of RAM. NES 2.0 headers specify its size. BNROM has no cartridge RAM.
+The current pinned emulator dependency does not provide mapper 34 hints.
+Register behavior follows the [NESdev board description](https://www.nesdev.org/wiki/INES_Mapper_034).
+The oversized BNROM range also follows the [NESFab mapper documentation](https://pubby.games/nesfab/doc.html#bnrom).
 
 GxROM keeps all four 8 KiB CPU windows in the same 32 KiB bank. The low CHR
 bits do not change PRG. The analysis checks both the written value and the

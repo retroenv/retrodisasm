@@ -101,17 +101,25 @@ func (mm mmc1) writeRAMControl(state Snapshot, address uint16, value byte, known
 func cartridgeRAMSize(cart *cartridge.Cartridge) uint16 {
 	switch cart.Mapper {
 	case 0, 1, 3, 4, 9, 10:
+	case 34:
+		if !nina001Board(cart) {
+			return 0
+		}
+
 	default:
 		return 0
 	}
 	size := int(cart.RAM) * 0x2000
 	if cart.NES2 != nil {
-		if cart.NES2.Submapper != 0 {
+		if cart.NES2.Submapper != 0 && cart.Mapper != 34 {
 			return 0
 		}
 		size = cart.NES2.RAMSizes.PRGVolatile + cart.NES2.RAMSizes.PRGNonvolatile
-	} else if size == 0 && (cart.Mapper == 1 || cart.Mapper == 4 || cart.Mapper == 9 || cart.Mapper == 10) {
-		size = 0x2000
+	} else if size == 0 {
+		switch cart.Mapper {
+		case 1, 4, 9, 10, 34:
+			size = 0x2000
+		}
 	}
 	if size == 0 || size > 0x2000 || size&(size-1) != 0 {
 		return 0

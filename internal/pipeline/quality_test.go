@@ -3,6 +3,7 @@ package pipeline
 import (
 	"bytes"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -70,4 +71,34 @@ func TestQualitySamplingRequiresNESCartridge(t *testing.T) {
 	_, err = p.ExecuteWithCartridge(t.Context(), cartridge.New(), opts, options.Disassembler{},
 		&strings.Builder{}, arch.NES)
 	assert.ErrorContains(t, err, "requires a NES cartridge")
+}
+
+func TestProtectedOperandBranchRoundTrip(t *testing.T) {
+	for _, format := range []string{assembler.Ca65, assembler.Asm6} {
+		t.Run(format, func(t *testing.T) {
+			requireNESAssembler(t, format)
+			cart := cartridge.New()
+			cart.PRG = make([]byte, 0x8000)
+			cart.CHR = make([]byte, 0x2000)
+			// RAM starts at zero. BNE runs but does not reach LDA's operand.
+			copy(cart.PRG, []byte{0xa5, 0, 0xd0, 1, 0xa9, 0x60, 0x4c, 6, 0x80})
+			copy(cart.PRG[0x7ffa:], []byte{6, 0x80, 0, 0x80, 6, 0x80})
+			dir := t.TempDir()
+			opts := options.Program{}
+			opts.Input = filepath.Join(dir, "input.nes")
+			opts.Output = filepath.Join(dir, "output.asm")
+			opts.Assembler = format
+			disOpts := options.NewDisassembler(format, "nes")
+			disOpts.EmulateFrames = 2
+			var source, rom bytes.Buffer
+			app, err := New(log.NewTestLogger(t)).ExecuteWithCartridge(t.Context(), cart, opts,
+				disOpts, &source, arch.NES)
+			assert.NoError(t, err)
+			assert.Equal(t, "lda #$60", app.PRG[0].Offsets[4].Code)
+			assert.NoError(t, cart.Save(&rom))
+			assert.NoError(t, os.WriteFile(opts.Input, rom.Bytes(), 0o600))
+			assert.NoError(t, os.WriteFile(opts.Output, source.Bytes(), 0o600))
+			verifyBankedOutput(t, format, opts, cart, app)
+		})
+	}
 }

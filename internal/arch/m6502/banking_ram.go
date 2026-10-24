@@ -63,6 +63,30 @@ func (regs registers) readMemory(mem *mapper.Mapper, state mapper.Snapshot, addr
 	return knownByte{}
 }
 
+// mapperStore includes memory operations on a register that shares RAM.
+// The final write selects the bank and keeps the full result in RAM.
+func (ins flowInstruction) mapperStore(mem *mapper.Mapper, state mapper.Snapshot,
+	regs registers) (uint16, knownByte, bool) {
+
+	if address, value, known := ins.store(regs); known {
+		return address, value, true
+	}
+	if ins.op.Instruction.Unofficial || !ins.writesRAM() ||
+		!ins.op.ReadWritesMemory(cpu6502.MemoryReadWriteInstructions) {
+
+		return 0, knownByte{}, false
+	}
+	address, known := ins.address(regs)
+	if !known || !mem.IsRegister(address) {
+		return 0, knownByte{}, false
+	}
+	if _, access := mem.RAM(state, address); access&mapper.RAMRead == 0 {
+		return 0, knownByte{}, false
+	}
+	value := ins.modifiedMemory(regs.readMemory(mem, state, address), regs.carry)
+	return address, value, true
+}
+
 func (ins flowInstruction) applyRAM(mem *mapper.Mapper, state mapper.Snapshot, regs registers) ramConstants {
 	switch ins.op.Instruction.Name {
 	case cpu6502.PhaName, cpu6502.PhpName, cpu6502.JsrName:

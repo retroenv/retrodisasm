@@ -383,7 +383,7 @@ func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction
 		return
 	}
 
-	if address, value, known := ins.store(work.registers); known {
+	if address, value, known := ins.mapperStore(ex.mem, loc.state, work.registers); known {
 		if _, handled := ex.mem.Write(loc.state, address, value.value); handled {
 			if depends := ex.mem.WriteDepends(loc.state, address, value.value, value.mask); depends != 0 {
 				// The callers supply the latch value that the write uses.
@@ -398,7 +398,9 @@ func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction
 				ex.depend(loc.context, cpuDependency(value.from))
 				return
 			}
-			ex.followWrite(loc, next, work.registers, address, value)
+			// A register can share its address with writable cartridge RAM.
+			regs := ins.apply(ex.mem, loc.state, work.registers)
+			ex.followWrite(loc, next, regs, address, value)
 			return
 		}
 	}
