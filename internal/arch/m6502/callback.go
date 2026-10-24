@@ -11,9 +11,13 @@ import (
 	"github.com/retroenv/retrogolib/set"
 )
 
-// AllowInferredEntry excludes pointer bytes also used for indirect data access.
-// A shared scratch pointer does not connect assignments in separate contexts.
+// AllowInferredEntry requires code evidence for an unofficial opcode and
+// excludes pointer bytes also used for indirect data access. A shared scratch
+// pointer does not connect assignments in separate contexts.
 func (ar *Arch6502) AllowInferredEntry(address, from uint16) bool {
+	if !ar.allowInferredOpcode(address) {
+		return false
+	}
 	pointers, found := ar.callbackSources[callbackTarget{
 		address: address,
 		from:    from,
@@ -27,6 +31,18 @@ func (ar *Arch6502) AllowInferredEntry(address, from uint16) bool {
 		}
 	}
 	return false
+}
+
+func (ar *Arch6502) allowInferredOpcode(address uint16) bool {
+	ins := cpu6502.Opcodes[ar.mapper.ReadMemory(address)].Instruction
+	if ins == nil || !ins.Unofficial && ins.Name != cpu6502.KilName {
+		return true
+	}
+	if ar.mapper.OffsetInfo(address).CodeHint == program.CodeOffset {
+		return true
+	}
+	checker, known := ar.dis.(codeEvidence)
+	return known && (checker.IsExecutedOpcode(address) || checker.IsExploredOpcode(address))
 }
 
 func (ar *Arch6502) recordCallbackDataUse(info *offset.DisasmOffset) {

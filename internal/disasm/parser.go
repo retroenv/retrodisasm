@@ -24,15 +24,14 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 		return
 	}
 	if isABranchDestination {
-		dis.addExplorationEntry(address, from, currentInstruction == nil)
+		dis.addUnmappedExplorationEntry(address, from, currentInstruction == nil)
 	}
 	if !dis.isValidCodeAddress(address) {
 		return
 	}
 	offsetInfo := dis.mapper.OffsetInfo(address)
 	dis.releaseExecutedOperand(address)
-	isCall := isABranchDestination && currentInstruction != nil && currentInstruction.IsCall()
-	setOffsetContext(offsetInfo, address, context, isCall)
+	setOffsetContext(offsetInfo, address, context, currentInstruction, isABranchDestination)
 
 	if isABranchDestination {
 		// Always add BranchFrom references when isABranchDestination is true.
@@ -49,6 +48,9 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 	}
 	if !dis.followsExploredFlow(address, from, currentInstruction, isABranchDestination) {
 		return
+	}
+	if isABranchDestination {
+		dis.addExplorationEntry(address, from, currentInstruction == nil)
 	}
 	dis.recordSequentialAddress(address, currentInstruction, isABranchDestination)
 
@@ -152,10 +154,36 @@ func (dis *Disasm) followsExploredFlow(address, from uint16, current instruction
 	if !dis.explorationComplete || current == nil || !branch {
 		return true
 	}
-	if !dis.isExplored(from) || dis.isExplored(address) {
+	if !dis.isExplored(from) {
+		info := dis.mapper.OffsetInfo(address)
+		if !current.IsCall() || dis.isExplored(address) || dis.IsExecutedOpcode(address) ||
+			info.CodeHint == program.CodeOffset {
+
+			return true
+		}
+		if !dis.speculativeFlow && !dis.needsInferredTarget(address, from) {
+			return true
+		}
+		dis.AddInferredAddressToParse(address, from)
+		return false
+	}
+	if dis.isExplored(address) {
 		return true
 	}
 	return dis.followConditionalTarget(address, from, current)
+}
+
+func (dis *Disasm) needsInferredTarget(address, from uint16) bool {
+	validator, ok := dis.arch.(inferredEntryValidator)
+	return ok && !validator.AllowInferredEntry(address, from)
+}
+
+// addUnmappedExplorationEntry requests a bank before address validation can
+// permit the static analysis to read the target.
+func (dis *Disasm) addUnmappedExplorationEntry(address, from uint16, table bool) {
+	if _, mapped := dis.mapper.Resolve(address); !mapped {
+		dis.addExplorationEntry(address, from, table)
+	}
 }
 
 // addExplorationEntry records a branch destination for the mapping explorer
@@ -173,7 +201,7 @@ func (dis *Disasm) addExplorationEntry(address, from uint16, table bool) {
 		address:     address,
 		from:        from,
 		table:       table,
-		speculative: dis.speculativeFlow,
+		speculative: dis.speculativeFlow || !table && !dis.isExplored(from) && dis.needsInferredTarget(address, from),
 	})
 }
 
@@ -423,6 +451,9 @@ func (dis *Disasm) addressToDisassemble() (int, error) {
 }
 
 func (dis *Disasm) promoteInferredEntry() bool {
+	if dis.deferInferred {
+		return false
+	}
 	for len(dis.inferredEntries) > 0 {
 		entry := dis.inferredEntries[0]
 		dis.inferredEntries = dis.inferredEntries[1:]
@@ -472,8 +503,10 @@ type explorationDestination struct {
 
 // setOffsetContext sets the function context of an offset. A call begins a
 // new context, other branches continue the current context.
-func setOffsetContext(offsetInfo *offset.DisasmOffset, address, context uint16, isCall bool) {
-	if isCall {
+func setOffsetContext(offsetInfo *offset.DisasmOffset, address, context uint16, current instruction.Instruction,
+	branch bool) {
+
+	if branch && current != nil && current.IsCall() {
 		offsetInfo.SetType(program.CallDestination)
 		if offsetInfo.Context == 0 {
 			offsetInfo.Context = address // begin a new context

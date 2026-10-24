@@ -106,8 +106,9 @@ func TestFlowInstructionApplyRegisters(t *testing.T) {
 			opcode: 0xaa,
 			regs:   registers{a: knownValue(0x05)},
 			want: registers{
-				a: knownValue(0x05),
-				x: knownValue(0x05),
+				a:     knownValue(0x05),
+				x:     knownValue(0x05),
+				equal: equalAX,
 			},
 		},
 		{

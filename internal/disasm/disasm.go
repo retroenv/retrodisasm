@@ -106,6 +106,7 @@ type Disasm struct {
 	functionReturnsToParseAdded set.Set[uint16]
 	inferredEntries             []inferredEntry
 	inferredEntriesAdded        set.Set[inferredEntry]
+	deferInferred               bool // finish current seeds before inferred callees claim operands
 
 	// Mapping state, used to analyze each explored bank mapping independently.
 	mapper          *mapper.Mapper

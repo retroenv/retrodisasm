@@ -373,6 +373,7 @@ func (ex *mappingExplorer) step(work flowWork) {
 }
 
 func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction) {
+	work.registers = normalizeRegisters(work.registers)
 	loc := work.location
 	if ex.stopAtUnofficial && stopAtUnofficialInstruction(ins.op.Instruction, loc.branch, ex.codeHint(loc.pc)) {
 		return
@@ -386,6 +387,9 @@ func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction
 	next.branch = false
 
 	if ex.requireInputs(work, ins) {
+		return
+	}
+	if ex.followIndexedMapperWrite(work, ins) {
 		return
 	}
 
@@ -709,6 +713,9 @@ func (ex *mappingExplorer) enqueueFrom(loc, next flowLocation, regs registers) {
 // returns of each function that jumps to it.
 // The target receives local stack values from the same CPU call frame.
 func (ex *mappingExplorer) jump(loc flowLocation, target uint16, regs registers) {
+	if !ex.allowedTransferTarget(loc.state, target, loc.speculative) {
+		return
+	}
 	state := loc.state
 	if target/windowSize != loc.pc/windowSize {
 		state = ex.mem.ForgetGuesses(state, target)
@@ -729,6 +736,9 @@ func (ex *mappingExplorer) jump(loc flowLocation, target uint16, regs registers)
 // call analyzes the called function once per entry state and entry registers.
 // The exits of the analysis continue at the return site of every caller.
 func (ex *mappingExplorer) call(loc flowLocation, returnPC, target uint16, regs registers) {
+	if !ex.allowedTransferTarget(loc.state, target, loc.speculative) {
+		return
+	}
 	ex.callTarget.Add(target)
 	inlineSize := ex.inlineCallDataSize(loc.state, target)
 	ex.callFrom(target, returnSite{
@@ -1271,6 +1281,9 @@ func (ex *mappingExplorer) unexplored(entries []mapper.Entry) []mapper.Entry {
 // registers are unknown.
 func (ex *mappingExplorer) seedEntries(entries []mapper.Entry) {
 	for _, entry := range entries {
+		if !ex.allowedTransferTarget(entry.State, entry.Address, entry.Speculative) {
+			continue
+		}
 		ex.trace(entry.State)
 		loc := flowLocation{
 			context:     rootContext,

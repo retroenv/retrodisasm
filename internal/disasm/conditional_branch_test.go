@@ -63,6 +63,30 @@ func TestConditionalTargetFromGuessedCodeStaysUnexplored(t *testing.T) {
 	assert.Empty(t, dis.mapper.OffsetInfo(0xe010).Code)
 }
 
+func TestSpeculativeRAMBranchKeepsAlternativePath(t *testing.T) {
+	for _, opcode := range []byte{0xa5, 0xa6, 0xa4, 0x24} {
+		cart := &cartridge.Cartridge{
+			Mapper: 9,
+			PRG:    make([]byte, 0x10000),
+		}
+		cart.PRG[0xe000] = 0x60
+		copy(cart.PRG[0xe100:], []byte{opcode, 0x10, 0xd0, 0x0c, 0x60})
+		copy(cart.PRG[0xe110:], []byte{0xa9, 2, 0x60})
+		copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+		dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+		dis.explorationComplete = true
+		dis.knownExplored = set.New[uint64]()
+		dis.explored = set.New[uint64]()
+		for _, address := range []uint16{0xe100, 0xe102, 0xe104} {
+			physical, ok := dis.mapper.Resolve(address)
+			assert.True(t, ok)
+			dis.explored.Add(codeKey(physical, address))
+		}
+		assert.NoError(t, dis.followSpeculativeCode(t.Context(), []uint16{0xe100}))
+		assert.Equal(t, "lda #$02", dis.mapper.OffsetInfo(0xe110).Code, "opcode %02x", opcode)
+	}
+}
+
 func TestConditionalTargetUsesPhysicalCodeAtAnotherOrigin(t *testing.T) {
 	cart := &cartridge.Cartridge{
 		Mapper: 9,

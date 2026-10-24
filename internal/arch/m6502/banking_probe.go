@@ -5,6 +5,25 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
+// allowedTransferTarget prevents a guessed transfer from establishing an
+// unofficial instruction start. Known transfers and explicit code evidence
+// can establish such an entry. Unmapped targets use the normal bank probe.
+func (ex *mappingExplorer) allowedTransferTarget(state mapper.Snapshot, address uint16, speculative bool) bool {
+	if !speculative {
+		return true
+	}
+	physical := physicalOffset(ex.views.Mapping(state), address)
+	if ex.isCodeCandidate(ex.codeHint(address), physical) {
+		return true
+	}
+	value, mapped := ex.mem.ReadSnapshot(state, address)
+	if !mapped {
+		return true
+	}
+	ins := cpu6502.Opcodes[value].Instruction
+	return ins != nil && !ins.Unofficial && ins.Name != cpu6502.KilName
+}
+
 // endsInlineCall stops the code check before a dispatcher's inline table.
 // After a call or bank write, only a fixed bank can supply the helper.
 func (ex *mappingExplorer) endsInlineCall(state mapper.Snapshot, ins flowInstruction, unchanged bool) bool {

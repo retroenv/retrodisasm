@@ -9,11 +9,19 @@ import (
 // value is equal to.
 type registerID uint8
 
+type registerEqualities uint8
+
 const (
 	noEntry registerID = iota
 	entryA
 	entryX
 	entryY
+)
+
+const (
+	equalAX registerEqualities = 1 << iota
+	equalAY
+	equalXY
 )
 
 // knownByte is a register or memory value. Only the bits that are set in mask
@@ -32,6 +40,7 @@ type registers struct {
 	a, x, y knownByte
 	nz      knownByte
 	carry   knownByte
+	equal   registerEqualities
 	ram     ramConstants
 	stack   stackConstants
 }
@@ -114,6 +123,7 @@ func (ins flowInstruction) apply(mem *mapper.Mapper, state mapper.Snapshot, regs
 }
 
 func (ins flowInstruction) applyRegisters(regs registers, value knownByte) registers {
+	regs.equal = ins.registerEqualities(regs.equal)
 	switch ins.op.Instruction.Name {
 	case cpu6502.LdaName:
 		regs.a = value
@@ -374,9 +384,10 @@ func inheritRegisters(caller registers, needs dependency) (registers, dependency
 	}
 
 	return registers{
-		a: inherit(caller.a, entryA),
-		x: inherit(caller.x, entryX),
-		y: inherit(caller.y, entryY),
+		a:     inherit(caller.a, entryA),
+		x:     inherit(caller.x, entryX),
+		y:     inherit(caller.y, entryY),
+		equal: caller.equal.forInputs(needs),
 	}, missing
 }
 
@@ -397,6 +408,7 @@ func composeRegisters(caller, exit registers) registers {
 		y:     caller.resolve(exit.y),
 		nz:    caller.resolve(exit.nz),
 		carry: exit.carry,
+		equal: exit.returnEqualities(caller),
 		ram:   caller.ram.afterCall(returnedRAM),
 		stack: caller.stack.afterCall(exit.stack),
 	}
@@ -435,6 +447,7 @@ func joinRegisters(left, right registers) registers {
 		y:     joinKnown(left.y, right.y),
 		nz:    joinKnown(left.nz, right.nz),
 		carry: joinKnown(left.carry, right.carry),
+		equal: left.equal & right.equal,
 		ram:   left.ram.join(right.ram),
 		stack: left.stack.join(right.stack),
 	}
@@ -456,5 +469,5 @@ func normalizeRegisters(regs registers) registers {
 	regs.x.value &= regs.x.mask
 	regs.y.value &= regs.y.mask
 	regs.nz.value &= regs.nz.mask
-	return regs
+	return regs.resolveEqualValues()
 }

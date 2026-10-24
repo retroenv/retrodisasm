@@ -8,7 +8,7 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-// branchOperandExpression keeps an explored instruction intact when an
+// branchOperandExpression keeps a traced instruction intact when an
 // unexplored target is in its operand. A relative label expression keeps
 // the encoded branch valid in a relocatable assembler segment.
 func (dis *Disasm) branchOperandExpression(address uint16, info *offset.DisasmOffset) (string, bool) {
@@ -16,7 +16,9 @@ func (dis *Disasm) branchOperandExpression(address uint16, info *offset.DisasmOf
 		return "", false
 	}
 	ownerAddress, owner, found := dis.findInstructionOwner(address)
-	if !found || owner.Code == "" || !dis.isExplored(ownerAddress) && !dis.IsExecutedOpcode(ownerAddress) {
+	if !found || owner.Code == "" ||
+		!dis.isExplored(ownerAddress) && !dis.IsExecutedOpcode(ownerAddress) && !dis.sequentialCode.Contains(ownerAddress) {
+
 		return "", false
 	}
 	if owner.Label == "" {
@@ -42,8 +44,18 @@ func (dis *Disasm) followConditionalTarget(address, from uint16, current instruc
 		return true
 	}
 	// A guessed bank is not evidence for another unexplored entry.
-	if physical, mapped := dis.mapper.Resolve(from); mapped && dis.knownExplored.Contains(codeKey(physical, from)) {
+	physical, mapped := dis.mapper.Resolve(from)
+	allowed := mapped && dis.knownExplored.Contains(codeKey(physical, from))
+	if !allowed && dis.speculativeFlow {
+		validator, ok := dis.arch.(speculativeBranchValidator)
+		allowed = ok && validator.AllowSpeculativeBranch(from)
+	}
+	if allowed {
 		dis.AddInferredAddressToParse(address, from)
 	}
 	return false
+}
+
+type speculativeBranchValidator interface {
+	AllowSpeculativeBranch(from uint16) bool
 }

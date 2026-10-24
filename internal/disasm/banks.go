@@ -416,6 +416,9 @@ func (dis *Disasm) followSpeculativeCode(ctx context.Context, entries []uint16) 
 	}
 	dis.speculativeFlow = true
 	defer func() { dis.speculativeFlow = false }()
+	previousDefer := dis.deferInferred
+	dis.deferInferred = true
+	defer func() { dis.deferInferred = previousDefer }()
 	dis.protectParsedOperands()
 	defer func() { dis.protectedOperands = nil }()
 	for _, address := range entries {
@@ -437,7 +440,8 @@ func (dis *Disasm) followSpeculativeCode(ctx context.Context, entries []uint16) 
 			return err
 		}
 	}
-	return nil
+	dis.deferInferred = previousDefer
+	return dis.followExecutionFlow(ctx)
 }
 
 func (dis *Disasm) mappingCodeHint(address uint16) program.OffsetType {
