@@ -156,6 +156,9 @@ func (m *mockDisasm) AddAddressToParse(address, context, from uint16, currentIns
 	isABranchDestination bool) {
 }
 
+func (m *mockDisasm) AddInferredAddressToParse(address, from uint16) {
+}
+
 func (m *mockDisasm) Cart() *cartridge.Cartridge {
 	return nil
 }

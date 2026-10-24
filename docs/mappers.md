@@ -175,6 +175,26 @@ then execute an indirect `JMP`. If the pushed address plus one is the address
 after `JMP`, the static analysis also follows that continuation. All four
 load and push instructions must be complete and in the current code context.
 Other pushed addresses do not establish a continuation.
+The analysis also follows a split target table before these pushes. The
+table loads must use one index, and the pushes must not change either
+pointer byte. A pointer in the CPU stack or its mirrors does not pass this
+check because the stack pointer is unknown.
+
+An interrupt can jump through a callback pointer that main code stores in
+RAM. The analysis matches indirect `JMP` pointer bytes with two adjacent
+immediate-load/direct-store pairs in the same bank view. The loads can use
+A, X, or Y. Both store orders, CPU RAM mirrors, and the indirect-jump page
+wrap are included. Cartridge RAM must be readable and writable. I/O and
+mapper registers are excluded. Both pairs must contain complete instructions
+in one code context. A literal RAM value without an indirect use is not an entry.
+For banked code, mapping exploration must reach the indirect `JMP` in that view.
+Pairs also used by `(pointer),Y` data accesses are shared scratch pointers;
+their literal assignments do not establish callbacks across code contexts.
+The ordinary flow analysis can still follow a locally known target through
+such a pointer.
+These callback entries are inferred. They are parsed after ordinary code and
+cannot divide its instructions. Their mapping exploration is speculative.
+Main RAM values are not copied into interrupt entry states.
 
 Each exploration round has a limit of 1,048,576 active control-flow locations.
 Replaced function analyses release their states and keep their code addresses.

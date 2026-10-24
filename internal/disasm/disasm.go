@@ -103,6 +103,8 @@ type Disasm struct {
 
 	functionReturnsToParse      []uint16
 	functionReturnsToParseAdded set.Set[uint16]
+	inferredEntries             []inferredEntry
+	inferredEntriesAdded        set.Set[inferredEntry]
 
 	// Mapping state, used to analyze each explored bank mapping independently.
 	mapper          *mapper.Mapper

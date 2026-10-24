@@ -207,14 +207,17 @@ func TestRewriteBankSymbols(t *testing.T) {
 
 func TestEmulationHintsWithoutBanking(t *testing.T) {
 	// A program without bank switching uses the code that the emulator
-	// executes. The static analysis cannot follow the jump through RAM.
+	// executes. The high byte is computed, so literal callback inference
+	// cannot follow this jump through RAM.
 	code := []byte{
 		0xa9, 0x10, // $8000: lda #$10
 		0x85, 0x00, // $8002: sta $00
-		0xa9, 0x80, // $8004: lda #$80
-		0x85, 0x01, // $8006: sta $01
-		0x6c, 0x00, 0x00, // $8008: jmp ($0000)
-		0, 0, 0, 0, 0,
+		0xa9, 0x7f, // $8004: lda #$7F
+		0x18,    // $8006: clc
+		0x69, 1, // $8007: adc #$01
+		0x85, 0x01, // $8009: sta $01
+		0x6c, 0x00, 0x00, // $800B: jmp ($0000)
+		0, 0,
 		0xe8,             // $8010: inx
 		0x4c, 0x10, 0x80, // $8011: jmp $8010
 	}

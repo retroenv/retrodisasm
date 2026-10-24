@@ -8,8 +8,9 @@ import (
 )
 
 // followSplitJumpTable recognizes two indexed loads that write the pointer
-// of an indirect jump. The distance between the arrays bounds the entry count.
-func (ar *Arch6502) followSplitJumpTable(address uint16, jump *offset.DisasmOffset, context []*offset.DisasmOffset,
+// of an indirect jump. sourceEnd is the end of these stores. The distance
+// between the arrays bounds the entry count.
+func (ar *Arch6502) followSplitJumpTable(sourceEnd uint16, jump *offset.DisasmOffset, context []*offset.DisasmOffset,
 	addresses []uint16) bool {
 
 	if len(context) < 4 || len(jump.Data) != 3 {
@@ -20,7 +21,7 @@ func (ar *Arch6502) followSplitJumpTable(address uint16, jump *offset.DisasmOffs
 	var code []byte
 	for i, info := range context {
 		code = append(code, info.Data...)
-		next := address
+		next := sourceEnd
 		if i+1 < len(addresses) {
 			next = addresses[i+1]
 		}

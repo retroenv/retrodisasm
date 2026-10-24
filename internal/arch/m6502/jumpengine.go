@@ -25,13 +25,27 @@ func (ar *Arch6502) checkForJumpEngineExit(jumpAddress uint16, offsetInfo *offse
 	if instruction.Name() != cpu6502.JmpName || addressing != cpu6502.IndirectAddressing {
 		return nil
 	}
-	ar.followStackedIndirectCall(jumpAddress, offsetInfo)
-	return ar.checkForIndirectJumpEngine(jumpAddress, offsetInfo)
+	stackedCall := ar.followStackedIndirectCall(jumpAddress, offsetInfo)
+	if stackedCall && !stackedCallKeepsPointer(offsetInfo.Data) {
+		return nil
+	}
+	ar.recordCallbackUse(jumpAddress, offsetInfo)
+	return ar.checkForIndirectJumpEngine(jumpAddress, offsetInfo, stackedCall)
 }
 
-func (ar *Arch6502) checkForIndirectJumpEngine(jumpAddress uint16, offsetInfo *offset.DisasmOffset) error {
+func (ar *Arch6502) checkForIndirectJumpEngine(jumpAddress uint16, offsetInfo *offset.DisasmOffset,
+	stackedCall bool) error {
+
 	contextOffsets, contextAddresses := ar.jumpEngine.JumpContextInfo(jumpAddress, offsetInfo)
-	if ar.followSplitJumpTable(jumpAddress, offsetInfo, contextOffsets, contextAddresses) {
+	tableOffsets, tableAddresses := contextOffsets, contextAddresses
+	sourceEnd := jumpAddress
+	if stackedCall && len(tableOffsets) >= 8 {
+		// The return-address pushes do not change the table pointer.
+		tableOffsets = tableOffsets[:len(tableOffsets)-4]
+		tableAddresses = tableAddresses[:len(tableAddresses)-4]
+		sourceEnd -= 6
+	}
+	if ar.followSplitJumpTable(sourceEnd, offsetInfo, tableOffsets, tableAddresses) {
 		return nil
 	}
 	if size := ar.inlineCallDataSize(offsetInfo.Context); size != 0 {

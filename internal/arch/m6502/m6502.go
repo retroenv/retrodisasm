@@ -48,6 +48,8 @@ type codeEvidence interface {
 type disasm interface {
 	// AddAddressToParse adds an address to the list to be processed.
 	AddAddressToParse(address, context, from uint16, currentInstruction instruction.Instruction, isABranchDestination bool)
+	// AddInferredAddressToParse queues a weaker entry after ordinary code.
+	AddInferredAddressToParse(address, from uint16)
 	// Cart returns the loaded cartridge.
 	Cart() *cartridge.Cartridge
 	// ChangeAddressRangeToCodeAsData sets a range of code address to code as data types.
@@ -98,6 +100,10 @@ type Arch6502 struct {
 	// exploration supplies its entry points, also the interrupt handlers.
 	exploredEntries bool
 	tableHelpers    map[callTableKey]callTableHelper
+	callbackUses    set.Set[callbackPointer]
+	callbackStores  map[callbackPointer][]callbackTarget
+	callbackData    set.Set[callbackPointer]
+	callbackSources map[callbackTarget][]callbackPointer
 }
 
 // New returns a new 6502 architecture configuration.
@@ -172,6 +178,8 @@ func (ar *Arch6502) ProcessOffset(address uint16, offsetInfo *offset.DisasmOffse
 		}
 		offsetInfo.Code = fmt.Sprintf("%s %s", name, params)
 	}
+	ar.recordCallbackDataUse(offsetInfo)
+	ar.recordCallbackAssignment(pc, offsetInfo)
 
 	// Check for complementary branch sequences (BNE+BEQ, etc.) that create unconditional branches
 	// Record the pair for post-processing after all branch destinations are known

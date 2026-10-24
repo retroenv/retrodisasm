@@ -9,6 +9,7 @@ import (
 	"github.com/retroenv/retrodisasm/internal/instruction"
 	"github.com/retroenv/retrodisasm/internal/offset"
 	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/set"
 )
 
 // AddAddressToParse adds an address to the list to be processed if the address has not been processed yet.
@@ -63,6 +64,26 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 	} else {
 		dis.offsetsToParse = append(dis.offsetsToParse, address)
 	}
+}
+
+// AddInferredAddressToParse queues a weaker entry after ordinary code. The
+// entry and its paths must not split instructions that were already parsed.
+func (dis *Disasm) AddInferredAddressToParse(address, from uint16) {
+	if !dis.isValidCodeAddress(address) {
+		return
+	}
+	entry := inferredEntry{
+		address: address,
+		from:    from,
+	}
+	if dis.inferredEntriesAdded == nil {
+		dis.inferredEntriesAdded = set.New[inferredEntry]()
+	}
+	if dis.inferredEntriesAdded.Contains(entry) {
+		return
+	}
+	dis.inferredEntriesAdded.Add(entry)
+	dis.inferredEntries = append(dis.inferredEntries, entry)
 }
 
 // DeleteFunctionReturnToParse deletes a function return address from the list of addresses to parse.
@@ -215,6 +236,10 @@ func (dis *Disasm) isValidCodeAddress(address uint16) bool {
 
 // followExecutionFlow parses opcodes and follows the execution flow to parse all code.
 func (dis *Disasm) followExecutionFlow(ctx context.Context) error {
+	protected, speculative := dis.protectedOperands, dis.speculativeFlow
+	defer func() {
+		dis.protectedOperands, dis.speculativeFlow = protected, speculative
+	}()
 	for {
 		// Check for context cancellation
 		select {
@@ -356,9 +381,8 @@ func (dis *Disasm) isBranchDestination(address uint16) bool {
 	return dis.branchDestinations.Contains(address)
 }
 
-// addressToDisassemble returns the next address to disassemble, if there are no more addresses to parse,
-// -1 will be returned. Return address from function addresses have the lowest priority, to be able to
-// handle jump table functions correctly.
+// addressToDisassemble returns the next address, or -1 if no work remains.
+// Ordinary code, call continuations, and table entries precede inferred entries.
 func (dis *Disasm) addressToDisassemble() (int, error) {
 	for {
 		if len(dis.offsetsToParse) > 0 {
@@ -385,10 +409,43 @@ func (dis *Disasm) addressToDisassemble() (int, error) {
 		if err != nil {
 			return 0, fmt.Errorf("scanning for new jump engine entry: %w", err)
 		}
-		if !isEntry {
+		if !isEntry && !dis.promoteInferredEntry() {
 			return -1, nil
 		}
 	}
+}
+
+func (dis *Disasm) promoteInferredEntry() bool {
+	for len(dis.inferredEntries) > 0 {
+		entry := dis.inferredEntries[0]
+		dis.inferredEntries = dis.inferredEntries[1:]
+		if dis.offsetsParsed.Contains(entry.address) || dis.IsProtectedOperand(entry.address) {
+			continue
+		}
+		if _, _, owned := dis.findInstructionOwner(entry.address); owned {
+			continue
+		}
+		source := dis.mapper.OffsetInfo(entry.from)
+		if source == nil || source.Code == "" || source.IsType(program.CodeAsData) {
+			continue
+		}
+		if validator, ok := dis.arch.(inferredEntryValidator); ok && !validator.AllowInferredEntry(entry.address, entry.from) {
+			continue
+		}
+		dis.protectParsedOperands()
+		dis.speculativeFlow = true
+		dis.AddAddressToParse(entry.address, entry.address, entry.from, nil, true)
+		return true
+	}
+	return false
+}
+
+type inferredEntry struct {
+	address, from uint16
+}
+
+type inferredEntryValidator interface {
+	AllowInferredEntry(address, from uint16) bool
 }
 
 // explorationEntry is a branch destination and the address of the
