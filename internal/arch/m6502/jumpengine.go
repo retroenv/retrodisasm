@@ -31,6 +31,9 @@ func (ar *Arch6502) checkForJumpEngineExit(jumpAddress uint16, offsetInfo *offse
 		return nil
 	}
 	ar.recordCallbackUse(jumpAddress, offsetInfo)
+	if ar.followPreparedSplitTable(jumpAddress, offsetInfo) {
+		return nil
+	}
 	return ar.checkForIndirectJumpEngine(jumpAddress, offsetInfo, stackedStart)
 }
 
