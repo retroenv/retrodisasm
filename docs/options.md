@@ -272,6 +272,12 @@ bank IDs, and label names do not change these counts. A physical execution
 sample cannot confirm a specific CPU address. Thus, a view change alone does
 not set `Regressed`.
 
+Comparison also reports `AddedRawOverlaps` and `RemovedRawOverlaps`.
+These changes require review even when decoded coverage, warning counts,
+and output views stay the same. They show a change in raw instruction
+boundaries at sampled overlapping code. The starts remain raw code, so
+these changes alone do not set `Regressed` or increase decoded coverage.
+
 Indirect jump checks include both pointer reads. They use the NES CPU page
 wrap rule and the existing hardware access warnings. For example,
 `JMP ($428E)` on a mapper without expansion registers has an `unused-address`

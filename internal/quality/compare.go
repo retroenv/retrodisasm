@@ -15,6 +15,10 @@ type Comparison struct {
 	AddedConflicts   []int
 	RemovedConflicts []int
 
+	// Raw overlap changes require review. These starts remain raw code.
+	AddedRawOverlaps   []int
+	RemovedRawOverlaps []int
+
 	// These changes need review. They do not prove an error.
 	AddedUnobserved   []int
 	RemovedUnobserved []int
@@ -38,11 +42,13 @@ func (c Comparison) Regressed() bool {
 }
 
 // NeedsReview reports measured regressions, new warnings, changes in code
-// outside the sample, and output view changes. These changes do not prove an error.
+// outside the sample, raw overlaps, and output view changes. These changes
+// do not prove an error.
 func (c Comparison) NeedsReview() bool {
 	return c.Regressed() || len(c.AddedWarnings) != 0 || len(c.AddedUnobserved) != 0 ||
 		len(c.RemovedUnobserved) != 0 || len(c.LostUnobservedDecoded) != 0 || len(c.GainedUnobservedDecoded) != 0 ||
-		len(c.AddedCodeViews) != 0 || len(c.RemovedCodeViews) != 0
+		len(c.AddedCodeViews) != 0 || len(c.RemovedCodeViews) != 0 ||
+		len(c.AddedRawOverlaps) != 0 || len(c.RemovedRawOverlaps) != 0
 }
 
 // Compare requires the current measurement version and the same PRG size,
@@ -68,15 +74,17 @@ func Compare(before, after Coverage) (Comparison, error) {
 		return Comparison{}, errors.New("quality comparison requires the same execution sample")
 	}
 	return Comparison{
-		Gained:            difference(after.Decoded, before.Decoded),
-		Lost:              difference(before.Decoded, after.Decoded),
-		AddedMissing:      difference(after.Missing, before.Missing),
-		AddedConflicts:    difference(after.Conflicts, before.Conflicts),
-		RemovedConflicts:  difference(before.Conflicts, after.Conflicts),
-		AddedUnobserved:   difference(after.UnobservedLocations, before.UnobservedLocations),
-		RemovedUnobserved: difference(before.UnobservedLocations, after.UnobservedLocations),
-		AddedWarnings:     warningDifference(after.Warnings, before.Warnings),
-		RemovedWarnings:   warningDifference(before.Warnings, after.Warnings),
+		Gained:             difference(after.Decoded, before.Decoded),
+		Lost:               difference(before.Decoded, after.Decoded),
+		AddedMissing:       difference(after.Missing, before.Missing),
+		AddedConflicts:     difference(after.Conflicts, before.Conflicts),
+		RemovedConflicts:   difference(before.Conflicts, after.Conflicts),
+		AddedRawOverlaps:   difference(after.RawOverlaps, before.RawOverlaps),
+		RemovedRawOverlaps: difference(before.RawOverlaps, after.RawOverlaps),
+		AddedUnobserved:    difference(after.UnobservedLocations, before.UnobservedLocations),
+		RemovedUnobserved:  difference(before.UnobservedLocations, after.UnobservedLocations),
+		AddedWarnings:      warningDifference(after.Warnings, before.Warnings),
+		RemovedWarnings:    warningDifference(before.Warnings, after.Warnings),
 
 		GainedUnobservedDecoded: difference(after.UnobservedDecoded, before.UnobservedDecoded),
 		LostUnobservedDecoded:   difference(before.UnobservedDecoded, after.UnobservedDecoded),
