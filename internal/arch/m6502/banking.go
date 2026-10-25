@@ -101,11 +101,13 @@ type returnSite struct {
 	speculative bool
 }
 
-// functionExit keeps guessed returns and loop paths separate.
+// functionExit keeps return targets, guessed paths, and loop paths separate.
+// A nonzero continuation resumes the caller at that address.
 type functionExit struct {
-	state       mapper.Snapshot
-	path        branchPath
-	speculative bool
+	state        mapper.Snapshot
+	path         branchPath
+	speculative  bool
+	continuation uint16
 }
 
 // callSummary collects the callers of a function analysis and the mapper
@@ -146,7 +148,8 @@ type widenKey struct {
 type demandID int
 
 // dependency is a set of values that a function analysis must get from its
-// callers. The low byte holds mapper registers, the high byte CPU registers.
+// callers. The low byte holds mapper registers. The high byte holds CPU
+// registers and the JSR return-address request.
 type dependency uint16
 
 // mappingTrace collects the mapper writes for all states that share one CPU
@@ -212,13 +215,15 @@ type mappingExplorer struct {
 	hints            mapper.ExplorationHints
 	stopAtUnofficial bool
 
-	seen         map[flowLocation]registers
-	retiredCode  set.Set[callEntry]
-	traces       map[mapper.Mapping]*mappingTrace
-	pending      []flowWork
-	probes       map[callEntry]codeProbe // ROM and mapper state do not change during a probe
-	loopPaths    map[loopOrigin]*loopPaths
-	nextLoopPath branchPath
+	seen            map[flowLocation]registers
+	retiredCode     set.Set[callEntry]
+	traces          map[mapper.Mapping]*mappingTrace
+	pending         []flowWork
+	probes          map[callEntry]codeProbe // ROM and mapper state do not change during a probe
+	loopPaths       map[loopOrigin]*loopPaths
+	loopCursorPaths map[loopCursor]branchPath
+	localLoopPaths  map[branchPath]int
+	nextLoopPath    branchPath
 
 	views *mapper.ViewBuilder
 	marks map[callEntry]mapper.LocationKind // entries and calls of the static analysis
@@ -257,7 +262,7 @@ type mappingExplorer struct {
 	ramNeeds       map[uint16]ramInputs
 	ramVariants    map[callKey]int
 	cpuVariants    map[callKey]set.Set[cpuInputs]
-	ramHelpers     map[callEntry]codeProbe
+	ramHelpers     map[callEntry]ramHelperKind
 	retiredCallers map[uint16][]returnSite
 	limited        bool
 }
@@ -286,7 +291,7 @@ func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopA
 		needs:            make(map[uint16]dependency),
 		ramNeeds:         make(map[uint16]ramInputs),
 		ramVariants:      make(map[callKey]int),
-		ramHelpers:       make(map[callEntry]codeProbe),
+		ramHelpers:       make(map[callEntry]ramHelperKind),
 		retiredCallers:   make(map[uint16][]returnSite),
 	}
 }
@@ -670,6 +675,9 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 func (ex *mappingExplorer) followJumpTarget(loc, next flowLocation, regs registers, ins flowInstruction,
 	target uint16) {
 
+	if ins.op.Addressing == cpu6502.IndirectAddressing && ex.followInlineReturn(loc, target, regs) {
+		return
+	}
 	if target/windowSize != loc.pc/windowSize {
 		ex.jump(loc, target, regs)
 		return
@@ -680,6 +688,7 @@ func (ex *mappingExplorer) followJumpTarget(loc, next flowLocation, regs registe
 
 	next.pc = target
 	next.branch = true
+	next.path = ex.inlineLoopPath(loc, next, regs)
 	ex.enqueueFrom(loc, next, regs)
 }
 
@@ -710,6 +719,12 @@ func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, 
 			regs = ex.pollingLoopRegisters(loc, branch.pc, regs)
 		}
 
+		path := ex.inlineLoopPath(loc, branch, regs)
+		if path == branch.path {
+			path = ex.counterLoopPath(loc, branch, regs)
+		}
+
+		branch.path = path
 		ex.enqueueFrom(loc, branch, regs)
 	}
 
@@ -958,10 +973,24 @@ func (ex *mappingExplorer) ret(loc flowLocation, regs registers) {
 		regs.stack = regs.stack.pop().pop()
 	}
 
+	ex.recordReturn(loc, regs, 0)
+}
+
+func (ex *mappingExplorer) recordReturn(loc flowLocation, regs registers, continuation uint16) {
+	if loc.context == rootContext {
+		return
+	}
+	summary := ex.summaries[loc.context]
+	path := loc.path
+	if _, local := ex.localLoopPaths[path]; local {
+		path = 0
+	}
+
 	exit := functionExit{
-		state:       loc.state,
-		path:        loc.path,
-		speculative: loc.speculative,
+		state:        loc.state,
+		path:         path,
+		speculative:  loc.speculative,
+		continuation: continuation,
 	}
 	if previous, ok := summary.exits[exit]; ok {
 		regs = joinRegisters(previous, regs)
@@ -990,39 +1019,50 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit functionExit, regs reg
 	if site.tail {
 		returned := composeRegisters(site.registers, regs)
 		returned.stack = regs.stack.resolve(site.registers)
-		ex.ret(flowLocation{
+		loc := flowLocation{
 			context:     site.context,
 			path:        cmp.Or(exit.path, site.path),
 			state:       ex.mem.Compose(site.state, exit.state),
 			pc:          site.pc,
 			speculative: site.speculative || exit.speculative,
-		}, returned)
+		}
+		if exit.continuation != 0 {
+			ex.recordReturn(loc, returned, exit.continuation)
+		} else {
+			ex.ret(loc, returned)
+		}
 
 		return
 	}
-	state := ex.mem.ForgetGuesses(ex.mem.Compose(site.state, exit.state), site.pc)
-	ex.addReturnStop(site, state)
-	kind := ex.returnKind(site, state)
-	if kind == mapper.SpeculativeLocation && !ex.plausibleCode(state, site.pc) {
+	pc := cmp.Or(exit.continuation, site.pc)
+	state := ex.mem.ForgetGuesses(ex.mem.Compose(site.state, exit.state), pc)
+	if pc != site.pc {
+		ex.stopInlineCall(site)
+	} else {
+		ex.addReturnStop(site, state)
+	}
+
+	kind := ex.returnKind(site, state, pc)
+	if kind == mapper.SpeculativeLocation && !ex.plausibleCode(state, pc) {
 		return
 	}
 	loc := flowLocation{
 		context:     site.context,
 		path:        cmp.Or(exit.path, site.path),
 		state:       state,
-		pc:          site.pc,
+		pc:          pc,
 		speculative: site.speculative || exit.speculative,
 	}
-	ex.markFlow(loc, site.pc, kind)
+	ex.markFlow(loc, pc, kind)
 	ex.enqueue(loc, composeRegisters(site.registers, regs))
 }
 
 // returnKind marks a new return bank as speculative when the caller's bank
 // was a guess. The initial code probe did not check this bank's continuation.
-func (ex *mappingExplorer) returnKind(site returnSite, state mapper.Snapshot) mapper.LocationKind {
+func (ex *mappingExplorer) returnKind(site returnSite, state mapper.Snapshot, pc uint16) mapper.LocationKind {
 	before := ex.views.Mapping(site.state)
 	after := ex.views.Mapping(state)
-	window := site.pc / windowSize
+	window := pc / windowSize
 	if after[window] < 0 || before[window] == after[window] {
 		return mapper.EntryLocation
 	}

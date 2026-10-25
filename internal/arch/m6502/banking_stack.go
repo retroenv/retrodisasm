@@ -5,7 +5,9 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-// stackConstants holds up to eight local saves. Unknown marks an overflow,
+const returnAddressInput dependency = 1 << 11
+
+// stackConstants holds up to eight stack bytes. Unknown marks an overflow,
 // underflow, direct stack write, or stack-pointer change. Later pushes can
 // still provide known values, but a return cannot preserve the caller's saves.
 type stackConstants struct {
@@ -23,6 +25,9 @@ func (ex *mappingExplorer) followReturn(loc flowLocation, regs registers) {
 		return
 	}
 	regs.stack = regs.stack.pop().pop()
+	if ex.followInlineReturn(loc, target, regs) {
+		return
+	}
 	if !ex.isExecutable(target) {
 		return
 	}
@@ -31,7 +36,7 @@ func (ex *mappingExplorer) followReturn(loc flowLocation, regs registers) {
 }
 
 func (ex *mappingExplorer) callStack(key callKey, site returnSite) callKey {
-	if site.inlineSize != 0 {
+	if !site.tail && (site.inlineSize != 0 || key.inputs&returnAddressInput != 0) {
 		address := site.pc - site.inlineSize - 1
 		key.registers.stack = key.registers.stack.push(fullyKnown(byte(address >> 8))).push(fullyKnown(byte(address)))
 		key.returnPC = site.pc
@@ -42,6 +47,64 @@ func (ex *mappingExplorer) callStack(key callKey, site returnSite) callKey {
 	}
 
 	return key
+}
+
+// returnStackInputs requests the JSR return bytes when a pull reaches them.
+// An unknown stack pointer cannot identify these bytes.
+func (ex *mappingExplorer) returnStackInputs(work flowWork, ins flowInstruction) dependency {
+	loc := work.location
+	stack := work.registers.stack
+	if loc.context == rootContext || stack.depth != 0 || stack.unknown {
+		return 0
+	}
+	if ins.op.Instruction.Name != cpu6502.PlaName && ins.op.Instruction.Name != cpu6502.PlpName {
+		return 0
+	}
+	summary := ex.summaries[loc.context]
+	if summary.returnPC != 0 {
+		return 0
+	}
+
+	return returnAddressInput &^ ex.needs[summary.entry]
+}
+
+// followInlineReturn resumes the caller when a helper has removed its JSR
+// frame and jumps through a known pointer or returns through local pushes.
+func (ex *mappingExplorer) followInlineReturn(loc flowLocation, target uint16, regs registers) bool {
+	if !ex.consumedReturnAddress(loc, regs) {
+		return false
+	}
+	if ex.isExecutable(target) {
+		ex.recordReturn(loc, regs, target)
+	}
+
+	return true
+}
+
+func (ex *mappingExplorer) consumedReturnAddress(loc flowLocation, regs registers) bool {
+	return loc.context != rootContext && regs.stack.depth == 0 && !regs.stack.unknown &&
+		ex.summaries[loc.context].returnPC != 0
+}
+
+func (ex *mappingExplorer) tailReturnInputs(site returnSite, needs dependency) dependency {
+	if site.context == rootContext || site.registers.stack.unknown || needs&returnAddressInput == 0 {
+		return 0
+	}
+	if ex.summaries[site.context].returnPC != 0 {
+		return 0
+	}
+
+	return returnAddressInput
+}
+
+func (ex *mappingExplorer) stopInlineCall(site returnSite) {
+	address := site.pc - site.inlineSize - 3
+	ex.trace(site.state).stops.Add(address)
+	ex.addStop(flowLocation{
+		context: site.context,
+		state:   site.state,
+		pc:      address,
+	}, prgWindows)
 }
 
 // applyStack tracks local saves. JSR uses a separate stack. Jump targets

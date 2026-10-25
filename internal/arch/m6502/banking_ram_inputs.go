@@ -25,6 +25,8 @@ func (ex *mappingExplorer) requireInputs(work flowWork, ins flowInstruction) boo
 	regs := work.registers
 	needs := ins.indirectCPUDepends(ex.mem, loc.state, regs) | ins.mapperIndexInputs(ex.mem, regs)
 	needs |= mapperDependency(ex.stackBankInputs(work, ins))
+	needs |= ex.returnStackInputs(work, ins)
+	needs |= ex.helperCPUInputs(work, ins)
 	if needs != 0 {
 		ex.depend(work.location.context, needs)
 		return true
@@ -60,7 +62,7 @@ func (ex *mappingExplorer) stackBankInputs(work flowWork, ins flowInstruction) u
 	return ex.mem.BoundReadRegisters(loc.state, loc.pc-1) &^ uint8(ex.needs[entry])
 }
 
-// functionRAMInputs requests indirect addresses and the reads of short bank
+// functionRAMInputs requests indirect addresses and the reads of short RAM
 // helpers. General RAM reads create too many variants of large functions.
 // A nested helper can still request an input through any caller.
 func (ex *mappingExplorer) functionRAMInputs(loc flowLocation, ins flowInstruction, regs registers) ramInputs {
@@ -73,49 +75,93 @@ func (ex *mappingExplorer) functionRAMInputs(loc flowLocation, ins flowInstructi
 		return needs
 	}
 
+	if ex.ramInputHelper(loc) != 0 {
+		return needs
+	}
+	return ramInputs{}
+}
+
+func (ex *mappingExplorer) ramInputHelper(loc flowLocation) ramHelperKind {
 	entry := callEntry{
 		state: loc.state,
 		pc:    ex.summaries[loc.context].entry,
 	}
 	helper, checked := ex.ramHelpers[entry]
 	if !checked {
-		helper = codeProbe(ex.isRAMBankHelper(entry))
+		helper = ex.ramInputKind(entry)
 		ex.ramHelpers[entry] = helper
 	}
 
-	if helper {
-		return needs
-	}
-	return ramInputs{}
+	return helper
 }
 
-// isRAMBankHelper checks a straight-line helper with a mapper store and a return or jump.
-func (ex *mappingExplorer) isRAMBankHelper(entry callEntry) bool {
-	store := false
+// ramInputKind checks short mapper stores and RAM word arithmetic.
+// Calls and backward branches stop the check. Forward targets must precede its return.
+func (ex *mappingExplorer) ramInputKind(entry callEntry) ramHelperKind {
+	var evidence helperStoreEvidence
+	lastTarget := entry.pc
+	branched := false
 	for range 32 {
 		ins, ok := readFlowInstruction(ex.mem, entry.state, entry.pc)
 		if !ok || ins.op.Instruction.Unofficial {
-			return false
+			return 0
 		}
 		switch ins.op.Instruction.Name {
 		case cpu6502.RtsName, cpu6502.JmpName:
-			return store
+			if entry.pc < lastTarget {
+				return 0
+			}
+			return evidence.kind(branched)
+
 		case cpu6502.JsrName, cpu6502.BrkName, cpu6502.RtiName:
-			return false
+			return 0
 		}
 
 		if ins.op.Addressing == cpu6502.RelativeAddressing {
-			return false
+			branched = true
+			next := entry.pc + uint16(ins.size)
+			target := next + uint16(int16(int8(ins.operand)))
+			if target < next {
+				return 0
+			}
+			lastTarget = max(lastTarget, target)
 		}
-		if ins.op.WritesMemory(cpu6502.MemoryWriteInstructions) && ins.operand >= prgStartAddress {
-			_, handled := ex.mem.Write(entry.state, ins.operand, 0)
-			store = store || handled
-		}
+
+		evidence.observe(ex.mem, entry.state, ins)
 
 		entry.pc += uint16(ins.size)
 	}
 
-	return false
+	return 0
+}
+
+// helperCPUInputs requests values that RAM word arithmetic would otherwise lose.
+func (ex *mappingExplorer) helperCPUInputs(work flowWork, ins flowInstruction) dependency {
+	if work.location.context == rootContext || ex.ramInputHelper(work.location)&wordInputHelper == 0 {
+		return 0
+	}
+	var value knownByte
+	switch ins.op.Instruction.Name {
+	case cpu6502.AdcName, cpu6502.SbcName, cpu6502.AndName, cpu6502.OraName, cpu6502.EorName:
+		value = work.registers.a
+
+	case cpu6502.AslName, cpu6502.LsrName, cpu6502.RolName, cpu6502.RorName:
+		if ins.op.Addressing != cpu6502.AccumulatorAddressing {
+			return 0
+		}
+		value = work.registers.a
+
+	case cpu6502.InxName, cpu6502.DexName:
+		value = work.registers.x
+
+	case cpu6502.InyName, cpu6502.DeyName:
+		value = work.registers.y
+	}
+
+	if value.from == noEntry {
+		return 0
+	}
+	return cpuDependency(value.from)
 }
 
 // callRegisters supplies only the inputs that the function has requested.
@@ -126,6 +172,7 @@ func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (regist
 	missing |= mapperDependency(site.state.Inherited() & uint8(needs))
 	if site.tail {
 		regs.stack = site.registers.stack
+		missing |= ex.tailReturnInputs(site, needs)
 		for _, value := range regs.stack.values[:regs.stack.depth] {
 			if value.from != noEntry {
 				missing |= cpuDependency(value.from)

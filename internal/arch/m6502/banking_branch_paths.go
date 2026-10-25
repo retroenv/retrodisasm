@@ -103,4 +103,16 @@ func (ex *mappingExplorer) retireLoopPaths() {
 			delete(ex.loopPaths, origin)
 		}
 	}
+
+	for cursor := range ex.loopCursorPaths {
+		if !ex.currentInputs(cursor.origin.context) {
+			delete(ex.loopCursorPaths, cursor)
+		}
+	}
+
+	for path, context := range ex.localLoopPaths {
+		if !ex.currentInputs(context) {
+			delete(ex.localLoopPaths, path)
+		}
+	}
 }

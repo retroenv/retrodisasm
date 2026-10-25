@@ -135,7 +135,8 @@ access because the analysis does not track PPU A12.
 
 The analysis uses known pointers and indexes for `(zero-page,X)` and
 `(zero-page),Y` memory accesses, including address wrap. A function requests
-caller RAM values for indirect addresses and short bank helpers. Its return
+caller RAM values for indirect addresses, short bank helpers, and RAM word
+arithmetic. Its return
 supplies the values that it wrote and keeps caller values that it did not
 change. Equal memory blocks share storage between analysis states. An
 unrelated store does not discard a tracked value. An indexed write with an
@@ -155,11 +156,23 @@ The RAM input addresses and unrequested CPU register references are kept.
 This limit prevents many CPU and RAM input combinations from exhausting the
 exploration state budget.
 
-The analysis also tracks up to eight local stack saves. A `PHA` and `PLA`
+The analysis also tracks up to eight stack bytes. A `PHA` and `PLA`
 pair can keep a bank number while a helper selects the mapper register.
 Each call has a separate stack. A balanced return keeps the caller's saves.
 A stack-pointer change, stack overflow or underflow, or possible stack write
 discards this information. Processor-status bytes have unknown values.
+
+A helper that pulls its JSR frame requests the return address from its
+callers. The analysis keeps these call sites separate. When the helper
+consumes that frame and uses an indirect jump or RTS, the caller continues
+at the computed address. This also follows code after variable inline data.
+Reader loops keep known ROM read positions separate under the normal
+exploration budget. Repeated positions merge. An unknown stack pointer does
+not supply a return address.
+
+Indexed RAM store loops can keep known X or Y counters through nested calls.
+Each loop origin admits up to 16 index values. Other values use a shared path.
+These local loop paths do not replace the caller's path after a return.
 
 An indirect jump alone does not identify an inline jump table. A short
 dispatcher must remove the return address before bytes after its calls can

@@ -1,0 +1,61 @@
+package m6502
+
+import (
+	"github.com/retroenv/retrodisasm/internal/mapper"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+)
+
+type ramHelperKind uint8
+
+const (
+	bankInputHelper ramHelperKind = 1 << iota
+	wordInputHelper
+)
+
+type helperStoreEvidence struct {
+	written    ramInputs
+	bank       bool
+	word       bool
+	arithmetic bool
+}
+
+func (evidence *helperStoreEvidence) kind(branched bool) ramHelperKind {
+	var kind ramHelperKind
+	if evidence.bank && !branched {
+		kind |= bankInputHelper
+	}
+
+	if evidence.word && evidence.arithmetic {
+		kind |= wordInputHelper
+	}
+
+	return kind
+}
+
+func (evidence *helperStoreEvidence) observe(mem *mapper.Mapper, state mapper.Snapshot, ins flowInstruction) {
+	if ins.op.Instruction.Name == cpu6502.AdcName || ins.op.Instruction.Name == cpu6502.SbcName {
+		evidence.arithmetic = true
+	}
+
+	if !ins.writesRAM() {
+		return
+	}
+	evidence.bank = evidence.bank || mem.IsRegister(ins.operand)
+	address, access := mem.RAM(state, ins.operand)
+	if access&mapper.RAMWrite == 0 {
+		return
+	}
+
+	previous := address&0xff00 | uint16(byte(address-1))
+	next := address&0xff00 | uint16(byte(address+1))
+	evidence.word = evidence.word || evidence.written.contains(previous) || evidence.written.contains(next)
+	if address > 0 {
+		evidence.word = evidence.word || evidence.written.contains(address-1)
+	}
+
+	if address+1 < ramAddressCount {
+		evidence.word = evidence.word || evidence.written.contains(address+1)
+	}
+
+	evidence.written.add(address)
+}

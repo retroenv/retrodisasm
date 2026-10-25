@@ -246,7 +246,9 @@ func TestRAMBankHelperBounds(t *testing.T) {
 		want   bool
 	}{
 		{name: "straight line", prefix: []byte{0xa5, 0x10}, want: true},
-		{name: "branch", prefix: []byte{0xd0, 0}},
+		{name: "forward branch", prefix: []byte{0xd0, 0}},
+		{name: "backward branch", prefix: []byte{0xd0, 0xfe}},
+		{name: "branch past return", prefix: []byte{0xd0, 0x30}},
 		{name: "nested call", prefix: []byte{0x20, 0, 0xe2}},
 		{name: "jump", prefix: []byte{0x4c, 0, 0xe2}},
 		{name: "unofficial", prefix: []byte{0x1a}},
@@ -260,10 +262,10 @@ func TestRAMBankHelperBounds(t *testing.T) {
 			}
 			copy(cart.PRG[0xe100:], append(test.prefix, 0x8d, 0, 0xa0, 0x60))
 			mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-			assert.Equal(t, test.want, ex.isRAMBankHelper(callEntry{
+			assert.Equal(t, test.want, ex.ramInputKind(callEntry{
 				state: mem.Snapshot(),
 				pc:    0xe100,
-			}))
+			}) != 0)
 		})
 	}
 }
