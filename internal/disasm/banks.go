@@ -764,8 +764,8 @@ func convertOriginLabels(bank *program.PRGBank) {
 	}
 }
 
-// splitLabeledRecords splits records that contain a label in their middle into
-// single byte records.
+// splitLabeledRecords splits records at interior labels. An overlapping
+// record keeps its own encoding.
 func splitLabeledRecords(bank *program.PRGBank) {
 	for i, info := range bank.Offsets {
 		end := i + len(info.Data)
@@ -775,9 +775,15 @@ func splitLabeledRecords(bank *program.PRGBank) {
 				continue
 			}
 
-			for k, value := range info.Data {
+			for k := 0; k < len(info.Data); k++ {
 				record := &bank.Offsets[i+k]
-				record.Data = []byte{value}
+				if k != 0 && len(record.Data) != 0 {
+					// Keep an overlapping record and all bytes that it owns.
+					k += len(record.Data) - 1
+					continue
+				}
+
+				record.Data = []byte{info.Data[k]}
 				record.Type = program.CodeAsData | program.DataOffset
 				record.Code = ""
 			}

@@ -38,6 +38,43 @@ func TestMergerTakesCodeFromOwnedViews(t *testing.T) {
 	assert.Equal(t, "Other", result.PRG[1].Offsets[1].Label)
 }
 
+func TestSplitLabelsKeepsOverlappingRecords(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		data  []byte
+		owned int
+	}{
+		{name: "word pointers", data: []byte{0x25, 0x81, 0x90}, owned: 2},
+		{name: "long raw record", data: []byte{0x25, 0x81, 0x90, 0xaa, 0xbb}, owned: 5},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			bank := mergeBank(0, 0x8000, 0, test.data)
+			bank.Offsets[0].Data = test.data[:test.owned]
+			if test.owned == 2 {
+				bank.Offsets[0].Code = ".word $8125"
+				bank.Offsets[0].Type = program.FunctionReference
+			}
+
+			bank.Offsets[1].Data = test.data[1:3]
+			bank.Offsets[1].Code = ".word $9081"
+			bank.Offsets[1].Type = program.FunctionReference
+			bank.Offsets[1].Label = "Child"
+			for i := 2; i < len(test.data); i++ {
+				bank.Offsets[i].Data = nil
+			}
+
+			splitLabeledRecords(bank)
+			assert.Equal(t, test.data[:1], bank.Offsets[0].Data)
+			assert.Equal(t, test.data[1:3], bank.Offsets[1].Data)
+			assert.Equal(t, ".word $9081", bank.Offsets[1].Code)
+			assert.Empty(t, bank.Offsets[2].Data)
+			for i := 3; i < len(test.data); i++ {
+				assert.Equal(t, test.data[i:i+1], bank.Offsets[i].Data)
+			}
+		})
+	}
+}
+
 func TestMergerKeepsInstructionWithImportedOperandLabels(t *testing.T) {
 	data := []byte{0xad, 0, 0x20}
 	first := mergeProgram(
