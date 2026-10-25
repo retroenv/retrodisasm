@@ -29,6 +29,63 @@ func TestUnexploredDirectCallCanEnterUnofficialOpcode(t *testing.T) {
 	assert.Equal(t, "lda #$02", dis.mapper.OffsetInfo(0xe201).Code)
 }
 
+func TestInferredCallDoesNotTraceErasedROMTail(t *testing.T) {
+	for _, kind := range []string{
+		"guessed", "target code", "caller code", "target execution", "caller execution", "target exploration", "caller exploration",
+	} {
+		t.Run(kind, func(t *testing.T) {
+			cart := &cartridge.Cartridge{
+				Mapper: 9,
+				PRG:    make([]byte, 0x10000),
+			}
+			for i := 0xe200; i < 0xfffa; i++ {
+				cart.PRG[i] = 0xff
+			}
+			cart.PRG[0xe000] = 0x60
+			copy(cart.PRG[0xe100:], []byte{0x20, 0, 0xe2, 0x60})
+			copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+			dis.explorationComplete = true
+			dis.explored = set.New[uint64]()
+			dis.knownExplored = set.New[uint64]()
+			switch kind {
+			case "target code":
+				dis.mapper.OffsetInfo(0xe200).CodeHint = program.CodeOffset
+			case "caller code":
+				dis.mapper.OffsetInfo(0xe100).CodeHint = program.CodeOffset
+
+			case "target execution":
+				dis.executed = &executedCode{
+					opcodes: set.NewFromSlice([]int{0xe200}),
+				}
+
+			case "caller execution":
+				dis.executed = &executedCode{
+					opcodes: set.NewFromSlice([]int{0xe100}),
+				}
+
+			case "target exploration":
+				dis.explored.Add(codeKey(0xe200, 0xe200))
+				dis.knownExplored.Add(codeKey(0xe200, 0xe200))
+
+			case "caller exploration":
+				dis.explored.Add(codeKey(0xe100, 0xe100))
+				dis.knownExplored.Add(codeKey(0xe100, 0xe100))
+			}
+
+			assert.NoError(t, dis.followSpeculativeCode(t.Context(), []uint16{0xe100}))
+			if kind == "caller exploration" {
+				// Flow tracing stops at an explored call without a recorded target.
+				// The entry guard must still accept the caller evidence.
+				validator := dis.arch.(inferredEntryValidator)
+				assert.True(t, validator.AllowInferredEntry(0xe200, 0xe100))
+				return
+			}
+			assert.Equal(t, kind != "guessed", dis.mapper.OffsetInfo(0xe200).IsType(program.CodeAsData))
+		})
+	}
+}
+
 func TestUnexploredCallKeepsSequentialOperand(t *testing.T) {
 	for _, hinted := range []bool{false, true} {
 		cart := &cartridge.Cartridge{

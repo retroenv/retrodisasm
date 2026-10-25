@@ -35,19 +35,28 @@ func (ar *Arch6502) AllowInferredEntry(address, from uint16) bool {
 }
 
 func (ar *Arch6502) allowInferredOpcode(address, from uint16) bool {
-	ins := cpu6502.Opcodes[ar.mapper.ReadMemory(address)].Instruction
+	value := ar.mapper.ReadMemory(address)
+	ins := cpu6502.Opcodes[value].Instruction
 	if ins == nil || !ins.Unofficial && ins.Name != cpu6502.KilName {
 		return true
 	}
 	if ar.mapper.OffsetInfo(address).CodeHint == program.CodeOffset {
 		return true
 	}
-	if directTransferTarget(ar.mapper.OffsetInfo(from), from, address) {
+	checker, known := ar.dis.(codeEvidence)
+	if known && (checker.IsExecutedOpcode(address) || checker.IsExploredOpcode(address)) {
 		return true
 	}
-	checker, known := ar.dis.(codeEvidence)
+	source := ar.mapper.OffsetInfo(from)
+	if !directTransferTarget(source, from, address) {
+		return false
+	}
+	if value != 0xff || !ar.looksErasedTail(address) {
+		return true
+	}
 
-	return known && (checker.IsExecutedOpcode(address) || checker.IsExploredOpcode(address))
+	return source.CodeHint == program.CodeOffset ||
+		known && (checker.IsExecutedOpcode(from) || checker.IsExploredOpcode(from))
 }
 
 func (ar *Arch6502) recordCallbackDataUse(info *offset.DisasmOffset) {
