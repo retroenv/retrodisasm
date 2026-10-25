@@ -11,6 +11,24 @@ import (
 	"github.com/retroenv/retrogolib/set"
 )
 
+func TestUnexploredDirectCallCanEnterUnofficialOpcode(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	cart.PRG[0xe000] = 0x60
+	copy(cart.PRG[0xe100:], []byte{0x20, 0, 0xe2, 0x60})
+	copy(cart.PRG[0xe200:], []byte{0x1a, 0xa9, 2, 0x60})
+	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis.explorationComplete = true
+	dis.explored = set.New[uint64]()
+	dis.knownExplored = set.New[uint64]()
+	assert.NoError(t, dis.followSpeculativeCode(t.Context(), []uint16{0xe100}))
+	assert.True(t, dis.mapper.OffsetInfo(0xe200).IsType(program.CodeAsData))
+	assert.Equal(t, "lda #$02", dis.mapper.OffsetInfo(0xe201).Code)
+}
+
 func TestUnexploredCallKeepsSequentialOperand(t *testing.T) {
 	for _, hinted := range []bool{false, true} {
 		cart := &cartridge.Cartridge{

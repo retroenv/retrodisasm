@@ -15,7 +15,7 @@ import (
 // excludes pointer bytes also used for indirect data access. A shared scratch
 // pointer does not connect assignments in separate contexts.
 func (ar *Arch6502) AllowInferredEntry(address, from uint16) bool {
-	if !ar.allowInferredOpcode(address) {
+	if !ar.allowInferredOpcode(address, from) {
 		return false
 	}
 	pointers, found := ar.callbackSources[callbackTarget{
@@ -34,12 +34,15 @@ func (ar *Arch6502) AllowInferredEntry(address, from uint16) bool {
 	return false
 }
 
-func (ar *Arch6502) allowInferredOpcode(address uint16) bool {
+func (ar *Arch6502) allowInferredOpcode(address, from uint16) bool {
 	ins := cpu6502.Opcodes[ar.mapper.ReadMemory(address)].Instruction
 	if ins == nil || !ins.Unofficial && ins.Name != cpu6502.KilName {
 		return true
 	}
 	if ar.mapper.OffsetInfo(address).CodeHint == program.CodeOffset {
+		return true
+	}
+	if directTransferTarget(ar.mapper.OffsetInfo(from), from, address) {
 		return true
 	}
 	checker, known := ar.dis.(codeEvidence)
