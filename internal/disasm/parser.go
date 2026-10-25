@@ -30,6 +30,9 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 	if !dis.isValidCodeAddress(address) {
 		return
 	}
+	if !dis.followsInferredTable(address, from, currentInstruction, isABranchDestination) {
+		return
+	}
 	offsetInfo := dis.mapper.OffsetInfo(address)
 	dis.releaseExecutedOperand(address)
 	setOffsetContext(offsetInfo, address, context, currentInstruction, isABranchDestination)
@@ -182,6 +185,22 @@ func (dis *Disasm) followsExploredFlow(address, from uint16, current instruction
 func (dis *Disasm) needsInferredTarget(address, from uint16) bool {
 	validator, ok := dis.arch.(inferredEntryValidator)
 	return ok && !validator.AllowInferredEntry(address, from)
+}
+
+// followsInferredTable checks guessed table destinations before they can
+// claim instruction bytes. A known table keeps its normal entry rules.
+func (dis *Disasm) followsInferredTable(address, from uint16, current instruction.Instruction, branch bool) bool {
+	if !dis.speculativeFlow || !branch || current != nil {
+		return true
+	}
+	source := dis.mapper.OffsetInfo(from)
+	// A promoted code transfer also has no current instruction.
+	if source == nil || source.Code != "" {
+		return true
+	}
+	validator, ok := dis.arch.(speculativeTableValidator)
+
+	return !ok || validator.AllowSpeculativeTableEntry(address)
 }
 
 // addUnmappedExplorationEntry requests a bank before address validation can
@@ -501,6 +520,10 @@ type inferredEntry struct {
 
 type inferredEntryValidator interface {
 	AllowInferredEntry(address, from uint16) bool
+}
+
+type speculativeTableValidator interface {
+	AllowSpeculativeTableEntry(address uint16) bool
 }
 
 // explorationEntry is a branch destination and the address of the

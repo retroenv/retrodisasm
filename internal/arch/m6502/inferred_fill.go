@@ -1,8 +1,25 @@
 package m6502
 
-import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+import (
+	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+)
 
 const minErasedTail = 0x100
+
+// AllowSpeculativeTableEntry requires code evidence when a guessed table
+// points into an erased ROM tail. Other table entries keep their normal rules.
+func (ar *Arch6502) AllowSpeculativeTableEntry(address uint16) bool {
+	if ar.mapper.ReadMemory(address) != 0xff || !ar.looksErasedTail(address) {
+		return true
+	}
+	if ar.mapper.OffsetInfo(address).CodeHint == program.CodeOffset {
+		return true
+	}
+	checker, known := ar.dis.(codeEvidence)
+
+	return known && (checker.IsExecutedOpcode(address) || checker.IsExploredOpcode(address))
+}
 
 // looksErasedTail reports a uniform $FF tail of at least one CPU page.
 // The scan stops at a CPU window boundary or the interrupt vectors.

@@ -104,6 +104,11 @@ Earlier speculative entries fill gaps after the current speculative paths.
 They do not make current known entries speculative or split instructions
 that current guesses reached. They do not seed more exploration rounds.
 
+A guessed table pointer does not establish code in a uniform `$FF` tail of
+at least 256 bytes. The scan ends at the next 8 KiB CPU window or the interrupt
+vectors. Configured code, explored instructions, and executed instruction
+starts take priority. Other unofficial opcodes keep their normal entry rules.
+
 An indexed ROM read can mark a byte as data before the output parser reaches
 it as code. An explored instruction takes priority over this inferred data.
 The evidence must match both the physical ROM offset and the CPU address.
