@@ -27,9 +27,9 @@ func (dis *Disasm) processJumpDestinations() {
 
 			// reference can be a function address of a jump engine
 			if offsetInfo.IsType(program.CodeOffset) {
-				// A table reference can remain after a code trace. It must
-				// not replace the instruction's operand.
-				if !bankRef.Table {
+				// A reference can outlive its instruction or come from a table.
+				// Neither case can create or replace an instruction here.
+				if !bankRef.Table && offsetInfo.Code != "" {
 					offsetInfo.Code = dis.arch.FormatBranchReference(offsetInfo, name)
 				}
 

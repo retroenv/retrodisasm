@@ -4,11 +4,44 @@ package mapper
 import (
 	"testing"
 
+	"github.com/retroenv/retrodisasm/internal/offset"
 	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
+
+func TestProgramOffsetIgnoresStaleBranchReferences(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		kind program.OffsetType
+		data []byte
+		code string
+		want string
+	}{
+		{name: "operand", kind: program.CodeOffset},
+		{name: "data byte", kind: program.DataOffset, data: []byte{0xc3}},
+		{name: "raw instruction", kind: program.CodeAsData, data: []byte{0x4c, 0, 0x80}},
+		{name: "pointer", kind: program.FunctionReference, data: []byte{0, 0x81}, want: ".word target"},
+		{name: "instruction", kind: program.CodeOffset, data: []byte{0x20, 0, 0x81}, code: "jsr", want: "jsr target"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			mem := &Mapper{dis: &mockDisasm{}}
+			source := &offset.DisasmOffset{
+				Offset: program.Offset{
+					Type: test.kind,
+					Data: test.data,
+					Code: test.code,
+				},
+				BranchingTo: "target",
+			}
+			converted, err := mem.getProgramOffset(0x8000, source)
+			assert.NoError(t, err)
+			assert.Equal(t, test.want, converted.Code)
+			assert.Equal(t, test.data, converted.Data)
+		})
+	}
+}
 
 //nolint:funlen // test functions can be long
 func TestClassifyRemainingAsData(t *testing.T) {

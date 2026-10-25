@@ -92,7 +92,8 @@ func (m *Mapper) getProgramOffset(address uint16, offsetInfo *offset.DisasmOffse
 	programOffset := offsetInfo.Offset
 	programOffset.Address = address
 
-	if offsetInfo.BranchingTo != "" {
+	// A stale reference must not turn raw bytes or an operand into code.
+	if offsetInfo.BranchingTo != "" && offsetInfo.Code != "" {
 		programOffset.Code = fmt.Sprintf("%s %s", offsetInfo.Code, offsetInfo.BranchingTo)
 	}
 

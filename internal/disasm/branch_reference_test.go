@@ -5,6 +5,7 @@ import (
 
 	"github.com/retroenv/retrodisasm/internal/assembler"
 	"github.com/retroenv/retrodisasm/internal/options"
+	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
@@ -35,5 +36,34 @@ func TestTableReferenceDoesNotReplaceInstructionOperand(t *testing.T) {
 			assert.Equal(t, test.want, app.PRG[0].Offsets[0].Code)
 			assert.Equal(t, test.code[:2], app.PRG[0].Offsets[0].Data)
 		})
+	}
+}
+
+func TestStaleBranchReferenceDoesNotCreateInstruction(t *testing.T) {
+	for _, operand := range []bool{false, true} {
+		cart := &cartridge.Cartridge{
+			PRG: make([]byte, 0x8000),
+			CHR: make([]byte, 0x2000),
+		}
+		code := make([]byte, 0x11)
+		copy(code, []byte{0x20, 0x10, 0x80, 0x60})
+		code[0x10] = 0x60
+		dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, code)
+		assert.NoError(t, dis.followExecutionFlow(t.Context()))
+		source := dis.mapper.OffsetInfo(0x8000)
+		source.Code = ""
+		if operand {
+			source.Data = nil
+			source.Opcode = nil
+		} else {
+			source.SetType(program.CodeAsData)
+		}
+
+		dis.processJumpDestinations()
+		assert.Empty(t, source.Code)
+		assert.Empty(t, source.BranchingTo)
+		if !operand {
+			assert.Equal(t, code[:3], source.Data)
+		}
 	}
 }
