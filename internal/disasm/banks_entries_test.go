@@ -119,6 +119,64 @@ func TestMappingRoundKeepsKnownInstructionEvidence(t *testing.T) {
 	assert.Empty(t, view.Retained)
 }
 
+func TestExternalCallKeepsMappedEntryOperands(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	copy(cart.PRG[0xe000:], []byte{0xa9, 0xea, 0x60})
+	copy(cart.PRG[0xfffc:], []byte{0, 0xc0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	view := mapper.View{
+		Bank:      7,
+		Origin:    0xe000,
+		State:     dis.mapper.PowerOn(),
+		Mapping:   dis.mapper.Mapping(dis.mapper.PowerOn()),
+		Entries:   []uint16{0xe000},
+		Calls:     []uint16{0xe001},
+		Code:      []uint16{0xe000, 0xe001, 0xe002},
+		KnownCode: []uint16{0xe000, 0xe001, 0xe002},
+	}
+	index := newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
+	next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
+	assert.NoError(t, err)
+	app, err := next.analyze(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "lda #$EA", app.PRG[7].Offsets[0].Code)
+	assert.Equal(t, "", app.PRG[7].Offsets[1].Code)
+	assert.False(t, next.branchDestinations.Contains(0xe001))
+}
+
+func TestExternalCallsKeepEarlierReturnOperands(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	copy(cart.PRG[0xe000:], []byte{0x20, 0x20, 0xe0, 0xa9, 0xea, 0x60})
+	copy(cart.PRG[0xe010:], []byte{0xa2, 0x42, 0x60})
+	cart.PRG[0xe020] = 0x60
+	copy(cart.PRG[0xfffc:], []byte{0, 0xc0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	view := mapper.View{
+		Bank:      7,
+		Origin:    0xe000,
+		State:     dis.mapper.PowerOn(),
+		Mapping:   dis.mapper.Mapping(dis.mapper.PowerOn()),
+		Calls:     []uint16{0xe000, 0xe004, 0xe010, 0xe020},
+		Code:      []uint16{0xe000, 0xe003, 0xe004, 0xe005, 0xe010, 0xe012, 0xe020},
+		KnownCode: []uint16{0xe000, 0xe003, 0xe004, 0xe005, 0xe010, 0xe012, 0xe020},
+	}
+	index := newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
+	next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
+	assert.NoError(t, err)
+	app, err := next.analyze(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "lda #$EA", app.PRG[7].Offsets[3].Code)
+	assert.Equal(t, "", app.PRG[7].Offsets[4].Code)
+	assert.Equal(t, "ldx #$42", app.PRG[7].Offsets[0x10].Code)
+	assert.False(t, next.branchDestinations.Contains(0xe004))
+}
+
 func TestMappingRoundKeepsSpeculativePriority(t *testing.T) {
 	previous := viewDiscovery{view: mapper.View{
 		Speculative: []uint16{0x8100, 0x8200, 0x8300, 0x8400, 0x8500, 0x8600, 0x8700, 0x8700},

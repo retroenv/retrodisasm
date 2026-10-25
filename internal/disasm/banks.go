@@ -331,25 +331,15 @@ func (dis *Disasm) newViewAnalysis(ctx context.Context, view mapper.View, index 
 	if err := next.followExecutionFlow(ctx); err != nil {
 		return nil, err
 	}
+	// Mapped entries keep the operands that their control flow reaches.
+	next.protectParsedOperands()
+	if err := next.followMappedEntries(ctx, view.Entries); err != nil {
+		return nil, err
+	}
 	// A late call must not split an instruction already parsed in this view.
 	next.protectParsedOperands()
-	for _, address := range view.Calls {
-		// Code in a guessed bank can call an instruction operand.
-		if next.IsProtectedOperand(address) || slices.Contains(view.Speculative, address) {
-			continue
-		}
-		if offsetInfo := next.mapper.OffsetInfo(address); offsetInfo != nil {
-			offsetInfo.SetType(program.CallDestination)
-			// The caller can be in another view. The function gets its
-			// label in this view.
-			next.branchDestinations.Add(address)
-		}
-
-		next.AddAddressToParse(address, address, 0, nil, false)
-	}
-
-	for _, address := range view.Entries {
-		next.AddAddressToParse(address, address, 0, nil, false)
+	if err := next.followViewCalls(ctx, view); err != nil {
+		return nil, err
 	}
 
 	next.emulated = view.Hints

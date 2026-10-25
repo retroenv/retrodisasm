@@ -114,7 +114,9 @@ Earlier speculative entries fill gaps after the current speculative paths.
 They do not make current known entries speculative or split instructions
 that current guesses reached. They do not seed more exploration rounds.
 Known instruction evidence remains available across rounds, including when
-a later round reaches the state limit.
+a later round reaches the state limit. The parser follows mapped entries
+before additional call targets. It finishes each additional call before
+the next target can claim its instruction operands.
 
 A guessed table pointer does not establish code in a uniform `$FF` tail of
 at least 256 bytes. The scan ends at the next 8 KiB CPU window or the interrupt

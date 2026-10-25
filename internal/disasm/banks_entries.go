@@ -5,8 +5,38 @@ import (
 	"slices"
 
 	"github.com/retroenv/retrodisasm/internal/mapper"
+	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/set"
 )
+
+func (dis *Disasm) followMappedEntries(ctx context.Context, entries []uint16) error {
+	for _, address := range entries {
+		dis.AddAddressToParse(address, address, 0, nil, false)
+	}
+
+	return dis.followExecutionFlow(ctx)
+}
+
+// followViewCalls finishes each call before a later target can claim its
+// return operands. Call addresses are in ascending order.
+func (dis *Disasm) followViewCalls(ctx context.Context, view mapper.View) error {
+	for _, address := range view.Calls {
+		if dis.IsProtectedOperand(address) || slices.Contains(view.Speculative, address) {
+			continue
+		}
+		if info := dis.mapper.OffsetInfo(address); info != nil {
+			info.SetType(program.CallDestination)
+			dis.branchDestinations.Add(address)
+		}
+
+		dis.AddAddressToParse(address, address, 0, nil, false)
+		if err := dis.followExecutionFlow(ctx); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
 
 func (dis *Disasm) followRetainedCode(ctx context.Context) error {
 	if len(dis.retained) == 0 {
