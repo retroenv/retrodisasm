@@ -37,12 +37,13 @@ type knownByte struct {
 // registers tracks the values of the CPU registers along one control-flow
 // path. The N and Z flags are the flags of the value nz.
 type registers struct {
-	a, x, y knownByte
-	nz      knownByte
-	carry   knownByte
-	equal   registerEqualities
-	ram     ramConstants
-	stack   stackConstants
+	a, x, y   knownByte
+	nz        knownByte
+	carry     knownByte
+	condition branchCondition
+	equal     registerEqualities
+	ram       ramConstants
+	stack     stackConstants
 }
 
 // flowInstruction is a decoded instruction with its operand, read from a mapper state.
@@ -119,6 +120,9 @@ func (ins flowInstruction) apply(mem *mapper.Mapper, state mapper.Snapshot, regs
 	regs.carry = ins.carryValue(before, value)
 	regs.ram = ins.applyRAM(mem, state, before)
 	regs.stack = ins.applyStack(before)
+	if ins.op.Addressing != cpu6502.RelativeAddressing {
+		regs.condition = branchUnknown
+	}
 
 	return normalizeRegisters(regs)
 }
@@ -449,14 +453,15 @@ func orKnown(left, right knownByte) knownByte {
 // known and equal in both paths.
 func joinRegisters(left, right registers) registers {
 	return registers{
-		a:     joinKnown(left.a, right.a),
-		x:     joinKnown(left.x, right.x),
-		y:     joinKnown(left.y, right.y),
-		nz:    joinKnown(left.nz, right.nz),
-		carry: joinKnown(left.carry, right.carry),
-		equal: left.equal & right.equal,
-		ram:   left.ram.join(right.ram),
-		stack: left.stack.join(right.stack),
+		a:         joinKnown(left.a, right.a),
+		x:         joinKnown(left.x, right.x),
+		y:         joinKnown(left.y, right.y),
+		nz:        joinKnown(left.nz, right.nz),
+		carry:     joinKnown(left.carry, right.carry),
+		equal:     left.equal & right.equal,
+		ram:       left.ram.join(right.ram),
+		stack:     left.stack.join(right.stack),
+		condition: left.condition.join(right.condition),
 	}
 }
 

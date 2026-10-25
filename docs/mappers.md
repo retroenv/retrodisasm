@@ -178,6 +178,12 @@ Indexed RAM store loops can keep known X or Y counters through nested calls.
 Each loop origin admits up to 16 index values. Other values use a shared path.
 These local loop paths do not replace the caller's path after a return.
 
+When a known path leads directly from one conditional branch to another,
+the analysis keeps the result of the first flag test. Complementary
+conditions cannot both fall through on that path. A separate entry into
+the second branch can still reach its fallthrough code. Other instructions
+clear this result. Bank guesses do not establish these flag results.
+
 An indirect jump alone does not identify an inline jump table. A short
 dispatcher must remove the return address before bytes after its calls can
 be treated as table entries. External tables keep the normal call return.

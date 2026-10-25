@@ -698,13 +698,15 @@ func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, 
 	}
 	// A branch with known flags has one successor. The other successor
 	// can be code on another path, which the static analysis finds.
-	taken, known := branchTaken(ins.op.Instruction.Name, regs.nz, regs.carry)
+	taken, known := ins.branchOutcome(regs)
+	continuation := regs
+	continuation.condition = ex.successorCondition(loc, next.pc, ins.op.Instruction.Name, false)
 	exitFirst := !known && ex.forwardLoopExit(loc, next, ins)
 	if exitFirst {
 		// The work queue is a stack. Queue the loop continuation first.
 		// Its merge must not remove the index of an earlier loop exit.
 		next.path = ex.loopBranchPath(loc, next, regs, ins)
-		ex.enqueueFrom(loc, next, regs)
+		ex.enqueueFrom(loc, next, continuation)
 	}
 
 	if taken || !known {
@@ -719,6 +721,8 @@ func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, 
 			regs = ex.pollingLoopRegisters(loc, branch.pc, regs)
 		}
 
+		regs.condition = ex.successorCondition(loc, branch.pc, ins.op.Instruction.Name, true)
+
 		path := ex.inlineLoopPath(loc, branch, regs)
 		if path == branch.path {
 			path = ex.counterLoopPath(loc, branch, regs)
@@ -729,7 +733,7 @@ func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, 
 	}
 
 	if !exitFirst && (!taken || !known) {
-		ex.enqueueFrom(loc, next, regs)
+		ex.enqueueFrom(loc, next, continuation)
 	}
 }
 
