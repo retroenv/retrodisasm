@@ -46,7 +46,7 @@ func (ar *Arch6502) followSplitTableEntries(table splitJumpTable) {
 		low := table.low + i
 		high := table.high + i
 		if int(max(table.low, table.high))+int(i) >= int(ar.LastCodeAddress()) ||
-			!ar.isTableByte(low) || !ar.isTableByte(high) {
+			!ar.isSplitTableByte(low) || !ar.isSplitTableByte(high) {
 
 			return
 		}
@@ -64,6 +64,14 @@ func (ar *Arch6502) followSplitTableEntries(table splitJumpTable) {
 		}
 		ar.dis.AddAddressToParse(target, target, low, nil, true)
 	}
+}
+
+// isSplitTableByte permits a dispatcher to read bytes already decoded as
+// instructions. This read does not change their classification. Explicit
+// code hints and pointer records still stop inferred table entries.
+func (ar *Arch6502) isSplitTableByte(address uint16) bool {
+	info := ar.mapper.OffsetInfo(address)
+	return info != nil && info.CodeHint != program.CodeOffset && !info.IsType(program.FunctionReference)
 }
 
 func (ar *Arch6502) isTableByte(address uint16) bool {

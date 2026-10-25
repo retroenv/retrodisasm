@@ -2,6 +2,7 @@ package disasm
 
 import (
 	"fmt"
+	"strconv"
 	"testing"
 
 	"github.com/retroenv/retrodisasm/internal/assembler"
@@ -82,6 +83,38 @@ func TestSplitJumpTableBounds(t *testing.T) {
 			assert.Equal(t, "lda #$01", bank.Offsets[0x310].Code)
 			assert.Equal(t, target == 0xe320, bank.Offsets[0x330].IsType(program.CodeOffset))
 			assert.False(t, bank.Offsets[0x3e3].IsType(program.CodeOffset))
+		})
+	}
+}
+
+func TestSplitJumpTableReadsPreviouslyDecodedBytes(t *testing.T) {
+	for _, annotated := range []bool{false, true} {
+		t.Run(strconv.FormatBool(annotated), func(t *testing.T) {
+			cart := &cartridge.Cartridge{
+				Mapper: 9,
+				PRG:    make([]byte, 0x10000),
+			}
+			cart.PRG[0xe000] = 0x60
+			copy(cart.PRG[0xe100:], []byte{
+				0xa6, 0, 0xbd, 0, 0xe2, 0x85, 0x16,
+				0xbd, 2, 0xe2, 0x85, 0x17, 0x6c, 0x16, 0,
+			})
+			copy(cart.PRG[0xe200:], []byte{0xa9, 0x60, 0xe3, 0xe3, 0x60})
+			copy(cart.PRG[0xe3a9:], []byte{0xa9, 0x42, 0x60})
+			copy(cart.PRG[0xe360:], []byte{0xa9, 0x43, 0x60})
+			copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+			dis.AddAddressToParse(0xe200, 0xe200, 0, nil, false)
+			assert.NoError(t, dis.followExecutionFlow(t.Context()))
+			assert.Equal(t, "lda #$60", dis.mapper.OffsetInfo(0xe200).Code)
+			if annotated {
+				dis.mapper.OffsetInfo(0xe200).CodeHint = program.CodeOffset
+			}
+			dis.AddAddressToParse(0xe100, 0xe100, 0, nil, false)
+			assert.NoError(t, dis.followExecutionFlow(t.Context()))
+			assert.Equal(t, !annotated, dis.mapper.OffsetInfo(0xe3a9).Code != "")
+			assert.Equal(t, !annotated, dis.mapper.OffsetInfo(0xe360).Code != "")
+			assert.Equal(t, "lda #$60", dis.mapper.OffsetInfo(0xe200).Code)
 		})
 	}
 }

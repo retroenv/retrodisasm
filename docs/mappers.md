@@ -189,8 +189,9 @@ continues after these operands in both mapping exploration and output decoding.
 Indirect jumps can use separate low-byte and high-byte target arrays. The
 analysis checks that two indexed loads write the two bytes of the jump
 pointer. Both loads must use the same index register. The distance between
-the arrays limits the scan to at most 256 entries. A code byte or an invalid
-target ends the scan. The arrays remain byte data in the output.
+the arrays limits the scan to at most 256 entries. Explicit code hints,
+pointer records, and invalid targets end the scan. A dispatcher can read
+instruction bytes as table data. The read keeps their existing classification.
 
 A caller can put these pointer bytes in RAM or CPU registers for a short
 helper. The helper must end with an indirect jump and keep the return
