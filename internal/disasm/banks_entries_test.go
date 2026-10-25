@@ -82,6 +82,43 @@ func TestMappingRoundKeepsKnownHandlers(t *testing.T) {
 	assert.True(t, (viewDiscovery{view: retained}).matches(retained, nil))
 }
 
+func TestMappingRoundKeepsKnownInstructionEvidence(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	copy(cart.PRG[0xe000:], []byte{
+		0xa2, 0, 0xbd, 0x0a, 0xe0, 0xa9, 0, 0x8d, 0, 0x40, 0x60,
+	})
+	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	previous := viewDiscovery{view: mapper.View{
+		KnownCode: []uint16{0xe000, 0xe002, 0xe005, 0xe007, 0xe00a},
+	}}
+	current := mapper.View{
+		Bank:      7,
+		Origin:    0xe000,
+		State:     dis.mapper.PowerOn(),
+		Mapping:   dis.mapper.Mapping(dis.mapper.PowerOn()),
+		Entries:   []uint16{0xe000},
+		Code:      []uint16{0xe000, 0xe002, 0xe005, 0xe007},
+		KnownCode: []uint16{0xe000, 0xe002, 0xe005, 0xe007},
+	}
+	view := previous.retainEntries(current)
+	index := newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
+	next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
+	assert.NoError(t, err)
+	app, err := next.analyze(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "rts", app.PRG[7].Offsets[10].Code)
+	assert.Equal(t, []uint16{0xe000, 0xe002, 0xe005, 0xe007}, current.KnownCode)
+	assert.Equal(t, []uint16{0xe000, 0xe002, 0xe005, 0xe007, 0xe00a}, previous.view.KnownCode)
+	assert.Equal(t, previous.view.KnownCode, view.KnownCode)
+	assert.Equal(t, view.KnownCode, view.Code)
+	assert.Len(t, view.KnownCode, view.Known)
+	assert.Empty(t, view.Retained)
+}
+
 func TestMappingRoundKeepsSpeculativePriority(t *testing.T) {
 	previous := viewDiscovery{view: mapper.View{
 		Speculative: []uint16{0x8100, 0x8200, 0x8300, 0x8400, 0x8500, 0x8600, 0x8700, 0x8700},

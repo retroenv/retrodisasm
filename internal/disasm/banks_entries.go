@@ -42,6 +42,7 @@ func (rounds *mappingRounds) retainEntries(exploration *mapper.Exploration) {
 // retainEntries keeps entries from earlier rounds of the same view.
 // Additional seeds can make an interrupt's shared mapper state less precise.
 // That change must not remove a previously reached entry in a known bank.
+// Known instruction addresses also keep their evidence against inferred data.
 func (vd viewDiscovery) retainEntries(view mapper.View) mapper.View {
 	view.Handlers = slices.Concat(view.Handlers, vd.view.Handlers)
 	slices.Sort(view.Handlers)
@@ -55,6 +56,13 @@ func (vd viewDiscovery) retainEntries(view mapper.View) mapper.View {
 
 	slices.Sort(view.Retained)
 	view.Retained = slices.Compact(view.Retained)
+	view.KnownCode = slices.Concat(view.KnownCode, vd.view.KnownCode)
+	slices.Sort(view.KnownCode)
+	view.KnownCode = slices.Compact(view.KnownCode)
+	view.Known = len(view.KnownCode)
+	view.Code = slices.Concat(view.Code, view.KnownCode)
+	slices.Sort(view.Code)
+	view.Code = slices.Compact(view.Code)
 	previous := slices.Concat(vd.view.Speculative, vd.view.RetainedSpeculative)
 	view.RetainedSpeculative = retainSpeculativeEntries(view, previous)
 

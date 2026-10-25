@@ -113,6 +113,8 @@ path to the same address can establish it as a known entry.
 Earlier speculative entries fill gaps after the current speculative paths.
 They do not make current known entries speculative or split instructions
 that current guesses reached. They do not seed more exploration rounds.
+Known instruction evidence remains available across rounds, including when
+a later round reaches the state limit.
 
 A guessed table pointer does not establish code in a uniform `$FF` tail of
 at least 256 bytes. The scan ends at the next 8 KiB CPU window or the interrupt
