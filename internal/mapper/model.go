@@ -79,6 +79,8 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 		return mapper34Layout(cart)
 	case 66:
 		return gxromLayout(size)
+	case 71:
+		return camericaLayout(cart)
 	case 180:
 		return invertedUNROMLayout(cart)
 

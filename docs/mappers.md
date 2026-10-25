@@ -17,7 +17,17 @@ has no model.
 | BNROM (mapper 34) | Switchable 32 KiB at `$8000-$FFFF` | Writes to `$8000-$FFFF` select PRG with AND bus conflicts; 32 KiB-8 MiB PRG |
 | NINA-001/002 (mapper 34) | Switchable 32 KiB at `$8000-$FFFF` | Writes to `$7FFD` select PRG without bus conflicts; register addresses also hold RAM |
 | GxROM (mapper 66) | Switchable 32 KiB at `$8000-$FFFF` | Bits 4-5 of writes to `$8000-$FFFF` select PRG; standard boards with 32-128 KiB PRG |
+| Camerica (mapper 71) | Switchable 16 KiB at `$8000`, last 16 KiB fixed at `$C000` | Bits 0-3 of writes to `$C000-$FFFF` select PRG without bus conflicts; 32-256 KiB PRG |
 | Inverted UNROM (mapper 180) | First 16 KiB fixed at `$8000`, switchable 16 KiB at `$C000` | Bits 0-2 select PRG with AND bus conflicts; 32-128 KiB PRG |
+
+Camerica accepts power-of-two PRG sizes from 32 to 256 KiB. The lower bank
+is unknown at power-on. Writes below `$C000`, including mirroring writes,
+do not change PRG. These boards have no cartridge RAM. NES 2.0 submapper 1
+selects the Fire Hawk board, which uses only bits 0-2 and permits up to
+128 KiB PRG. Other submappers are rejected. Mapper 232 outer banks require
+a separate model. The current emulator dependency does not provide mapper 71
+emulation hints. Register behavior follows the
+[NESdev board description](https://www.nesdev.org/wiki/INES_Mapper_071).
 
 Mapper 180 keeps the first bank fixed. Its upper bank is unknown at power-on.
 Writes to `$8000-$FFFF` select that upper bank. The ROM byte at the write
