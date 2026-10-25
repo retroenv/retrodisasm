@@ -17,6 +17,15 @@ has no model.
 | BNROM (mapper 34) | Switchable 32 KiB at `$8000-$FFFF` | Writes to `$8000-$FFFF` select PRG with AND bus conflicts; 32 KiB-8 MiB PRG |
 | NINA-001/002 (mapper 34) | Switchable 32 KiB at `$8000-$FFFF` | Writes to `$7FFD` select PRG without bus conflicts; register addresses also hold RAM |
 | GxROM (mapper 66) | Switchable 32 KiB at `$8000-$FFFF` | Bits 4-5 of writes to `$8000-$FFFF` select PRG; standard boards with 32-128 KiB PRG |
+| Inverted UNROM (mapper 180) | First 16 KiB fixed at `$8000`, switchable 16 KiB at `$C000` | Bits 0-2 select PRG with AND bus conflicts; 32-128 KiB PRG |
+
+Mapper 180 keeps the first bank fixed. Its upper bank is unknown at power-on.
+Writes to `$8000-$FFFF` select that upper bank. The ROM byte at the write
+address participates in the bus conflict. These boards have no cartridge RAM.
+The model accepts power-of-two PRG sizes from 32 to 128 KiB and submapper 0.
+Other sizes and submappers are rejected. The emulator dependency supports
+mapper 180 emulation hints. Register behavior follows the
+[NESdev board description](https://www.nesdev.org/wiki/INES_Mapper_180).
 
 Color Dreams keeps all four 8 KiB CPU windows in the same 32 KiB bank.
 CHR and lockout bits do not change PRG. Legacy headers and NES 2.0 submapper 0

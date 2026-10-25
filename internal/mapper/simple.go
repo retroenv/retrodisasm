@@ -6,6 +6,7 @@ const (
 	fixed banking = iota
 	switchLower
 	switchWhole
+	switchUpper
 )
 
 // simpleBank is the register that holds the selected bank. Its value uses the
@@ -33,7 +34,9 @@ func (sm simpleModel) BankRegisters() uint8 {
 func (sm simpleModel) InheritRegisters() uint8 { return sm.BankRegisters() }
 
 func (sm simpleModel) ReadRegisters(_ Snapshot, address uint16) uint8 {
-	if address < 0x8000 || sm.mode == switchLower && address >= 0xc000 {
+	if address < 0x8000 || sm.mode == switchLower && address >= 0xc000 ||
+		sm.mode == switchUpper && address < 0xc000 {
+
 		return 0
 	}
 	return sm.BankRegisters()
@@ -54,7 +57,7 @@ func (sm simpleModel) BankSize() int {
 	if sm.mode == fixed {
 		return sm.size
 	}
-	if sm.mode == switchLower {
+	if sm.mode == switchLower || sm.mode == switchUpper {
 		return 0x4000
 	}
 	return 0x8000
@@ -68,6 +71,9 @@ func (sm simpleModel) BusConflicts() busConflict {
 }
 
 func (sm simpleModel) Origin(bank int) uint16 {
+	if sm.mode == switchUpper && bank != 0 {
+		return 0xc000
+	}
 	if sm.mode == switchLower && bank == sm.SeedCount()-1 || sm.size == 0x4000 {
 		return 0xc000
 	}
@@ -118,6 +124,20 @@ func (sm simpleModel) Windows(state Snapshot) windowSet {
 			return windowSet{}
 		}
 		return windowSet{{0x8000, 0x8000, off}}
+
+	case switchUpper:
+		fixedBank := window{
+			address: 0x8000,
+			size:    0x4000,
+		}
+		if !state.known(simpleBank) {
+			return windowSet{fixedBank}
+		}
+		return windowSet{fixedBank, {
+			address:   0xc000,
+			size:      0x4000,
+			romOffset: off,
+		}}
 
 	default:
 		windows := windowSet{{0x8000, sm.size, 0}}

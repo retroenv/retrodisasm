@@ -59,13 +59,7 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 		return fixedLayout(cart)
 
 	case 2:
-		if size < 0x8000 || size%0x4000 != 0 {
-			return nil, fmt.Errorf("invalid UNROM PRG size %d: expected at least two complete 16 KiB banks", size)
-		}
-		return simpleModel{
-			size: size,
-			mode: switchLower,
-		}, nil
+		return unromLayout(size)
 
 	case 7:
 		if size == 0 || size%0x8000 != 0 {
@@ -85,12 +79,41 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 		return mapper34Layout(cart)
 	case 66:
 		return gxromLayout(size)
+	case 180:
+		return invertedUNROMLayout(cart)
 
 	case 1, 4, 9, 10:
 		return mmcLayout(cart)
 	default:
 		return nil, fmt.Errorf("unsupported NES mapper %d: no PRG mapping model", cart.Mapper)
 	}
+}
+
+func unromLayout(size int) (simpleModel, error) {
+	if size < 0x8000 || size%0x4000 != 0 {
+		return simpleModel{}, fmt.Errorf("invalid UNROM PRG size %d: expected at least two complete 16 KiB banks", size)
+	}
+	return simpleModel{
+		size: size,
+		mode: switchLower,
+	}, nil
+}
+
+func invertedUNROMLayout(cart *cartridge.Cartridge) (simpleModel, error) {
+	size := len(cart.PRG)
+	if size < 0x8000 || size > 0x20000 || size&(size-1) != 0 {
+		return simpleModel{}, fmt.Errorf("invalid inverted UNROM PRG size %d: expected a power of two from 32 to 128 KiB", size)
+	}
+	if cart.NES2 != nil && cart.NES2.Submapper != 0 {
+		return simpleModel{}, fmt.Errorf("unsupported inverted UNROM submapper %d", cart.NES2.Submapper)
+	}
+
+	return simpleModel{
+		size:      size,
+		mode:      switchUpper,
+		bankMask:  7,
+		conflicts: busConflictAND,
+	}, nil
 }
 
 func fixedLayout(cart *cartridge.Cartridge) (simpleModel, error) {
