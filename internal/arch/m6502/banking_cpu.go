@@ -58,7 +58,7 @@ func (b knownByte) known() bool {
 // is not equal to an entry value.
 func (b knownByte) add(delta byte) knownByte {
 	if !b.known() {
-		return knownByte{}
+		return b.addKnownBits(delta)
 	}
 	b.value += delta
 	return b
