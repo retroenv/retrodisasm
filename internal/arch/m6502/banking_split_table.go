@@ -13,6 +13,7 @@ type splitDispatch struct {
 	lowRAM      uint16
 	highRAM     uint16
 	interleaved bool
+	indexStep   int8
 }
 
 type splitDispatchEntry struct {
@@ -35,10 +36,7 @@ func (ex *mappingExplorer) followSplitDispatch(loc, next flowLocation, regs regi
 	if table.interleaved && loc.speculative {
 		return
 	}
-	index := regs.x
-	if table.load == 0xb9 || table.load == 0xbe {
-		index = regs.y
-	}
+	index := ex.splitDispatchIndex(loc, table, regs)
 
 	if ex.requireValueInput(loc, index.from) {
 		return
@@ -64,7 +62,7 @@ func (ex *mappingExplorer) splitDispatchSource(loc flowLocation, pointer uint16)
 
 		return splitDispatch{}, false
 	}
-	for size := 10; size <= 12 && int(loc.pc) >= prgStartAddress+size; size++ {
+	for size := 10; size <= 13 && int(loc.pc) >= prgStartAddress+size; size++ {
 		code, valid := ex.splitDispatchCode(loc, loc.pc-uint16(size))
 		if !valid {
 			continue
@@ -73,12 +71,11 @@ func (ex *mappingExplorer) splitDispatchSource(loc flowLocation, pointer uint16)
 		if !valid || min(table.table.low, table.table.high) < prgStartAddress {
 			continue
 		}
-		_, _, second, _ := tableByteSource(code)
-		_, destination, _, _ := tableByteSource(second)
+		_, destination, _, _ := tableByteSource(code)
 
 		table.start = loc.pc - uint16(size)
 		table.load = code[0]
-		table.lastHigh = destination == high
+		table.lastHigh = destination == pointer
 		table.lowRAM = lowRAM
 		table.highRAM = highRAM
 
@@ -146,6 +143,10 @@ func (ex *mappingExplorer) splitDispatchEntries(state mapper.Snapshot, table spl
 func (table splitDispatch) registers(regs registers, index byte, entry splitDispatchEntry) registers {
 	regs.ram.write(table.lowRAM, fullyKnown(entry.low))
 	regs.ram.write(table.highRAM, fullyKnown(entry.high))
+	if table.indexStep > 0 {
+		index++
+	}
+
 	if table.load == 0xb9 || table.load == 0xbe {
 		regs.y = fullyKnown(index)
 	} else {

@@ -13,6 +13,9 @@ import (
 func (ar *Arch6502) followSplitJumpTable(sourceEnd uint16, jump *offset.DisasmOffset, context []*offset.DisasmOffset,
 	addresses []uint16) bool {
 
+	if ar.followSteppedJumpTable(sourceEnd, jump, context, addresses) {
+		return true
+	}
 	if len(context) < 4 || len(jump.Data) != 3 {
 		return false
 	}
@@ -103,24 +106,8 @@ func splitTableSources(code []byte, pointer uint16) (splitJumpTable, bool) {
 
 // pointerTableSources checks that two indexed loads supply the jump pointer.
 func pointerTableSources(code []byte, pointer uint16) (uint16, uint16, bool) {
-	first, dest1, remaining, ok := tableByteSource(code)
-	if !ok || len(remaining) == 0 || code[0] != remaining[0] {
-		return 0, 0, false
-	}
-	second, dest2, remaining, ok := tableByteSource(remaining)
-	if !ok || len(remaining) != 0 {
-		return 0, 0, false
-	}
-	highPointer := pointer&0xff00 | uint16(byte(pointer+1))
-	if dest1 == highPointer && dest2 == pointer {
-		first, second = second, first
-		dest1, dest2 = dest2, dest1
-	}
-
-	if dest1 != pointer || dest2 != highPointer {
-		return 0, 0, false
-	}
-	return first, second, true
+	low, high, step, ok := steppedPointerTableSources(code, pointer)
+	return low, high, ok && step == 0
 }
 
 func splitTableRanges(low, high uint16) (splitJumpTable, bool) {

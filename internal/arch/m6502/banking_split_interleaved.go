@@ -14,6 +14,10 @@ func (ex *mappingExplorer) followInterleavedDispatch(loc, next flowLocation, reg
 	next.speculative = true
 	base := int(min(table.table.low, table.table.high))
 	limit := min(base+256, int(cpu6502.InterruptVectorStartAddress))
+	if table.indexStep != 0 {
+		limit = ex.steppedDispatchLimit(loc, base, limit)
+	}
+
 	for offset := uint16(0); !ex.limited && int(max(table.table.low, table.table.high))+int(offset) < limit; offset += 2 {
 		low, lowOK := ex.mem.ReadSnapshot(loc.state, table.table.low+offset)
 		high, highOK := ex.mem.ReadSnapshot(loc.state, table.table.high+offset)
@@ -41,8 +45,18 @@ func (ex *mappingExplorer) followInterleavedDispatch(loc, next flowLocation, reg
 	}
 }
 
+func (ex *mappingExplorer) steppedDispatchLimit(loc flowLocation, base, limit int) int {
+	for address := base; address < limit; address++ {
+		if ex.hasSplitDispatchInstruction(loc, uint16(address)) {
+			return address
+		}
+	}
+
+	return limit
+}
+
 func splitDispatchTable(code []byte, pointer uint16) (splitDispatch, bool) {
-	low, high, ok := pointerTableSources(code, pointer)
+	low, high, step, ok := steppedPointerTableSources(code, pointer)
 	if !ok {
 		return splitDispatch{}, false
 	}
@@ -54,6 +68,7 @@ func splitDispatchTable(code []byte, pointer uint16) (splitDispatch, bool) {
 				count: 128,
 			},
 			interleaved: true,
+			indexStep:   step,
 		}, true
 	}
 	table, valid := splitTableRanges(low, high)
