@@ -1050,8 +1050,12 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit functionExit, regs reg
 		ex.addReturnStop(site, state)
 	}
 
+	site.speculative = site.speculative || exit.speculative
 	kind := ex.returnKind(site, state, pc)
-	if kind == mapper.SpeculativeLocation && !ex.plausibleCode(state, pc) {
+	physical := physicalOffset(ex.views.Mapping(state), pc)
+	if kind == mapper.SpeculativeLocation && !ex.isCodeCandidate(ex.codeHint(pc), physical) &&
+		!ex.plausibleCode(state, pc) {
+
 		return
 	}
 	loc := flowLocation{
@@ -1059,14 +1063,14 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit functionExit, regs reg
 		path:        cmp.Or(exit.path, site.path),
 		state:       state,
 		pc:          pc,
-		speculative: site.speculative || exit.speculative,
+		speculative: site.speculative,
 	}
 	ex.markFlow(loc, pc, kind)
 	ex.enqueue(loc, composeRegisters(site.registers, regs))
 }
 
 // returnKind marks a new return bank as speculative when the caller's bank
-// was a guess. The initial code probe did not check this bank's continuation.
+// or the path was a guess. The code probe did not check this continuation.
 func (ex *mappingExplorer) returnKind(site returnSite, state mapper.Snapshot, pc uint16) mapper.LocationKind {
 	before := ex.views.Mapping(site.state)
 	after := ex.views.Mapping(state)
@@ -1075,7 +1079,7 @@ func (ex *mappingExplorer) returnKind(site returnSite, state mapper.Snapshot, pc
 		return mapper.EntryLocation
 	}
 	address := site.pc - 3 - site.inlineSize
-	if _, known := ex.mem.ReadSnapshot(site.state.WithoutGuesses(), address); known {
+	if _, known := ex.mem.ReadSnapshot(site.state.WithoutGuesses(), address); known && !site.speculative {
 		return mapper.EntryLocation
 	}
 	return mapper.SpeculativeLocation

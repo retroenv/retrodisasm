@@ -108,6 +108,8 @@ stay in the analysis. If path IDs are exhausted, new origins use shared paths.
 
 A path that depends on a guessed bank stays speculative across calls,
 returns, and bank changes. Later exploration rounds keep this distinction.
+Such a path uses a code probe when it returns into another bank. Explicit
+code annotations keep their normal priority.
 These paths do not split instructions reached from known entries. A known
 path to the same address can establish it as a known entry.
 Earlier speculative entries fill gaps after the current speculative paths.
