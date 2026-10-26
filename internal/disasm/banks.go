@@ -324,6 +324,10 @@ func (dis *Disasm) newViewAnalysis(ctx context.Context, view mapper.View, index 
 	next.mappingStops = set.NewFromSlice(stops)
 	next.executed = dis.executed
 	next.speculativeCalls = set.NewFromSlice(view.Calls)
+	if recorder, ok := next.arch.(ramInterruptRecorder); ok {
+		recorder.SetRAMInterrupts(view.RAMInterrupts)
+	}
+
 	// Decode the vector paths before additional entries can claim their operands.
 	for _, address := range view.Handlers {
 		next.AddAddressToParse(address, address, 0, nil, false)
@@ -489,6 +493,10 @@ type mappingExplorer interface {
 	ExploreMappings(context.Context, *mapper.Mapper, mapper.ExplorationHints) (mapper.Exploration, error)
 }
 
+type ramInterruptRecorder interface {
+	SetRAMInterrupts(entries []uint16)
+}
+
 // viewDiscovery holds the code addresses that the analysis of a view found
 // and the exploration did not reach.
 type viewDiscovery struct {
@@ -560,6 +568,7 @@ func newExplorationIndex(exploration mapper.Exploration) *explorationIndex {
 func (vd viewDiscovery) matches(view mapper.View, stops []uint16) bool {
 	return vd.view.Mapping == view.Mapping && vd.view.State == view.State &&
 		slices.Equal(vd.view.Handlers, view.Handlers) &&
+		slices.Equal(vd.view.RAMInterrupts, view.RAMInterrupts) &&
 		slices.Equal(vd.view.Entries, view.Entries) && slices.Equal(vd.view.Calls, view.Calls) &&
 		slices.Equal(vd.view.Hints, view.Hints) && slices.Equal(vd.view.Speculative, view.Speculative) &&
 		slices.Equal(vd.view.KnownCode, view.KnownCode) &&

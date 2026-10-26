@@ -80,6 +80,9 @@ func (vd viewDiscovery) retainEntries(view mapper.View) mapper.View {
 	view.Handlers = slices.Concat(view.Handlers, vd.view.Handlers)
 	slices.Sort(view.Handlers)
 	view.Handlers = slices.Compact(view.Handlers)
+	view.RAMInterrupts = slices.Concat(view.RAMInterrupts, vd.view.RAMInterrupts)
+	slices.Sort(view.RAMInterrupts)
+	view.RAMInterrupts = slices.Compact(view.RAMInterrupts)
 	view.Retained = slices.Concat(view.Retained, vd.view.Retained, vd.view.Entries)
 	for _, address := range vd.view.Calls {
 		if _, speculative := slices.BinarySearch(vd.view.Speculative, address); !speculative {

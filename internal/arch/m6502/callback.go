@@ -99,6 +99,10 @@ func (ar *Arch6502) recordCallbackUse(address uint16, jump *offset.DisasmOffset)
 		low:  low,
 		high: high,
 	}
+	ar.useCallbackPointer(pointer)
+}
+
+func (ar *Arch6502) useCallbackPointer(pointer callbackPointer) {
 	if ar.callbackUses == nil {
 		ar.callbackUses = set.New[callbackPointer]()
 	}

@@ -250,22 +250,25 @@ type mappingExplorer struct {
 	widened     map[widenKey]mapper.Snapshot
 	stateCounts map[widenKey]int
 
-	modes          []mapper.Snapshot
-	modeSet        set.Set[mapper.Snapshot]
-	deferred       []flowWork
-	deferredDone   int // deferred code before this index was resolved in all modes
-	ramModes       []mapper.Snapshot
-	ramModeSet     set.Set[mapper.Snapshot]
-	ramDeferred    []flowWork
-	functions      map[uint16][]int // contexts of each function entry
-	needs          map[uint16]dependency
-	ramNeeds       map[uint16]ramInputs
-	ramVariants    map[callKey]int
-	cpuVariants    map[callKey]set.Set[cpuInputs]
-	ramHelpers     map[callEntry]ramHelperKind
-	retiredCallers map[uint16][]returnSite
-	ramInterrupts  []ramInterruptTarget
-	limited        bool
+	modes              []mapper.Snapshot
+	modeSet            set.Set[mapper.Snapshot]
+	deferred           []flowWork
+	deferredDone       int // deferred code before this index was resolved in all modes
+	ramModes           []mapper.Snapshot
+	ramModeSet         set.Set[mapper.Snapshot]
+	ramDeferred        []flowWork
+	functions          map[uint16][]int // contexts of each function entry
+	needs              map[uint16]dependency
+	ramNeeds           map[uint16]ramInputs
+	ramVariants        map[callKey]int
+	cpuVariants        map[callKey]set.Set[cpuInputs]
+	ramHelpers         map[callEntry]ramHelperKind
+	retiredCallers     map[uint16][]returnSite
+	ramInterrupts      []ramInterruptTarget
+	interruptPointers  map[callEntry]interruptPointer
+	indirectInterrupts []indirectInterruptTarget
+	interruptPaths     map[indirectInterruptTarget]branchPath
+	limited            bool
 }
 
 func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopAtUnofficial bool) *mappingExplorer {
@@ -1303,7 +1306,7 @@ func (ex *mappingExplorer) exploreInterrupts(ctx context.Context) error {
 		common := ex.mem.CommonState(ex.states())
 		seed := interruptSeed{
 			state:   common,
-			targets: len(ex.ramInterrupts),
+			targets: len(ex.ramInterrupts) + len(ex.indirectInterrupts),
 		}
 		if seeded.Contains(seed) {
 			return nil
@@ -1520,8 +1523,14 @@ func (ex *mappingExplorer) results() mapper.Exploration {
 		})
 	}
 
+	views := ex.views.Views()
+	interrupts := ex.ramInterruptEntries()
+	for i := range views {
+		views[i].RAMInterrupts = interrupts
+	}
+
 	return mapper.Exploration{
-		Views:   ex.views.Views(),
+		Views:   views,
 		Stops:   stops,
 		Limited: ex.limited,
 	}

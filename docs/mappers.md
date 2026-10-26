@@ -167,6 +167,17 @@ cycle. The body must have no branch, call, or mapper register write. Each
 store must use a known RAM address with read and write access. The analysis
 records RAM interrupt targets during these copies.
 
+A short interrupt handler can select a bank and jump through a RAM pointer.
+The handler can be the target of a RAM trampoline.
+The analysis records complete pointer values written on known paths. It
+starts the handler with each pointer on a separate path. Other RAM values
+and CPU registers start unknown. Branches, calls, and unknown mapper writes
+stop the pointer check.
+
+After the exploration confirms an absolute RAM JMP, parsed assignments can
+supply other handler targets. These targets stay inferred and cannot split
+ordinary code. Later mapping rounds keep the confirmed trampoline entries.
+
 Unknown RAM reads keep their source address through copies, stores, and
 returns. A later indirect address, local RTS target, or mapper write can
 request that byte from the caller. An indexed load can keep its address and

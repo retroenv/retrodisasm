@@ -20,6 +20,7 @@ func TestExploreRAMInterruptTrampoline(t *testing.T) {
 		for _, view := range ex.results().Views {
 			if view.Bank == 7 && view.Origin == 0xe000 && slices.Contains(view.Speculative, uint16(0xe200)) {
 				found = true
+				assert.Equal(t, []uint16{entry}, view.RAMInterrupts)
 				assert.False(t, slices.Contains(view.KnownCode, uint16(0xe200)))
 			}
 		}
@@ -71,6 +72,7 @@ func TestRAMInterruptRequiresCompleteJump(t *testing.T) {
 		cart := ramInterruptTestCart(test.entry, test.reset)
 		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 		assert.False(t, markedEntry(mem, ex, lowerBank(0), 0xe200))
+		assert.Empty(t, ex.ramInterruptEntries())
 	}
 }
 
