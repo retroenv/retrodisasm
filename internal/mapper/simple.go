@@ -23,9 +23,9 @@ type simpleModel struct {
 	conflicts     busConflict
 }
 
-// BankRegisters returns both bytes of the bank number.
+// BankRegisters returns the registers that can select different PRG banks.
 func (sm simpleModel) BankRegisters() uint8 {
-	if sm.mode == fixed {
+	if sm.mode == fixed || sm.SeedCount() == 1 {
 		return 0
 	}
 	return 3
@@ -81,9 +81,9 @@ func (sm simpleModel) Origin(bank int) uint16 {
 }
 
 // PowerOn returns an unknown bank register, because the hardware does not
-// initialize it. Boards without bank switching have one fixed mapping.
+// initialize it. A single PRG bank has one fixed mapping.
 func (sm simpleModel) PowerOn() Snapshot {
-	if sm.mode == fixed {
+	if sm.BankRegisters() == 0 {
 		return sm.Seed(0)
 	}
 	return Snapshot{}.withUnknown(simpleBank)
