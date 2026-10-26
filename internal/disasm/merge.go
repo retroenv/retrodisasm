@@ -19,8 +19,8 @@ type bankLabel struct {
 // analysis supplies the code of its own view. The other banks that it maps
 // only supply labels, because the analysis does not decode their code in
 // all states that the program runs them in. Each physical bank is written at
-// the CPU origin where most of its code was found. Views of the bank at other
-// origins only add symbols.
+// an origin selected from execution, code size, and instruction quality.
+// Views of the bank at other origins only add symbols.
 type programMerger struct {
 	app      *program.Program
 	physical []*program.PRGBank
@@ -163,8 +163,9 @@ func (pm *programMerger) result(prg []byte) *program.Program {
 // baseView returns the analyzed view of a physical bank at its output
 // origin, or nil if no analysis owns a view of the bank. The view that holds
 // the interrupt vectors at power-on is at the origin of the vectors. Other
-// banks are at the origin with the highest score. Ties keep the canonical
-// origin.
+// banks start with the origin that has the highest score. Ties keep the
+// canonical origin. A cleaner view can replace it if it keeps the decoded
+// instructions and has no less bank evidence.
 func (pm *programMerger) baseView(canonical *program.PRGBank) *program.PRGBank {
 	key := mapper.ViewKey{
 		Bank:   canonical.ID,
@@ -194,7 +195,7 @@ func (pm *programMerger) baseView(canonical *program.PRGBank) *program.PRGBank {
 		}
 	}
 
-	return base
+	return pm.cleanerView(base)
 }
 
 // compare orders the scores. The code that an emulator executed shows the

@@ -16,8 +16,10 @@ func (c Coverage) writeViews(w io.Writer) error {
 		}
 		return nil
 	}
-	if _, err := fmt.Fprintf(w, "quality: executed CPU views %d, decoded %d, raw %d, missing %d; output code views %d\n",
-		len(c.Sample.Views), len(c.DecodedViews), len(c.RawViews), len(c.MissingViews), len(c.CodeViews)); err != nil {
+	if _, err := fmt.Fprintf(w, "quality: executed CPU views %d, decoded %d, raw %d, missing %d; "+
+		"output code views %d; physical decoded without a matching sampled CPU view %d\n",
+		len(c.Sample.Views), len(c.DecodedViews), len(c.RawViews), len(c.MissingViews), len(c.CodeViews),
+		len(c.UnmatchedDecoded())); err != nil {
 		return fmt.Errorf("writing executed CPU views: %w", err)
 	}
 	for _, group := range []struct {

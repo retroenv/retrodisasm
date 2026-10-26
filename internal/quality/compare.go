@@ -32,6 +32,12 @@ type Comparison struct {
 	AddedObservedWarnings   []Warning
 	AddedUnobservedWarnings []Warning
 
+	// These physical gains and losses have decoded output only at CPU
+	// addresses that do not match the supplied execution views. They remain
+	// in Gained and Lost. Losses still make Regressed return true.
+	GainedUnmatchedDecoded []int
+	LostUnmatchedDecoded   []int
+
 	// View changes require review even if a different CPU origin keeps the
 	// same physical start decoded. They do not prove a sampled regression.
 	AddedCodeViews   []CodeView
@@ -115,6 +121,8 @@ func Compare(before, after Coverage) (Comparison, error) {
 		AddedCodeViews:   codeViewDifference(after.CodeViews, before.CodeViews),
 		RemovedCodeViews: codeViewDifference(before.CodeViews, after.CodeViews),
 	}
+	change.GainedUnmatchedDecoded = unmatchedDecoded(after, change.Gained)
+	change.LostUnmatchedDecoded = unmatchedDecoded(before, change.Lost)
 	change.LossDetails = lossOutputDetails(after.OutputIssues, change)
 
 	return change, nil
