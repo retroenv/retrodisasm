@@ -281,6 +281,8 @@ of the execution mapping.
 
 An executed opcode has priority only at its recorded CPU address and physical
 ROM offset. Its alias at another CPU address cannot remove operand protection.
+A candidate jump-table entry is rejected if either of its two bytes is an
+executed opcode. This keeps a table from claiming adjacent executed code.
 
 Comparison reports `GainedDecodedViews`, `LostDecodedViews`, and
 `AddedMissingViews`. A lost decoded view or a newly missing view sets

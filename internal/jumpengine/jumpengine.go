@@ -344,6 +344,12 @@ func (j *JumpEngine) handleJumpEngineCaller(caller, codeBaseAddress uint16) erro
 	return err
 }
 
+// tableEntryIsExecuted checks both bytes before a table can claim them.
+func (j *JumpEngine) tableEntryIsExecuted(address uint16) bool {
+	evidence, ok := j.dis.(executionEvidence)
+	return ok && (evidence.IsExecutedOpcode(address) || evidence.IsExecutedOpcode(address+1))
+}
+
 // processJumpEngineEntry processes a potential function reference in a jump engine table.
 // It returns whether the entry was a valid function reference address and has been added for processing.
 func (j *JumpEngine) processJumpEngineEntry(address uint16, jumpEngine *jumpEngineCaller,
@@ -369,7 +375,8 @@ func (j *JumpEngine) processJumpEngineEntry(address uint16, jumpEngine *jumpEngi
 	// if the potential jump table entry is already marked as code, the table end is reached
 	if offsetInfo1.IsType(program.CodeOffset|program.CodeAsData) ||
 		offsetInfo2.IsType(program.CodeOffset|program.CodeAsData) ||
-		offsetInfo1.CodeHint != program.UnknownOffset || offsetInfo2.CodeHint != program.UnknownOffset {
+		offsetInfo1.CodeHint != program.UnknownOffset || offsetInfo2.CodeHint != program.UnknownOffset ||
+		j.tableEntryIsExecuted(address) {
 
 		jumpEngine.terminated = true
 		return false, nil
@@ -399,4 +406,8 @@ func (j *JumpEngine) processJumpEngineEntry(address uint16, jumpEngine *jumpEngi
 	j.dis.AddAddressToParse(destination, destination, address, nil, true)
 
 	return true, nil
+}
+
+type executionEvidence interface {
+	IsExecutedOpcode(address uint16) bool
 }
