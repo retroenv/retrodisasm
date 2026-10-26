@@ -13,7 +13,8 @@ import (
 
 const measurementVersion = 4
 
-// Sample contains executed opcode and operand locations in physical PRG ROM.
+// Sample contains executed opcode and operand locations in PRG ROM.
+// CPU addresses are optional.
 // Frames is the longest input run. The sample does not describe unexecuted code.
 type Sample struct {
 	Frames   uint64
@@ -22,6 +23,9 @@ type Sample struct {
 
 	// Views records the CPU addresses of executed opcodes when available.
 	Views []mapper.InstructionLocation
+	// OperandViews records operand bytes with their CPU addresses. Older
+	// samples can omit this field. Physical offsets remain separate.
+	OperandViews []mapper.InstructionLocation
 }
 
 // Coverage separates decoded instructions, traced raw bytes, and missing code.
@@ -68,6 +72,9 @@ type Coverage struct {
 	DecodedViews []mapper.InstructionLocation
 	RawViews     []mapper.InstructionLocation
 	MissingViews []mapper.InstructionLocation
+	// ConflictViews contains output starts at confirmed operand CPU addresses.
+	// An opcode at another CPU alias does not remove this operand evidence.
+	ConflictViews []mapper.InstructionLocation
 
 	// OutputIssues describes the output at raw or missing sampled starts.
 	// The list has no example limit. Duplicate output records occur once.
@@ -100,6 +107,9 @@ func (c Coverage) Write(w io.Writer) error {
 	}
 	if err := c.writeViews(w); err != nil {
 		return fmt.Errorf("writing output views: %w", err)
+	}
+	if err := c.writeOperandViews(w); err != nil {
+		return err
 	}
 	for _, group := range []struct {
 		name    string
@@ -240,13 +250,19 @@ func instructionStarts(app *program.Program) (map[int]codeKind, int, []CodeView)
 
 func normalizeSample(sample Sample) Sample {
 	sample.Views = sortedInstructionLocations(sample.Views)
+	sample.OperandViews = instructionLocationDifference(sample.OperandViews, sample.Views)
 	opcodes := slices.Clone(sample.Opcodes)
 	for _, view := range sample.Views {
 		opcodes = append(opcodes, view.ROMOffset)
 	}
 
 	sample.Opcodes = sortedUnique(opcodes)
-	operands := sortedUnique(sample.Operands)
+	operands := slices.Clone(sample.Operands)
+	for _, view := range sample.OperandViews {
+		operands = append(operands, view.ROMOffset)
+	}
+
+	operands = sortedUnique(operands)
 	sample.Operands = nil
 	for _, physical := range operands {
 		if _, opcode := slices.BinarySearch(sample.Opcodes, physical); !opcode {

@@ -73,6 +73,9 @@ type Result struct {
 	// instructions. An offset that the emulator also executed as an opcode
 	// is not part of it.
 	Operands []int
+	// OperandViews records operand CPU addresses. A physical opcode at
+	// another CPU address does not remove an operand view.
+	OperandViews []mapper.InstructionLocation
 	// Frames is the number of frames of the longest run.
 	Frames uint64
 }
@@ -114,10 +117,11 @@ type recorder struct {
 	direct  bool // the previous instruction is a direct transfer in its window
 	recheck bool // the previous instruction can change the mapping
 
-	starts   set.Set[Location]
-	code     set.Set[int]
-	views    set.Set[mapper.InstructionLocation]
-	operands set.Set[int]
+	starts       set.Set[Location]
+	code         set.Set[int]
+	views        set.Set[mapper.InstructionLocation]
+	operands     set.Set[int]
+	operandViews set.Set[mapper.InstructionLocation]
 }
 
 // hook records the instruction at the program counter. An emulator error
@@ -187,6 +191,10 @@ func (r *recorder) recordOperands(pc uint16, physical int, size uint16) {
 
 		if ok && operand >= 0 && operand < len(r.rom) {
 			r.operands.Add(operand)
+			r.operandViews.Add(mapper.InstructionLocation{
+				ROMOffset: operand,
+				Address:   address,
+			})
 		}
 	}
 }
@@ -221,11 +229,12 @@ func runScript(ctx context.Context, cart *cartridge.Cartridge, opts Options,
 
 func run(ctx context.Context, cart *cartridge.Cartridge, opts Options, inputs []nes.InputEvent) (Result, error) {
 	rec := &recorder{
-		rom:      cart.PRG,
-		starts:   set.New[Location](),
-		code:     set.New[int](),
-		views:    set.New[mapper.InstructionLocation](),
-		operands: set.New[int](),
+		rom:          cart.PRG,
+		starts:       set.New[Location](),
+		code:         set.New[int](),
+		views:        set.New[mapper.InstructionLocation](),
+		operands:     set.New[int](),
+		operandViews: set.New[mapper.InstructionLocation](),
 	}
 	// The emulator can write to the cartridge memory, for example to CHR RAM.
 	// It runs on a copy, so that the output keeps the ROM data.
@@ -260,11 +269,12 @@ func run(ctx context.Context, cart *cartridge.Cartridge, opts Options, inputs []
 	}
 
 	return Result{
-		Starts:   set.SortedFunc(rec.starts, compareLocations),
-		Code:     set.Sorted(rec.code),
-		Views:    set.SortedFunc(rec.views, mapper.InstructionLocation.Compare),
-		Operands: operandsWithoutCode(rec.operands, rec.code),
-		Frames:   outcome.CompletedFrames,
+		Starts:       set.SortedFunc(rec.starts, compareLocations),
+		Code:         set.Sorted(rec.code),
+		Views:        set.SortedFunc(rec.views, mapper.InstructionLocation.Compare),
+		Operands:     operandsWithoutCode(rec.operands, rec.code),
+		OperandViews: operandViewsWithoutCode(rec.operandViews, rec.views),
+		Frames:       outcome.CompletedFrames,
 	}, nil
 }
 
@@ -413,6 +423,7 @@ func mergeResults(results []Result) Result {
 	code := set.New[int]()
 	views := set.New[mapper.InstructionLocation]()
 	operands := set.New[int]()
+	operandViews := set.New[mapper.InstructionLocation]()
 	var frames uint64
 	for _, result := range results {
 		for _, start := range result.Starts {
@@ -431,15 +442,20 @@ func mergeResults(results []Result) Result {
 			operands.Add(offset)
 		}
 
+		for _, view := range result.OperandViews {
+			operandViews.Add(view)
+		}
+
 		frames = max(frames, result.Frames)
 	}
 
 	return Result{
-		Starts:   set.SortedFunc(starts, compareLocations),
-		Code:     set.Sorted(code),
-		Views:    set.SortedFunc(views, mapper.InstructionLocation.Compare),
-		Operands: operandsWithoutCode(operands, code),
-		Frames:   frames,
+		Starts:       set.SortedFunc(starts, compareLocations),
+		Code:         set.Sorted(code),
+		Views:        set.SortedFunc(views, mapper.InstructionLocation.Compare),
+		Operands:     operandsWithoutCode(operands, code),
+		OperandViews: operandViewsWithoutCode(operandViews, views),
+		Frames:       frames,
 	}
 }
 

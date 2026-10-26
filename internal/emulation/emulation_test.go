@@ -128,8 +128,9 @@ func TestRecordOperandsRejectsInvalidMappings(t *testing.T) {
 				0xa000: physical,
 				0xa001: 0x6001,
 			},
-			rom:      make([]byte, 0x8000),
-			operands: set.New[int](),
+			rom:          make([]byte, 0x8000),
+			operands:     set.New[int](),
+			operandViews: set.New[mapper.InstructionLocation](),
 		}
 		rec.recordOperands(0x9fff, 0x1fff, 3)
 		assert.Equal(t, []int{0x6001}, set.Sorted(rec.operands))
@@ -140,8 +141,9 @@ func TestRecordOperandsRejectsInvalidMappings(t *testing.T) {
 			0x0000: 0x1000,
 			0x0001: 0x1001,
 		},
-		rom:      make([]byte, 0x8000),
-		operands: set.New[int](),
+		rom:          make([]byte, 0x8000),
+		operands:     set.New[int](),
+		operandViews: set.New[mapper.InstructionLocation](),
 	}
 	rec.recordOperands(0x9ffe, 0x1ffe, 3)
 	assert.Equal(t, []int{0x1fff}, set.Sorted(rec.operands))

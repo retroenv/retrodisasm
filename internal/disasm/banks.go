@@ -210,10 +210,11 @@ func (dis *Disasm) emulationEntries(ctx context.Context) ([]mapper.Entry, error)
 		return nil, fmt.Errorf("emulating program: %w", err)
 	}
 	dis.executed = &executedCode{
-		opcodes:  set.NewFromSlice(result.Code),
-		views:    result.Views,
-		operands: set.NewFromSlice(result.Operands),
-		frames:   result.Frames,
+		opcodes:      set.NewFromSlice(result.Code),
+		views:        result.Views,
+		operandViews: result.OperandViews,
+		operands:     set.NewFromSlice(result.Operands),
+		frames:       result.Frames,
 	}
 
 	states := make(map[mapper.Mapping]mapper.Snapshot)

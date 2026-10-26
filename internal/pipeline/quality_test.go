@@ -48,6 +48,7 @@ func TestQualityExecutionSample(t *testing.T) {
 			assert.NoError(t, err)
 			assert.Contains(t, report.String(), "observed 7 instructions")
 			assert.Contains(t, report.String(), "executed CPU views 7")
+			assert.Contains(t, report.String(), "executed operand CPU views 8, conflicting code starts 0")
 			if name != "independent" {
 				assert.Contains(t, report.String(), "hinted output")
 				assert.Contains(t, report.String(), "decoded 7 (100.00%)")

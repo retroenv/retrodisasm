@@ -38,7 +38,7 @@ func (c Coverage) writeViews(w io.Writer) error {
 }
 
 func measureExecutedViews(c *Coverage) {
-	if len(c.Sample.Views) == 0 {
+	if len(c.Sample.Views) == 0 && len(c.Sample.OperandViews) == 0 {
 		return
 	}
 	starts := make(map[mapper.InstructionLocation]codeKind)
@@ -66,6 +66,12 @@ func measureExecutedViews(c *Coverage) {
 			c.RawViews = append(c.RawViews, loc)
 		default:
 			c.MissingViews = append(c.MissingViews, loc)
+		}
+	}
+
+	for _, loc := range c.Sample.OperandViews {
+		if _, found := starts[loc]; found {
+			c.ConflictViews = append(c.ConflictViews, loc)
 		}
 	}
 }

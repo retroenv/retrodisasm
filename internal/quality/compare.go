@@ -37,10 +37,12 @@ type Comparison struct {
 	AddedCodeViews   []CodeView
 	RemovedCodeViews []CodeView
 
-	// These changes use executed CPU addresses, when the sample has Views.
-	GainedDecodedViews []mapper.InstructionLocation
-	LostDecodedViews   []mapper.InstructionLocation
-	AddedMissingViews  []mapper.InstructionLocation
+	// These changes use the CPU addresses in Views and OperandViews.
+	GainedDecodedViews   []mapper.InstructionLocation
+	LostDecodedViews     []mapper.InstructionLocation
+	AddedMissingViews    []mapper.InstructionLocation
+	AddedConflictViews   []mapper.InstructionLocation
+	RemovedConflictViews []mapper.InstructionLocation
 
 	// LossDetails describes the output at newly lost locations when the
 	// after measurement includes OutputIssues. Older reports can omit it.
@@ -50,7 +52,7 @@ type Comparison struct {
 // Regressed reports any loss of decoded or traced coverage, or a new conflict.
 func (c Comparison) Regressed() bool {
 	return len(c.Lost) != 0 || len(c.AddedMissing) != 0 || len(c.AddedConflicts) != 0 ||
-		len(c.LostDecodedViews) != 0 || len(c.AddedMissingViews) != 0
+		len(c.LostDecodedViews) != 0 || len(c.AddedMissingViews) != 0 || len(c.AddedConflictViews) != 0
 }
 
 // NeedsReview reports measured regressions, new warnings, changes in code
@@ -81,7 +83,8 @@ func Compare(before, after Coverage) (Comparison, error) {
 	first := normalizeSample(before.Sample)
 	second := normalizeSample(after.Sample)
 	if first.Frames != second.Frames || !slices.Equal(first.Opcodes, second.Opcodes) ||
-		!slices.Equal(first.Operands, second.Operands) || !slices.Equal(first.Views, second.Views) {
+		!slices.Equal(first.Operands, second.Operands) || !slices.Equal(first.Views, second.Views) ||
+		!slices.Equal(first.OperandViews, second.OperandViews) {
 
 		return Comparison{}, errors.New("quality comparison requires the same execution sample")
 	}
@@ -103,9 +106,11 @@ func Compare(before, after Coverage) (Comparison, error) {
 		AddedObservedWarnings:   warningDifference(after.ObservedWarnings, before.ObservedWarnings),
 		AddedUnobservedWarnings: warningDifference(after.UnobservedWarnings, before.UnobservedWarnings),
 
-		GainedDecodedViews: instructionLocationDifference(after.DecodedViews, before.DecodedViews),
-		LostDecodedViews:   instructionLocationDifference(before.DecodedViews, after.DecodedViews),
-		AddedMissingViews:  instructionLocationDifference(after.MissingViews, before.MissingViews),
+		GainedDecodedViews:   instructionLocationDifference(after.DecodedViews, before.DecodedViews),
+		LostDecodedViews:     instructionLocationDifference(before.DecodedViews, after.DecodedViews),
+		AddedMissingViews:    instructionLocationDifference(after.MissingViews, before.MissingViews),
+		AddedConflictViews:   instructionLocationDifference(after.ConflictViews, before.ConflictViews),
+		RemovedConflictViews: instructionLocationDifference(before.ConflictViews, after.ConflictViews),
 
 		AddedCodeViews:   codeViewDifference(after.CodeViews, before.CodeViews),
 		RemovedCodeViews: codeViewDifference(before.CodeViews, after.CodeViews),

@@ -26,6 +26,14 @@ func (dis *Disasm) ExecutedViews() []mapper.InstructionLocation {
 	return slices.Clone(dis.executed.views)
 }
 
+// ExecutedOperandViews returns a copy of the operand locations and CPU addresses.
+func (dis *Disasm) ExecutedOperandViews() []mapper.InstructionLocation {
+	if dis.executed == nil {
+		return nil
+	}
+	return slices.Clone(dis.executed.operandViews)
+}
+
 // HasExecutionHints reports whether emulation or a Code/Data Log supplied
 // analysis inputs.
 func (dis *Disasm) HasExecutionHints() bool {
@@ -68,9 +76,11 @@ func (dis *Disasm) IsExecutedOperand(address uint16) bool {
 // executedCode holds the instructions that an emulator executed, by ROM
 // offset. A byte can be both an operand and an opcode when code overlaps.
 // The operands set excludes these executed opcodes.
+// Operand views exclude opcodes at the same CPU address only.
 type executedCode struct {
-	opcodes  set.Set[int]
-	operands set.Set[int] // operand bytes that are no executed opcode
-	views    []mapper.InstructionLocation
-	frames   uint64
+	opcodes      set.Set[int]
+	operands     set.Set[int] // operand bytes that are no executed opcode
+	views        []mapper.InstructionLocation
+	operandViews []mapper.InstructionLocation
+	frames       uint64
 }
