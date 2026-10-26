@@ -112,13 +112,15 @@ func (ar *Arch6502) recordCallbackUse(address uint16, jump *offset.DisasmOffset)
 	}
 }
 
-// recordCallbackAssignment checks two adjacent immediate-load/direct-store
-// pairs. All four instructions must be complete and in the current context.
+// recordCallbackAssignment checks adjacent load/store pairs that supply a
+// literal value or ROM table bytes. The instructions must be complete and in
+// the current context.
 // A matching indirect use can be parsed before or after the assignment.
 func (ar *Arch6502) recordCallbackAssignment(address uint16, store *offset.DisasmOffset) {
 	if len(store.Data) < 2 || store.IsType(program.CodeAsData) || !literalStoreOpcode(store.Data[0]) {
 		return
 	}
+	ar.recordCallbackTableAssignment(address, store)
 	for _, firstStoreSize := range []int{2, 3} {
 		prefix := 4 + firstStoreSize
 		if int(address) < int(max(ar.codeBaseAddress, store.Context))+prefix {

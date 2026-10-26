@@ -258,6 +258,17 @@ These callback entries are inferred. They are parsed after ordinary code and
 cannot divide its instructions. Their mapping exploration is speculative.
 Main RAM values are not copied into interrupt entry states.
 
+Two adjacent indexed load/store pairs can supply a callback from a ROM
+table. Both loads must use the same index. The analysis checks decoded
+index preparation before the first load. Separate byte arrays use the
+distance between the arrays as a bound. Interleaved words require a known
+index or a known low index bit. An invalid target ends a table scan. A
+known index reads its entry directly. An indirect use must refer to the
+stored RAM bytes. The data-pointer exclusions and inferred-entry priority
+also apply to these targets.
+Stack-page pointers are excluded because calls and interrupts can overwrite
+these bytes.
+
 An interrupt vector can point to an absolute `JMP` instruction in RAM.
 The analysis records its target when a RAM write supplies three known
 instruction bytes on one path. CPU RAM mirrors and readable, writable
