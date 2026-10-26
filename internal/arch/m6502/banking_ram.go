@@ -163,6 +163,36 @@ func (ins flowInstruction) indexedWriteBase(regs registers) (uint16, bool) {
 	return 0, false
 }
 
+// indexedWriteRange bounds the possible addresses before CPU address wrap.
+// Known pointer and index bits can exclude RAM from an uncertain store.
+func (ins flowInstruction) indexedWriteRange(regs registers) (uint32, uint32, bool) {
+	first := ins.operand
+	last := first
+	index := regs.y
+	switch ins.op.Addressing {
+	case cpu6502.AbsoluteXAddressing:
+		index = regs.x
+
+	case cpu6502.AbsoluteYAddressing:
+
+	case cpu6502.IndirectYAddressing:
+		pointer := byte(ins.operand)
+		low := regs.ram.read(uint16(pointer))
+		high := regs.ram.read(uint16(pointer + 1))
+		if low.mask|high.mask == 0 {
+			return 0, 0, false
+		}
+
+		first = uint16(low.value) | uint16(high.value)<<8
+		last = uint16(low.value|^low.mask) | uint16(high.value|^high.mask)<<8
+
+	default:
+		return 0, 0, false
+	}
+
+	return uint32(first) + uint32(index.value), uint32(last) + uint32(index.value|^index.mask) + 1, true
+}
+
 // mapperIndexSource identifies the index of a possible mapper write.
 func (ins flowInstruction) mapperIndexSource(mem *mapper.Mapper, regs registers) valueSource {
 	if !ins.writesRAM() {

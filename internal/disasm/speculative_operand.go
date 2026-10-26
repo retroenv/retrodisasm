@@ -68,7 +68,8 @@ func (dis *Disasm) hasOutgoingBranch(address uint16) bool {
 			continue
 		}
 		for _, ref := range info.BranchFrom {
-			if ref.ID == bank.ID() && ref.Index == index {
+			// A table reference can remain after its source bytes become code.
+			if !ref.Table && ref.ID == bank.ID() && ref.Index == index && ref.Address == address {
 				return true
 			}
 		}

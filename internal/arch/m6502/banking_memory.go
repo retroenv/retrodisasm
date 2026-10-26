@@ -36,7 +36,7 @@ func (original *ramConstants) mergeStore(inputs ramInputs, value knownByte) ramC
 }
 
 // unknownRAMWrite merges all addresses that an unknown index can reach.
-// A store with an unknown pointer can reach all tracked RAM.
+// A store with no known pointer bits can reach all tracked RAM.
 func (ins flowInstruction) unknownRAMWrite(mem *mapper.Mapper, state mapper.Snapshot, regs registers) ramConstants {
 	_, value, _ := ins.store(regs)
 	var writes ramInputs
@@ -44,12 +44,10 @@ func (ins flowInstruction) unknownRAMWrite(mem *mapper.Mapper, state mapper.Snap
 		writes.addRange(0, 0x100)
 		return regs.ram.mergeStore(writes, value)
 	}
-	base, known := ins.indexedWriteBase(regs)
+	start, end, known := ins.indexedWriteRange(regs)
 	if !known {
 		return regs.ram.mergeStore(allRAMInputs, value)
 	}
-	start := uint32(base)
-	end := uint32(base) + 0x100
 	for _, mirror := range []uint32{0, 0x800, 0x1000, 0x1800, 0x10000} {
 		first := max(start, mirror)
 		last := min(end, mirror+0x800)
