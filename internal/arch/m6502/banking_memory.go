@@ -8,6 +8,12 @@ import (
 )
 
 func (original *ramConstants) clear(inputs ramInputs) ramConstants {
+	return original.mergeStore(inputs, knownByte{})
+}
+
+// mergeStore keeps bits that are equal before and after a possible store.
+// Every possible destination is marked as written.
+func (original *ramConstants) mergeStore(inputs ramInputs, value knownByte) ramConstants {
 	ram := *original
 	for index, handle := range ram.values.blocks() {
 		mask := inputs.word(index)
@@ -17,7 +23,7 @@ func (original *ramConstants) clear(inputs ramInputs) ramConstants {
 		block := handle.Value()
 		for offset := range block {
 			if mask&(uint64(1)<<offset) != 0 {
-				block[offset] = knownByte{}
+				block[offset] = joinKnown(block[offset], value)
 			}
 		}
 
@@ -29,17 +35,18 @@ func (original *ramConstants) clear(inputs ramInputs) ramConstants {
 	return ram
 }
 
-// unknownRAMWrite clears all addresses that an unknown index can reach.
+// unknownRAMWrite merges all addresses that an unknown index can reach.
 // A store with an unknown pointer can reach all tracked RAM.
 func (ins flowInstruction) unknownRAMWrite(mem *mapper.Mapper, state mapper.Snapshot, regs registers) ramConstants {
+	_, value, _ := ins.store(regs)
 	var writes ramInputs
 	if ins.op.Addressing == cpu6502.ZeroPageXAddressing || ins.op.Addressing == cpu6502.ZeroPageYAddressing {
 		writes.addRange(0, 0x100)
-		return regs.ram.clear(writes)
+		return regs.ram.mergeStore(writes, value)
 	}
 	base, known := ins.indexedWriteBase(regs)
 	if !known {
-		return unknownRAM()
+		return regs.ram.mergeStore(allRAMInputs, value)
 	}
 	start := uint32(base)
 	end := uint32(base) + 0x100
@@ -53,7 +60,7 @@ func (ins flowInstruction) unknownRAMWrite(mem *mapper.Mapper, state mapper.Snap
 
 	writes = writes.union(unknownCartridgeWrites(mem, state, start, end))
 
-	return regs.ram.clear(writes)
+	return regs.ram.mergeStore(writes, value)
 }
 
 // unknownCartridgeWrites includes RAM mirrors and excludes protected writes.

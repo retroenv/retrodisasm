@@ -51,8 +51,18 @@ func TestRAMConstantsWritesAndCalls(t *testing.T) {
 		operand uint16
 		want    knownByte
 	}{
-		{name: "unknown indexed store", opcode: 0x95, operand: 0x10},
-		{name: "unknown indirect store", opcode: 0x91, operand: 0x10},
+		{
+			name:    "unknown indexed store",
+			opcode:  0x95,
+			operand: 0x10,
+			want:    fullyKnown(0x42),
+		},
+		{
+			name:    "unknown indirect store",
+			opcode:  0x91,
+			operand: 0x10,
+			want:    fullyKnown(0x42),
+		},
 		{name: "read modify write", opcode: 0xe6, operand: 0x14, want: fullyKnown(0x43)},
 		{name: "unofficial instruction", opcode: 0x1a},
 	} {

@@ -84,7 +84,15 @@ func TestIndirectStoreKeepsUnchangedConstants(t *testing.T) {
 	assert.Equal(t, fullyKnown(0x55), next.ram.read(0x30))
 	regs.ram.write(0x11, knownByte{})
 	next = ins.apply(nil, mapper.Snapshot{}, regs)
-	assert.Equal(t, unknownRAM(), next.ram)
+	assert.Equal(t, knownByte{
+		value: 2,
+		mask:  0xa2,
+	}, next.ram.read(0x10))
+	assert.Equal(t, knownByte{
+		value: 0x40,
+		mask:  0xe8,
+	}, next.ram.read(0x30))
+	assert.Equal(t, allRAMInputs, next.ram.written)
 }
 
 func TestExploreReturnedRAMBankPointer(t *testing.T) {
