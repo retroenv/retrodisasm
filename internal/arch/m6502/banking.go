@@ -264,6 +264,7 @@ type mappingExplorer struct {
 	cpuVariants    map[callKey]set.Set[cpuInputs]
 	ramHelpers     map[callEntry]ramHelperKind
 	retiredCallers map[uint16][]returnSite
+	ramInterrupts  []ramInterruptTarget
 	limited        bool
 }
 
@@ -444,6 +445,9 @@ func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction
 	}
 
 	regs := ins.apply(ex.mem, loc.state, work.registers)
+	if ex.observeRAMInterrupt(work, ins, regs) {
+		return
+	}
 	ex.followInstruction(loc, next, regs, ins)
 }
 
@@ -1282,18 +1286,22 @@ func (ex *mappingExplorer) trace(state mapper.Snapshot) *mappingTrace {
 
 // exploreInterrupts explores the interrupt handlers. An interrupt can occur in
 // each state of the program, so the handlers start in the common state of all
-// explored states. New states can change the common state, so the handlers are
-// explored again until the common state is stable. Each bank register of the
-// common state changes at most twice, from no value to one value and then to
-// unknown, which bounds the number of rounds.
+// explored states. New states and RAM interrupt targets start another round.
+// Each bank register of the common state changes at most twice, from no value
+// to one value and then to unknown. Each observed RAM target is seeded once
+// for each common state.
 func (ex *mappingExplorer) exploreInterrupts(ctx context.Context) error {
-	seeded := set.New[mapper.Snapshot]()
+	seeded := set.New[interruptSeed]()
 	for !ex.limited {
 		common := ex.mem.CommonState(ex.states())
-		if seeded.Contains(common) {
+		seed := interruptSeed{
+			state:   common,
+			targets: len(ex.ramInterrupts),
+		}
+		if seeded.Contains(seed) {
 			return nil
 		}
-		seeded.Add(common)
+		seeded.Add(seed)
 
 		for _, state := range ex.mem.ResolveState(common, cpu6502.InterruptVectorStartAddress) {
 			ex.seedVectors(state, interruptVectors...)
@@ -1392,6 +1400,7 @@ func (ex *mappingExplorer) seedVectors(state mapper.Snapshot, vectors ...uint16)
 		low, _ := ex.mem.ReadSnapshot(state, vector)
 		high, _ := ex.mem.ReadSnapshot(state, vector+1)
 		entry := uint16(low) | uint16(high)<<8
+		ex.seedRAMInterrupt(state, entry)
 
 		ex.mark(state, entry, mapper.HandlerLocation)
 		ex.enqueue(flowLocation{

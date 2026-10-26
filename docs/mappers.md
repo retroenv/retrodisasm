@@ -258,6 +258,15 @@ These callback entries are inferred. They are parsed after ordinary code and
 cannot divide its instructions. Their mapping exploration is speculative.
 Main RAM values are not copied into interrupt entry states.
 
+An interrupt vector can point to an absolute `JMP` instruction in RAM.
+The analysis records its target when a RAM write supplies three known
+instruction bytes on one path. CPU RAM mirrors and readable, writable
+cartridge RAM are included. A helper can request the bytes and register
+values that it needs from its callers. Writes from guessed code do not
+establish a trampoline. Each target starts with fresh registers in the
+common interrupt mapper state. These entries stay speculative and cannot
+divide an ordinary instruction. Other instructions in RAM are not executed.
+
 Each exploration round has a limit of 1,048,576 active control-flow locations.
 Replaced function analyses release their states and keep their code addresses.
 If the active states reach the limit, the tool logs a warning and uses the
