@@ -36,6 +36,9 @@ type Entry struct {
 	State       Snapshot
 	Address     uint16
 	Speculative bool
+	// Vector is the CPU address of the interrupt vector for a confirmed RAM JMP.
+	// Zero identifies an ordinary code entry.
+	Vector uint16
 }
 
 // Stop is a mapper register write or a call that returns into another bank.

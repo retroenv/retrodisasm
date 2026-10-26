@@ -243,16 +243,27 @@ func (dis *Disasm) unexploredEntries() []explorationDestination {
 		}
 
 		if _, exists := addresses[entry.address]; !exists || !entry.speculative {
+			previous := addresses[entry.address]
 			addresses[entry.address] = explorationDestination{
 				address:     entry.address,
 				speculative: entry.speculative,
+				vectors:     previous.vectors,
 			}
+		}
+
+		if recorder, ok := dis.arch.(ramInterruptOrigins); ok {
+			destination := addresses[entry.address]
+			destination.vectors = append(destination.vectors, recorder.RAMInterruptVectors(entry.address, entry.from)...)
+			addresses[entry.address] = destination
 		}
 	}
 
 	destinations := make([]explorationDestination, 0, len(addresses))
 	for _, address := range slices.Sorted(maps.Keys(addresses)) {
-		destinations = append(destinations, addresses[address])
+		destination := addresses[address]
+		slices.Sort(destination.vectors)
+		destination.vectors = slices.Compact(destination.vectors)
+		destinations = append(destinations, destination)
 	}
 
 	return destinations
@@ -526,6 +537,11 @@ type explorationEntry struct {
 type explorationDestination struct {
 	address     uint16
 	speculative bool
+	vectors     []uint16
+}
+
+type ramInterruptOrigins interface {
+	RAMInterruptVectors(address, from uint16) []uint16
 }
 
 // setOffsetContext sets the function context of an offset. A call begins a

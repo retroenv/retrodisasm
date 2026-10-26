@@ -1389,6 +1389,7 @@ func (ex *mappingExplorer) seedEntries(entries []mapper.Entry) {
 		if !ex.allowedTransferTarget(entry.State, entry.Address, entry.Speculative) {
 			continue
 		}
+		ex.seedRAMInterruptHint(entry)
 		ex.trace(entry.State)
 		loc := flowLocation{
 			context:     rootContext,

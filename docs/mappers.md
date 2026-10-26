@@ -177,6 +177,8 @@ stop the pointer check.
 After the exploration confirms an absolute RAM JMP, parsed assignments can
 supply other handler targets. These targets stay inferred and cannot split
 ordinary code. Later mapping rounds keep the confirmed trampoline entries.
+Each inferred handler target keeps its interrupt vector in the exploration
+hints. The analysis can then connect later pointer writes to that handler.
 
 Unknown RAM reads keep their source address through copies, stores, and
 returns. A later indirect address, local RTS target, or mapper write can
@@ -193,6 +195,9 @@ input does not use a known-value slot.
 An indexed ROM load can request a caller's index when its result supplies
 an indirect address, mapper write, or function return. Discarded loads do
 not add inputs. These dependencies do not establish equal register values.
+
+Short helpers that increment or decrement a two-byte RAM word request its
+caller values. This includes the carry or borrow between the two bytes.
 
 Memory `INC`, `DEC`, `ASL`, `LSR`, `ROL`, and `ROR` update tracked RAM and the
 N, Z, and C flags. Increments and decrements wrap at eight bits and keep

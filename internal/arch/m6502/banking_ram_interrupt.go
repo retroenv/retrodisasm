@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/retroenv/retrodisasm/internal/mapper"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
 type ramInterruptTarget struct {
@@ -14,6 +15,27 @@ type ramInterruptTarget struct {
 type interruptSeed struct {
 	state   mapper.Snapshot
 	targets int
+}
+
+// seedRAMInterruptHint keeps the vector of an inferred handler assignment.
+// The parser supplies this hint only for a confirmed RAM JMP trampoline.
+func (ex *mappingExplorer) seedRAMInterruptHint(entry mapper.Entry) {
+	if entry.Vector != cpu6502.NMIAddress && entry.Vector != cpu6502.IrqAddress {
+		return
+	}
+	low, lowOK := ex.mem.ReadSnapshot(entry.State, entry.Vector)
+	high, highOK := ex.mem.ReadSnapshot(entry.State, entry.Vector+1)
+	address := uint16(low) | uint16(high)<<8
+	if _, valid := ex.ramInterruptBytes(entry.State, address); !lowOK || !highOK || !valid {
+		return
+	}
+	target := ramInterruptTarget{
+		entry:   address,
+		address: entry.Address,
+	}
+	if !slices.Contains(ex.ramInterrupts, target) {
+		ex.ramInterrupts = append(ex.ramInterrupts, target)
+	}
 }
 
 func (ex *mappingExplorer) ramInterruptEntries() []uint16 {

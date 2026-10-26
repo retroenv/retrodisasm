@@ -516,6 +516,7 @@ type explorationKey struct {
 	view        mapper.ViewKey
 	address     uint16
 	speculative bool
+	vector      uint16
 }
 
 // explorationIndex holds the instructions that the exploration decoded, by
@@ -606,46 +607,57 @@ func (ei *explorationIndex) newEntries(mem *mapper.Mapper, view mapper.View, des
 
 	var entries []mapper.Entry
 	for _, destination := range destinations {
-		address := destination.address
-		key := explorationKey{
-			physical:    -1,
-			view:        view.Key(),
-			address:     address,
-			speculative: destination.speculative,
+		entries = append(entries, ei.destinationEntries(mem, view, destination, 0, seeded)...)
+		for _, vector := range destination.vectors {
+			entries = append(entries, ei.destinationEntries(mem, view, destination, vector, seeded)...)
 		}
-		// An unmapped destination needs a bank guess. Keep the view's
-		// other windows for the code probe on that speculative path.
-		states := []mapper.Snapshot{view.State}
-		if physical, ok := view.Mapping.Physical(address); ok {
-			if ei.knownCode.Contains(codeKey(physical, address)) ||
-				destination.speculative && ei.code.Contains(codeKey(physical, address)) {
+	}
 
-				continue
-			}
-			key = explorationKey{
-				physical:    physical,
-				address:     address,
-				speculative: destination.speculative,
-			}
-			states = resolveEntry(mem, view, address, physical)
-		}
+	return entries
+}
 
-		if seeded.Contains(key) {
-			continue
+func (ei *explorationIndex) destinationEntries(mem *mapper.Mapper, view mapper.View, dest explorationDestination,
+	vector uint16, seeded set.Set[explorationKey]) []mapper.Entry {
+
+	address := dest.address
+	speculative := dest.speculative || vector != 0
+	key := explorationKey{
+		physical:    -1,
+		view:        view.Key(),
+		address:     address,
+		speculative: speculative,
+		vector:      vector,
+	}
+	// An unmapped destination keeps the other windows for its bank probe.
+	states := []mapper.Snapshot{view.State}
+	if physical, ok := view.Mapping.Physical(address); ok {
+		if vector == 0 && (ei.knownCode.Contains(codeKey(physical, address)) ||
+			dest.speculative && ei.code.Contains(codeKey(physical, address))) {
+
+			return nil
 		}
-		known := key
-		known.speculative = false
-		if destination.speculative && seeded.Contains(known) {
-			continue
-		}
-		seeded.Add(key)
-		for _, state := range states {
-			entries = append(entries, mapper.Entry{
-				State:       state,
-				Address:     address,
-				Speculative: destination.speculative,
-			})
-		}
+		key.physical = physical
+		key.view = mapper.ViewKey{}
+		states = resolveEntry(mem, view, address, physical)
+	}
+
+	if seeded.Contains(key) {
+		return nil
+	}
+	known := key
+	known.speculative = false
+	if speculative && seeded.Contains(known) {
+		return nil
+	}
+	seeded.Add(key)
+	entries := make([]mapper.Entry, 0, len(states))
+	for _, state := range states {
+		entries = append(entries, mapper.Entry{
+			State:       state,
+			Address:     address,
+			Speculative: speculative,
+			Vector:      vector,
+		})
 	}
 
 	return entries

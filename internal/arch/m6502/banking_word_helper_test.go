@@ -24,6 +24,20 @@ func TestRAMHelperKinds(t *testing.T) {
 			want: wordInputHelper,
 		},
 		{
+			name: "word increment",
+			code: []byte{0xe6, 0x1f, 0xd0, 2, 0xe6, 0x20, 0x60},
+			want: wordInputHelper,
+		},
+		{
+			name: "word decrement",
+			code: []byte{0xa5, 0x1f, 0xd0, 2, 0xc6, 0x20, 0xc6, 0x1f, 0x60},
+			want: wordInputHelper,
+		},
+		{
+			name: "single counter",
+			code: []byte{0xe6, 0x1f, 0x60},
+		},
+		{
 			name: "single byte arithmetic",
 			code: []byte{0x18, 0x65, 0x10, 0x85, 0x11, 0x60},
 		},

@@ -33,7 +33,8 @@ func (evidence *helperStoreEvidence) kind(branched bool) ramHelperKind {
 }
 
 func (evidence *helperStoreEvidence) observe(mem *mapper.Mapper, state mapper.Snapshot, ins flowInstruction) {
-	if ins.op.Instruction.Name == cpu6502.AdcName || ins.op.Instruction.Name == cpu6502.SbcName {
+	switch ins.op.Instruction.Name {
+	case cpu6502.AdcName, cpu6502.SbcName, cpu6502.IncName, cpu6502.DecName:
 		evidence.arithmetic = true
 	}
 

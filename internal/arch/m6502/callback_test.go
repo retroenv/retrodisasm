@@ -39,8 +39,9 @@ func TestCallbackStateStaysInItsBankView(t *testing.T) {
 		high: 0x1a,
 	}
 	ar := &Arch6502{
-		callbackUses: set.New[callbackPointer](),
-		callbackData: set.New[callbackPointer](),
+		callbackUses:     set.New[callbackPointer](),
+		ramInterruptUses: set.New[callbackPointer](),
+		callbackData:     set.New[callbackPointer](),
 		callbackStores: map[callbackPointer][]callbackTarget{
 			pointer: {{address: 0xe100, from: 0xe008}},
 		},
@@ -49,9 +50,11 @@ func TestCallbackStateStaysInItsBankView(t *testing.T) {
 		},
 	}
 	ar.callbackUses.Add(pointer)
+	ar.ramInterruptUses.Add(pointer)
 	ar.callbackData.Add(pointer)
 	next := ar.NewTrace()
 	assert.Empty(t, next.callbackUses)
+	assert.Empty(t, next.ramInterruptUses)
 	assert.Empty(t, next.callbackStores)
 	assert.Empty(t, next.callbackData)
 	assert.Empty(t, next.callbackSources)
