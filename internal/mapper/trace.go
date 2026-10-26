@@ -1,6 +1,8 @@
 package mapper
 
 import (
+	"cmp"
+
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/system/nes/codedatalog"
 )
@@ -39,6 +41,20 @@ type Entry struct {
 	// Vector is the CPU address of the interrupt vector for a confirmed RAM JMP.
 	// Zero identifies an ordinary code entry.
 	Vector uint16
+	// InterruptPrefix contains the verified RAM instructions before the JMP.
+	InterruptPrefix string
+}
+
+// RAMInterruptProgram identifies a RAM entry and its instructions before an absolute JMP.
+type RAMInterruptProgram struct {
+	Entry  uint16
+	Prefix string
+}
+
+// RAMInterruptOrigin keeps the interrupt vector and the RAM prefix of an assignment.
+type RAMInterruptOrigin struct {
+	Vector uint16
+	Prefix string
 }
 
 // Stop is a mapper register write or a call that returns into another bank.
@@ -102,4 +118,14 @@ func (key Mapping) Changed(other Mapping) uint8 {
 	}
 
 	return windows
+}
+
+// CompareRAMInterruptPrograms orders programs by entry and prefix bytes.
+func CompareRAMInterruptPrograms(a, b RAMInterruptProgram) int {
+	return cmp.Or(cmp.Compare(a.Entry, b.Entry), cmp.Compare(a.Prefix, b.Prefix))
+}
+
+// CompareRAMInterruptOrigins orders origins by vector and prefix bytes.
+func CompareRAMInterruptOrigins(a, b RAMInterruptOrigin) int {
+	return cmp.Or(cmp.Compare(a.Vector, b.Vector), cmp.Compare(a.Prefix, b.Prefix))
 }

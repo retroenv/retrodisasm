@@ -495,7 +495,7 @@ type mappingExplorer interface {
 }
 
 type ramInterruptRecorder interface {
-	SetRAMInterrupts(entries []uint16)
+	SetRAMInterrupts(entries []mapper.RAMInterruptProgram)
 }
 
 // viewDiscovery holds the code addresses that the analysis of a view found
@@ -517,7 +517,7 @@ type explorationKey struct {
 	view        mapper.ViewKey
 	address     uint16
 	speculative bool
-	vector      uint16
+	origin      mapper.RAMInterruptOrigin
 }
 
 // explorationIndex holds the instructions that the exploration decoded, by
@@ -608,9 +608,12 @@ func (ei *explorationIndex) newEntries(mem *mapper.Mapper, view mapper.View, des
 
 	var entries []mapper.Entry
 	for _, destination := range destinations {
-		entries = append(entries, ei.destinationEntries(mem, view, destination, 0, seeded)...)
-		for _, vector := range destination.vectors {
-			entries = append(entries, ei.destinationEntries(mem, view, destination, vector, seeded)...)
+		if len(destination.origins) == 0 {
+			entries = append(entries, ei.destinationEntries(mem, view, destination, mapper.RAMInterruptOrigin{}, seeded)...)
+		}
+
+		for _, origin := range destination.origins {
+			entries = append(entries, ei.destinationEntries(mem, view, destination, origin, seeded)...)
 		}
 	}
 
@@ -618,21 +621,21 @@ func (ei *explorationIndex) newEntries(mem *mapper.Mapper, view mapper.View, des
 }
 
 func (ei *explorationIndex) destinationEntries(mem *mapper.Mapper, view mapper.View, dest explorationDestination,
-	vector uint16, seeded set.Set[explorationKey]) []mapper.Entry {
+	origin mapper.RAMInterruptOrigin, seeded set.Set[explorationKey]) []mapper.Entry {
 
 	address := dest.address
-	speculative := dest.speculative || vector != 0
+	speculative := dest.speculative || origin.Vector != 0
 	key := explorationKey{
 		physical:    -1,
 		view:        view.Key(),
 		address:     address,
 		speculative: speculative,
-		vector:      vector,
+		origin:      origin,
 	}
 	// An unmapped destination keeps the other windows for its bank probe.
 	states := []mapper.Snapshot{view.State}
 	if physical, ok := view.Mapping.Physical(address); ok {
-		if vector == 0 && (ei.knownCode.Contains(codeKey(physical, address)) ||
+		if origin.Vector == 0 && (ei.knownCode.Contains(codeKey(physical, address)) ||
 			dest.speculative && ei.code.Contains(codeKey(physical, address))) {
 
 			return nil
@@ -654,10 +657,11 @@ func (ei *explorationIndex) destinationEntries(mem *mapper.Mapper, view mapper.V
 	entries := make([]mapper.Entry, 0, len(states))
 	for _, state := range states {
 		entries = append(entries, mapper.Entry{
-			State:       state,
-			Address:     address,
-			Speculative: speculative,
-			Vector:      vector,
+			State:           state,
+			Address:         address,
+			Speculative:     speculative,
+			Vector:          origin.Vector,
+			InterruptPrefix: origin.Prefix,
 		})
 	}
 

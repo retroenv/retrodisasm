@@ -104,6 +104,7 @@ type Arch6502 struct {
 	tableHelpers     map[callTableKey]callTableHelper
 	callbackUses     set.Set[callbackPointer]
 	ramInterruptUses set.Set[callbackPointer]
+	ramPrograms      []mapper.RAMInterruptProgram
 	callbackStores   map[callbackPointer][]callbackTarget
 	callbackData     set.Set[callbackPointer]
 	callbackSources  map[callbackTarget][]callbackPointer

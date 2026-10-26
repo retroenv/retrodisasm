@@ -125,6 +125,7 @@ func (ar *Arch6502) recordCallbackAssignment(address uint16, store *offset.Disas
 		return
 	}
 	ar.recordCallbackTableAssignment(address, store)
+	ar.recordParallelCallbackAssignment(address, store)
 	for _, firstStoreSize := range []int{2, 3} {
 		prefix := 4 + firstStoreSize
 		if int(address) < int(max(ar.codeBaseAddress, store.Context))+prefix {
@@ -141,20 +142,24 @@ func (ar *Arch6502) recordCallbackAssignment(address uint16, store *offset.Disas
 		if !ok || len(rest) != 0 {
 			continue
 		}
-		low, lowRAM := ar.callbackRAMAddress(first)
-		high, highRAM := ar.callbackRAMAddress(second)
-		if !lowRAM || !highRAM || low == high {
-			continue
-		}
-		ar.addCallbackStore(callbackPointer{
-			low:  low,
-			high: high,
-		}, uint16(value1)|uint16(value2)<<8, address)
-		ar.addCallbackStore(callbackPointer{
-			low:  high,
-			high: low,
-		}, uint16(value2)|uint16(value1)<<8, address)
+		ar.addLiteralCallbackPair(first, second, value1, value2, address)
 	}
+}
+
+func (ar *Arch6502) addLiteralCallbackPair(first, second uint16, value1, value2 byte, from uint16) {
+	low, lowRAM := ar.callbackRAMAddress(first)
+	high, highRAM := ar.callbackRAMAddress(second)
+	if !lowRAM || !highRAM || low == high {
+		return
+	}
+	ar.addCallbackStore(callbackPointer{
+		low:  low,
+		high: high,
+	}, uint16(value1)|uint16(value2)<<8, from)
+	ar.addCallbackStore(callbackPointer{
+		low:  high,
+		high: low,
+	}, uint16(value2)|uint16(value1)<<8, from)
 }
 
 func (ar *Arch6502) callbackAssignmentBytes(address uint16, storeSize int) []byte {

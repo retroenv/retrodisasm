@@ -81,7 +81,7 @@ func (vd viewDiscovery) retainEntries(view mapper.View) mapper.View {
 	slices.Sort(view.Handlers)
 	view.Handlers = slices.Compact(view.Handlers)
 	view.RAMInterrupts = slices.Concat(view.RAMInterrupts, vd.view.RAMInterrupts)
-	slices.Sort(view.RAMInterrupts)
+	slices.SortFunc(view.RAMInterrupts, mapper.CompareRAMInterruptPrograms)
 	view.RAMInterrupts = slices.Compact(view.RAMInterrupts)
 	view.Retained = slices.Concat(view.Retained, vd.view.Retained, vd.view.Entries)
 	for _, address := range vd.view.Calls {

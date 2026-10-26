@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/retroenv/retrodisasm/internal/instruction"
+	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/offset"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/set"
@@ -247,13 +248,13 @@ func (dis *Disasm) unexploredEntries() []explorationDestination {
 			addresses[entry.address] = explorationDestination{
 				address:     entry.address,
 				speculative: entry.speculative,
-				vectors:     previous.vectors,
+				origins:     previous.origins,
 			}
 		}
 
 		if recorder, ok := dis.arch.(ramInterruptOrigins); ok {
 			destination := addresses[entry.address]
-			destination.vectors = append(destination.vectors, recorder.RAMInterruptVectors(entry.address, entry.from)...)
+			destination.origins = append(destination.origins, recorder.RAMInterruptOrigins(entry.address, entry.from)...)
 			addresses[entry.address] = destination
 		}
 	}
@@ -261,8 +262,8 @@ func (dis *Disasm) unexploredEntries() []explorationDestination {
 	destinations := make([]explorationDestination, 0, len(addresses))
 	for _, address := range slices.Sorted(maps.Keys(addresses)) {
 		destination := addresses[address]
-		slices.Sort(destination.vectors)
-		destination.vectors = slices.Compact(destination.vectors)
+		slices.SortFunc(destination.origins, mapper.CompareRAMInterruptOrigins)
+		destination.origins = slices.Compact(destination.origins)
 		destinations = append(destinations, destination)
 	}
 
@@ -537,11 +538,11 @@ type explorationEntry struct {
 type explorationDestination struct {
 	address     uint16
 	speculative bool
-	vectors     []uint16
+	origins     []mapper.RAMInterruptOrigin
 }
 
 type ramInterruptOrigins interface {
-	RAMInterruptVectors(address, from uint16) []uint16
+	RAMInterruptOrigins(address, from uint16) []mapper.RAMInterruptOrigin
 }
 
 // setOffsetContext sets the function context of an offset. A call begins a

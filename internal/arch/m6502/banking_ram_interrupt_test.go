@@ -20,7 +20,7 @@ func TestExploreRAMInterruptTrampoline(t *testing.T) {
 		for _, view := range ex.results().Views {
 			if view.Bank == 7 && view.Origin == 0xe000 && slices.Contains(view.Speculative, uint16(0xe200)) {
 				found = true
-				assert.Equal(t, []uint16{entry}, view.RAMInterrupts)
+				assert.Equal(t, []mapper.RAMInterruptProgram{{Entry: entry}}, view.RAMInterrupts)
 				assert.False(t, slices.Contains(view.KnownCode, uint16(0xe200)))
 			}
 		}

@@ -10,6 +10,9 @@ import (
 type ramInterruptTarget struct {
 	entry   uint16
 	address uint16
+
+	prefix [ramInterruptCodeSize]byte
+	size   uint8
 }
 
 type interruptSeed struct {
@@ -33,23 +36,37 @@ func (ex *mappingExplorer) seedRAMInterruptHint(entry mapper.Entry) {
 		entry:   address,
 		address: entry.Address,
 	}
+	if len(entry.InterruptPrefix)+3 > ramInterruptCodeSize {
+		return
+	}
+	copy(target.prefix[:], entry.InterruptPrefix)
+	target.size = uint8(len(entry.InterruptPrefix))
+	program := ex.replayRAMInterruptTarget(entry.State, target)
+	if program.status != ramInterruptComplete {
+		return
+	}
+	ex.rememberRAMInterruptProgram(target)
 	if !slices.Contains(ex.ramInterrupts, target) {
 		ex.ramInterrupts = append(ex.ramInterrupts, target)
 	}
+
+	ex.seedRAMInterrupt(entry.State, address)
 }
 
-func (ex *mappingExplorer) ramInterruptEntries() []uint16 {
-	if len(ex.ramInterrupts) == 0 {
-		return nil
-	}
-	entries := make([]uint16, len(ex.ramInterrupts))
-	for i, target := range ex.ramInterrupts {
-		entries[i] = target.entry
-	}
+func (ex *mappingExplorer) ramInterruptEntries() []mapper.RAMInterruptProgram {
+	entries := slices.Clone(ex.ramPrograms)
+	slices.SortFunc(entries, mapper.CompareRAMInterruptPrograms)
+	return entries
+}
 
-	slices.Sort(entries)
-
-	return slices.Compact(entries)
+func (ex *mappingExplorer) rememberRAMInterruptProgram(target ramInterruptTarget) {
+	program := mapper.RAMInterruptProgram{
+		Entry:  target.entry,
+		Prefix: string(target.prefix[:target.size]),
+	}
+	if !slices.Contains(ex.ramPrograms, program) {
+		ex.ramPrograms = append(ex.ramPrograms, program)
+	}
 }
 
 // observeRAMInterrupt records RAM targets used by interrupt handlers.
@@ -74,11 +91,10 @@ func (ex *mappingExplorer) observeRAMInterrupt(work flowWork, ins flowInstructio
 		if ex.observeInterruptPointers(loc, entry, written, after.ram) {
 			return true
 		}
-		bytes, valid := ex.ramInterruptBytes(loc.state, entry)
-		if !valid || !slices.Contains(bytes[:], written) {
+		if !ex.ramInterruptCodeWrite(loc.state, entry, written) {
 			continue
 		}
-		if ex.recordRAMInterrupt(loc, entry, bytes, after.ram) {
+		if ex.recordRAMInterrupt(loc, entry, after.ram) {
 			return true
 		}
 	}
@@ -100,27 +116,24 @@ func (ex *mappingExplorer) ramInterruptBytes(state mapper.Snapshot, entry uint16
 	return bytes, true
 }
 
-func (ex *mappingExplorer) recordRAMInterrupt(loc flowLocation, entry uint16, bytes [3]uint16, ram ramConstants) bool {
-	opcode := ram.read(bytes[0])
-	if opcode.known() && opcode.value != 0x4c {
-		return false
+func (ex *mappingExplorer) recordRAMInterrupt(loc flowLocation, entry uint16, ram ramConstants) bool {
+	program := ex.readRAMInterruptProgram(loc, entry, ram)
+	if program.jump && (program.target.size != 0 || program.status == ramInterruptComplete) {
+		ex.rememberRAMInterruptProgram(program.target)
 	}
-	if ex.requireRAMInterruptInputs(loc, bytes[:], ram) {
+
+	if program.status == ramInterruptWaiting {
 		return true
 	}
-	low := ram.read(bytes[1])
-	high := ram.read(bytes[2])
-	target := ramInterruptTarget{
-		entry:   entry,
-		address: uint16(low.value) | uint16(high.value)<<8,
-	}
-	if opcode.known() && low.known() && high.known() && ex.isExecutable(target.address) {
+	target := program.target
+	if program.status == ramInterruptComplete {
 		if !slices.Contains(ex.ramInterrupts, target) {
 			ex.ramInterrupts = append(ex.ramInterrupts, target)
 		}
 
-		pointer := ex.interruptPointer(loc.state, target.address)
+		pointer := ex.interruptPointer(program.state, target.address)
 		if pointer.valid {
+			loc.state = program.state
 			return ex.observeInterruptPointer(loc, target.address, pointer.bytes[0], ram)
 		}
 	}
@@ -154,14 +167,18 @@ func (ex *mappingExplorer) seedRAMInterrupt(state mapper.Snapshot, entry uint16)
 		if target.entry != entry {
 			continue
 		}
-		ex.seedInterruptPointer(state, target.address)
+		program := ex.replayRAMInterruptTarget(state, target)
+		if program.status != ramInterruptComplete || !ex.allowedTransferTarget(program.state, target.address, true) {
+			continue
+		}
+		ex.seedInterruptPointer(program.state, target.address)
 		loc := flowLocation{
 			context:     rootContext,
-			state:       state,
+			state:       program.state,
 			pc:          target.address,
 			speculative: true,
 		}
 		ex.markFlow(loc, target.address, mapper.EntryLocation)
-		ex.enqueue(loc, registers{})
+		ex.enqueue(loc, program.regs)
 	}
 }

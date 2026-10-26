@@ -265,6 +265,7 @@ type mappingExplorer struct {
 	ramHelpers         map[callEntry]ramHelperKind
 	retiredCallers     map[uint16][]returnSite
 	ramInterrupts      []ramInterruptTarget
+	ramPrograms        []mapper.RAMInterruptProgram
 	interruptPointers  map[callEntry]interruptPointer
 	indirectInterrupts []indirectInterruptTarget
 	interruptPaths     map[indirectInterruptTarget]branchPath
@@ -1386,10 +1387,13 @@ func (ex *mappingExplorer) unexplored(entries []mapper.Entry) []mapper.Entry {
 // registers are unknown.
 func (ex *mappingExplorer) seedEntries(entries []mapper.Entry) {
 	for _, entry := range entries {
+		if entry.Vector != 0 {
+			ex.seedRAMInterruptHint(entry)
+			continue
+		}
 		if !ex.allowedTransferTarget(entry.State, entry.Address, entry.Speculative) {
 			continue
 		}
-		ex.seedRAMInterruptHint(entry)
 		ex.trace(entry.State)
 		loc := flowLocation{
 			context:     rootContext,

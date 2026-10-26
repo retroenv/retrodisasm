@@ -19,14 +19,14 @@ type View struct {
 	Mapping Mapping  // windows that all states of the view map equally
 	State   Snapshot // bank registers that all states of the view have
 
-	Handlers      []uint16 // starts of known reset and interrupt handlers
-	RAMInterrupts []uint16 // RAM interrupt entries that held an absolute JMP
-	Entries       []uint16 // addresses where the code of the view starts
-	Calls         []uint16 // addresses of called functions
-	Hints         []uint16 // addresses of code that an emulator executed
-	Retained      []uint16 // known entries from earlier exploration rounds
-	Code          []uint16 // addresses of all explored instructions
-	KnownCode     []uint16 // instructions reached without a guessed path
+	Handlers      []uint16              // starts of known reset and interrupt handlers
+	RAMInterrupts []RAMInterruptProgram // RAM interrupt prefixes that end with an absolute JMP
+	Entries       []uint16              // addresses where the code of the view starts
+	Calls         []uint16              // addresses of called functions
+	Hints         []uint16              // addresses of code that an emulator executed
+	Retained      []uint16              // known entries from earlier exploration rounds
+	Code          []uint16              // addresses of all explored instructions
+	KnownCode     []uint16              // instructions reached without a guessed path
 	// Speculative entries come from guessed paths. They do not split code
 	// that the static analysis reaches from other entries.
 	Speculative []uint16
