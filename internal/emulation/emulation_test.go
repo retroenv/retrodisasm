@@ -207,12 +207,14 @@ func TestMergeResults(t *testing.T) {
 		{
 			Starts:   []Location{{Mapping: high, Address: 0x8000}},
 			Code:     []int{2, 4},
+			Views:    []mapper.InstructionLocation{{ROMOffset: 2, Address: 0xa002}, {ROMOffset: 4, Address: 0x8004}},
 			Operands: []int{1, 3},
 			Frames:   10,
 		},
 		{
 			Starts:   []Location{{Mapping: low, Address: 0x8000}, {Mapping: high, Address: 0x8000}},
 			Code:     []int{0, 2},
+			Views:    []mapper.InstructionLocation{{ROMOffset: 2, Address: 0x8002}, {ROMOffset: 2, Address: 0xa002}},
 			Operands: []int{4, 5},
 			Frames:   12,
 		},
@@ -222,4 +224,29 @@ func TestMergeResults(t *testing.T) {
 	// The first run executes offset 4 as an opcode.
 	assert.Equal(t, []int{1, 3, 5}, result.Operands)
 	assert.Equal(t, uint64(12), result.Frames)
+	assert.Equal(t, []mapper.InstructionLocation{
+		{ROMOffset: 2, Address: 0x8002},
+		{ROMOffset: 2, Address: 0xa002},
+		{ROMOffset: 4, Address: 0x8004},
+	}, result.Views)
+}
+
+func TestRunRecordsCPUAddressAliases(t *testing.T) {
+	cart := cartridge.New()
+	cart.PRG = make([]byte, 0x4000)
+	cart.CHR = make([]byte, 0x2000)
+	copy(cart.PRG, []byte{0xa9, 1, 0x4c, 0, 0xc0})
+	copy(cart.PRG[0x3ffa:], []byte{0, 0xc0, 0, 0x80, 0, 0xc0})
+	result, err := Run(t.Context(), cart, Options{
+		Frames:  2,
+		Timeout: time.Minute,
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, []int{0, 2}, result.Code)
+	assert.Equal(t, []mapper.InstructionLocation{
+		{ROMOffset: 0, Address: 0x8000},
+		{ROMOffset: 0, Address: 0xc000},
+		{ROMOffset: 2, Address: 0x8002},
+		{ROMOffset: 2, Address: 0xc002},
+	}, result.Views)
 }

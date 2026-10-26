@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"errors"
 	"slices"
+
+	"github.com/retroenv/retrodisasm/internal/mapper"
 )
 
 // Comparison records location changes. A net gain cannot hide a lost
@@ -34,11 +36,17 @@ type Comparison struct {
 	// same physical start decoded. They do not prove a sampled regression.
 	AddedCodeViews   []CodeView
 	RemovedCodeViews []CodeView
+
+	// These changes use executed CPU addresses, when the sample has Views.
+	GainedDecodedViews []mapper.InstructionLocation
+	LostDecodedViews   []mapper.InstructionLocation
+	AddedMissingViews  []mapper.InstructionLocation
 }
 
 // Regressed reports any loss of decoded or traced coverage, or a new conflict.
 func (c Comparison) Regressed() bool {
-	return len(c.Lost) != 0 || len(c.AddedMissing) != 0 || len(c.AddedConflicts) != 0
+	return len(c.Lost) != 0 || len(c.AddedMissing) != 0 || len(c.AddedConflicts) != 0 ||
+		len(c.LostDecodedViews) != 0 || len(c.AddedMissingViews) != 0
 }
 
 // NeedsReview reports measured regressions, new warnings, changes in code
@@ -69,7 +77,7 @@ func Compare(before, after Coverage) (Comparison, error) {
 	first := normalizeSample(before.Sample)
 	second := normalizeSample(after.Sample)
 	if first.Frames != second.Frames || !slices.Equal(first.Opcodes, second.Opcodes) ||
-		!slices.Equal(first.Operands, second.Operands) {
+		!slices.Equal(first.Operands, second.Operands) || !slices.Equal(first.Views, second.Views) {
 
 		return Comparison{}, errors.New("quality comparison requires the same execution sample")
 	}
@@ -90,6 +98,10 @@ func Compare(before, after Coverage) (Comparison, error) {
 		LostUnobservedDecoded:   difference(before.UnobservedDecoded, after.UnobservedDecoded),
 		AddedObservedWarnings:   warningDifference(after.ObservedWarnings, before.ObservedWarnings),
 		AddedUnobservedWarnings: warningDifference(after.UnobservedWarnings, before.UnobservedWarnings),
+
+		GainedDecodedViews: instructionLocationDifference(after.DecodedViews, before.DecodedViews),
+		LostDecodedViews:   instructionLocationDifference(before.DecodedViews, after.DecodedViews),
+		AddedMissingViews:  instructionLocationDifference(after.MissingViews, before.MissingViews),
 
 		AddedCodeViews:   codeViewDifference(after.CodeViews, before.CodeViews),
 		RemovedCodeViews: codeViewDifference(before.CodeViews, after.CodeViews),

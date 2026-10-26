@@ -20,6 +20,7 @@ func (p *Pipeline) writeQualityReport(ctx context.Context, dis *disasm.Disasm, a
 
 	report := quality.Analyze(app)
 	opcodes, operands, frames := dis.ExecutedCode()
+	views := dis.ExecutedViews()
 	hinted := dis.HasExecutionHints()
 	if opts.QualityFrames != 0 {
 		sample, err := emulation.Run(ctx, cart, emulation.Options{
@@ -30,6 +31,7 @@ func (p *Pipeline) writeQualityReport(ctx context.Context, dis *disasm.Disasm, a
 			return fmt.Errorf("measuring execution coverage: %w", err)
 		}
 		opcodes = sample.Code
+		views = sample.Views
 		operands = sample.Operands
 		frames = sample.Frames
 	}
@@ -39,6 +41,7 @@ func (p *Pipeline) writeQualityReport(ctx context.Context, dis *disasm.Disasm, a
 			Frames:   frames,
 			Opcodes:  opcodes,
 			Operands: operands,
+			Views:    views,
 		})
 		coverage.Hinted = hinted
 		report.Coverage = &coverage

@@ -211,6 +211,7 @@ func (dis *Disasm) emulationEntries(ctx context.Context) ([]mapper.Entry, error)
 	}
 	dis.executed = &executedCode{
 		opcodes:  set.NewFromSlice(result.Code),
+		views:    result.Views,
 		operands: set.NewFromSlice(result.Operands),
 		frames:   result.Frames,
 	}

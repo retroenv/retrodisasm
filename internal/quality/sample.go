@@ -6,11 +6,12 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/set"
 )
 
-const measurementVersion = 3
+const measurementVersion = 4
 
 // Sample contains executed opcode and operand locations in physical PRG ROM.
 // Frames is the longest input run. The sample does not describe unexecuted code.
@@ -18,10 +19,13 @@ type Sample struct {
 	Frames   uint64
 	Opcodes  []int
 	Operands []int
+
+	// Views records the CPU addresses of executed opcodes when available.
+	Views []mapper.InstructionLocation
 }
 
 // Coverage separates decoded instructions, traced raw bytes, and missing code.
-// All location lists use physical ROM offsets and have no duplicates.
+// Physical offsets and CPU views are counted separately. Lists have no duplicates.
 type Coverage struct {
 	// Version identifies the measurement rules. Compare requires the current version.
 	Version     int
@@ -58,6 +62,12 @@ type Coverage struct {
 	// CodeViews keeps the CPU origin and output form of each traced start.
 	// A physical execution sample does not confirm a specific CPU origin.
 	CodeViews []CodeView
+
+	// These lists measure CPU addresses when the sample includes Views.
+	// A decoded alias at another CPU address cannot cover an executed view.
+	DecodedViews []mapper.InstructionLocation
+	RawViews     []mapper.InstructionLocation
+	MissingViews []mapper.InstructionLocation
 }
 
 // DecodedPercent returns decoded coverage of the executed sample only.
@@ -84,8 +94,7 @@ func (c Coverage) Write(w io.Writer) error {
 	if err := c.writeEvidence(w); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(w, "quality: output code views %d (physical samples do not confirm CPU origins)\n",
-		len(c.CodeViews)); err != nil {
+	if err := c.writeViews(w); err != nil {
 		return fmt.Errorf("writing output views: %w", err)
 	}
 	for _, group := range []struct {
@@ -130,6 +139,7 @@ func Measure(app *program.Program, sample Sample) Coverage {
 	starts, size, views := instructionStarts(app)
 	coverage.ROMSize = size
 	coverage.CodeViews = views
+	measureExecutedViews(&coverage)
 	for _, physical := range sample.Opcodes {
 		kind, found := starts[physical]
 		switch {
@@ -224,7 +234,13 @@ func instructionStarts(app *program.Program) (map[int]codeKind, int, []CodeView)
 }
 
 func normalizeSample(sample Sample) Sample {
-	sample.Opcodes = sortedUnique(sample.Opcodes)
+	sample.Views = sortedInstructionLocations(sample.Views)
+	opcodes := slices.Clone(sample.Opcodes)
+	for _, view := range sample.Views {
+		opcodes = append(opcodes, view.ROMOffset)
+	}
+
+	sample.Opcodes = sortedUnique(opcodes)
 	operands := sortedUnique(sample.Operands)
 	sample.Operands = nil
 	for _, physical := range operands {

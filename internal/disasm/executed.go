@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrogolib/set"
 )
 
@@ -15,6 +16,14 @@ func (dis *Disasm) ExecutedCode() (opcodes, operands []int, frames uint64) {
 	}
 	return slices.Sorted(maps.Keys(dis.executed.opcodes)),
 		slices.Sorted(maps.Keys(dis.executed.operands)), dis.executed.frames
+}
+
+// ExecutedViews returns a copy of the executed opcode locations and CPU addresses.
+func (dis *Disasm) ExecutedViews() []mapper.InstructionLocation {
+	if dis.executed == nil {
+		return nil
+	}
+	return slices.Clone(dis.executed.views)
 }
 
 // HasExecutionHints reports whether emulation or a Code/Data Log supplied
@@ -50,5 +59,6 @@ func (dis *Disasm) IsExecutedOperand(address uint16) bool {
 type executedCode struct {
 	opcodes  set.Set[int]
 	operands set.Set[int] // operand bytes that are no executed opcode
+	views    []mapper.InstructionLocation
 	frames   uint64
 }

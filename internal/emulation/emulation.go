@@ -67,6 +67,8 @@ type Result struct {
 	Starts []Location
 	// Code holds the ROM offsets of the executed opcodes.
 	Code []int
+	// Views records every executed opcode with its CPU address.
+	Views []mapper.InstructionLocation
 	// Operands holds the ROM offsets of the operand bytes of the executed
 	// instructions. An offset that the emulator also executed as an opcode
 	// is not part of it.
@@ -114,6 +116,7 @@ type recorder struct {
 
 	starts   set.Set[Location]
 	code     set.Set[int]
+	views    set.Set[mapper.InstructionLocation]
 	operands set.Set[int]
 }
 
@@ -152,6 +155,10 @@ func (r *recorder) hook(cpu *cpu6502.CPU, ins *cpu6502.Instruction, _ ...any) {
 	}
 
 	r.code.Add(physical)
+	r.views.Add(mapper.InstructionLocation{
+		ROMOffset: physical,
+		Address:   pc,
+	})
 
 	opcode := cpu6502.Opcodes[r.rom[physical]]
 	size := uint16(instructionSize(opcode.Addressing))
@@ -217,6 +224,7 @@ func run(ctx context.Context, cart *cartridge.Cartridge, opts Options, inputs []
 		rom:      cart.PRG,
 		starts:   set.New[Location](),
 		code:     set.New[int](),
+		views:    set.New[mapper.InstructionLocation](),
 		operands: set.New[int](),
 	}
 	// The emulator can write to the cartridge memory, for example to CHR RAM.
@@ -254,6 +262,7 @@ func run(ctx context.Context, cart *cartridge.Cartridge, opts Options, inputs []
 	return Result{
 		Starts:   set.SortedFunc(rec.starts, compareLocations),
 		Code:     set.Sorted(rec.code),
+		Views:    set.SortedFunc(rec.views, mapper.InstructionLocation.Compare),
 		Operands: operandsWithoutCode(rec.operands, rec.code),
 		Frames:   outcome.CompletedFrames,
 	}, nil
@@ -402,6 +411,7 @@ func press(frame uint64, button controller.Button) []nes.InputEvent {
 func mergeResults(results []Result) Result {
 	starts := set.New[Location]()
 	code := set.New[int]()
+	views := set.New[mapper.InstructionLocation]()
 	operands := set.New[int]()
 	var frames uint64
 	for _, result := range results {
@@ -411,6 +421,10 @@ func mergeResults(results []Result) Result {
 
 		for _, offset := range result.Code {
 			code.Add(offset)
+		}
+
+		for _, view := range result.Views {
+			views.Add(view)
 		}
 
 		for _, offset := range result.Operands {
@@ -423,6 +437,7 @@ func mergeResults(results []Result) Result {
 	return Result{
 		Starts:   set.SortedFunc(starts, compareLocations),
 		Code:     set.Sorted(code),
+		Views:    set.SortedFunc(views, mapper.InstructionLocation.Compare),
 		Operands: operandsWithoutCode(operands, code),
 		Frames:   frames,
 	}

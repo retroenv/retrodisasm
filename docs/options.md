@@ -269,8 +269,21 @@ a CPU address, and the decoded or raw output form. Comparison reports
 `AddedCodeViews` and `RemovedCodeViews`. A change requires review even when
 another CPU address keeps the same physical start decoded. Duplicate views,
 bank IDs, and label names do not change these counts. A physical execution
-sample cannot confirm a specific CPU address. Thus, a view change alone does
-not set `Regressed`.
+sample without CPU addresses cannot confirm a specific CPU address. Thus,
+a view change alone does not set `Regressed`.
+
+New emulator samples also record every executed opcode with its CPU address
+in `Sample.Views`. The report measures these pairs separately from physical
+coverage. `DecodedViews`, `RawViews`, and `MissingViews` require the same ROM
+offset and CPU address in the output. A decoded alias at another CPU address
+cannot cover the executed view. These checks do not confirm the other windows
+of the execution mapping.
+
+Comparison reports `GainedDecodedViews`, `LostDecodedViews`, and
+`AddedMissingViews`. A lost decoded view or a newly missing view sets
+`Regressed`, even when physical coverage stays the same. Both measurements
+must use the same executed views. A sample without views still measures
+physical coverage; it does not infer execution addresses from output views.
 
 Comparison also reports `AddedRawOverlaps` and `RemovedRawOverlaps`.
 These changes require review even when decoded coverage, warning counts,
@@ -284,7 +297,7 @@ wrap rule and the existing hardware access warnings. For example,
 warning. Such a jump also excludes a possible missed-code run. These warnings
 do not prove that an instruction is data.
 
-The current measurement version is 3. Comparison rejects older and unknown
+The current measurement version is 4. Comparison rejects older and unknown
 versions, even when both snapshots have the same version. Measure both outputs
 again with the current rules. Do not change the version number in a saved
 snapshot: older snapshots lack the evidence needed for these checks.

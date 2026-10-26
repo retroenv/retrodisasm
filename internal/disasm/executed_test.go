@@ -17,6 +17,7 @@ import (
 func TestExecutedCodeSample(t *testing.T) {
 	dis := &Disasm{}
 	assert.False(t, dis.HasExecutionHints())
+	assert.Empty(t, dis.ExecutedViews())
 	opcodes, operands, frames := dis.ExecutedCode()
 	assert.Len(t, opcodes, 0)
 	assert.Len(t, operands, 0)
@@ -25,12 +26,17 @@ func TestExecutedCodeSample(t *testing.T) {
 		opcodes:  set.NewFromSlice([]int{3, 0}),
 		operands: set.NewFromSlice([]int{4, 1}),
 		frames:   120,
+		views:    []mapper.InstructionLocation{{ROMOffset: 0, Address: 0x8000}},
 	}
 	assert.True(t, dis.HasExecutionHints())
 	opcodes, operands, frames = dis.ExecutedCode()
 	assert.Equal(t, []int{0, 3}, opcodes)
 	assert.Equal(t, []int{1, 4}, operands)
 	assert.Equal(t, uint64(120), frames)
+	views := dis.ExecutedViews()
+	assert.Equal(t, []mapper.InstructionLocation{{ROMOffset: 0, Address: 0x8000}}, views)
+	views[0].Address = 0xa000
+	assert.Equal(t, uint16(0x8000), dis.ExecutedViews()[0].Address)
 	opcodes[0] = 99
 	operands[0] = 99
 	opcodes, operands, _ = dis.ExecutedCode()

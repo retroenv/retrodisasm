@@ -47,13 +47,16 @@ func TestQualityExecutionSample(t *testing.T) {
 			app, err := p.ExecuteWithCartridge(t.Context(), cart, opts, disOpts, &source, arch.NES)
 			assert.NoError(t, err)
 			assert.Contains(t, report.String(), "observed 7 instructions")
+			assert.Contains(t, report.String(), "executed CPU views 7")
 			if name != "independent" {
 				assert.Contains(t, report.String(), "hinted output")
 				assert.Contains(t, report.String(), "decoded 7 (100.00%)")
+				assert.Contains(t, report.String(), "executed CPU views 7, decoded 7, raw 0, missing 0")
 				assert.Equal(t, "inx", app.PRG[0].Offsets[0x100].Code)
 			} else {
 				assert.Contains(t, report.String(), "static output")
 				assert.Contains(t, report.String(), "missing 2")
+				assert.Contains(t, report.String(), "executed CPU views 7, decoded 5, raw 0, missing 2")
 				assert.Equal(t, "", app.PRG[0].Offsets[0x100].Code)
 			}
 		})
