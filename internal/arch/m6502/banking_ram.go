@@ -6,14 +6,16 @@ import (
 )
 
 // ramConstants keeps the values of CPU and cartridge RAM bytes.
-// Values can be constants or references to CPU registers at function entry.
+// Values can be constants or references to CPU registers and RAM at function entry.
 // A call gets only the RAM inputs that it reads. The written bits record all
 // possible writes, including writes with unknown values. The supplied bits
 // include unknown inputs, so that an unknown value does not cause repeated requests.
+// Function analyses keep sources for unknown reads. Root reads have no caller.
 type ramConstants struct {
 	values   ramValues
 	written  ramInputs
 	supplied ramInputs
+	sources  bool
 }
 
 func (ram *ramConstants) read(address uint16) knownByte {
@@ -33,7 +35,10 @@ func (ram *ramConstants) write(address uint16, value knownByte) {
 }
 
 func (ram *ramConstants) join(other ramConstants) ramConstants {
-	result := ramConstants{values: ram.values.join(other.values)}
+	result := ramConstants{
+		values:  ram.values.join(other.values),
+		sources: ram.sources || other.sources,
+	}
 	result.written = ram.written.union(other.written)
 	result.supplied = ram.supplied.intersect(other.supplied)
 
@@ -43,7 +48,10 @@ func (ram *ramConstants) join(other ramConstants) ramConstants {
 // afterCall keeps caller constants that the called function cannot change.
 // The combined write set also applies when the caller returns to its caller.
 func (ram *ramConstants) afterCall(exit ramConstants) ramConstants {
-	result := ramConstants{values: ram.values.afterCall(exit.values, exit.written)}
+	result := ramConstants{
+		values:  ram.values.afterCall(exit.values, exit.written),
+		sources: ram.sources,
+	}
 	result.written = ram.written.union(exit.written)
 	result.supplied = ram.supplied
 
@@ -53,7 +61,7 @@ func (ram *ramConstants) afterCall(exit ramConstants) ramConstants {
 func (regs registers) readMemory(mem *mapper.Mapper, state mapper.Snapshot, address uint16) knownByte {
 	if offset, access := memoryRAM(mem, state, address); access != 0 {
 		if access&mapper.RAMRead != 0 {
-			return regs.ram.read(offset)
+			return regs.ram.readInput(offset)
 		}
 		return knownByte{}
 	}
@@ -155,8 +163,8 @@ func (ins flowInstruction) indexedWriteBase(regs registers) (uint16, bool) {
 	return 0, false
 }
 
-// mapperIndexInputs requests the index of a possible mapper write.
-func (ins flowInstruction) mapperIndexInputs(mem *mapper.Mapper, regs registers) dependency {
+// mapperIndexSource identifies the index of a possible mapper write.
+func (ins flowInstruction) mapperIndexSource(mem *mapper.Mapper, regs registers) valueSource {
 	if !ins.writesRAM() {
 		return 0
 	}
@@ -175,7 +183,7 @@ func (ins flowInstruction) mapperIndexInputs(mem *mapper.Mapper, regs registers)
 	}
 	for offset := range uint16(256) {
 		if mem.IsRegister(ins.operand + offset) {
-			return cpuDependency(index.from)
+			return index.from
 		}
 	}
 
@@ -220,9 +228,10 @@ func (ins flowInstruction) indirectAddress(regs registers) (uint16, bool) {
 	return address, low.known() && high.known()
 }
 
-// indirectCPUDepends requests entry registers used in an indirect address.
+// indirectInputs requests entry values used in an indirect address.
 // RAM stores can retain these references until the address is used.
-func (ins flowInstruction) indirectCPUDepends(mem *mapper.Mapper, state mapper.Snapshot, regs registers) dependency {
+func (ins flowInstruction) indirectInputs(mem *mapper.Mapper, state mapper.Snapshot, regs registers) valueInputs {
+	var needs valueInputs
 	var values []knownByte
 	switch ins.op.Addressing {
 	case cpu6502.IndirectAddressing:
@@ -235,16 +244,14 @@ func (ins flowInstruction) indirectCPUDepends(mem *mapper.Mapper, state mapper.S
 		if ins.op.Addressing == cpu6502.IndirectXAddressing {
 			index = regs.x
 			if !index.known() {
-				if index.from != noEntry {
-					return cpuDependency(index.from)
-				}
-				return 0
+				needs.add(index.from)
+				return needs
 			}
 			pointer += index.value
 		}
 
-		low := regs.ram.read(uint16(pointer))
-		high := regs.ram.read(uint16(pointer + 1))
+		low := regs.ram.readInput(uint16(pointer))
+		high := regs.ram.readInput(uint16(pointer + 1))
 		values = []knownByte{low, high}
 		// Request the index with pointer inputs that callers can still supply.
 		// A byte that was supplied or written as unknown cannot be resolved.
@@ -253,11 +260,8 @@ func (ins flowInstruction) indirectCPUDepends(mem *mapper.Mapper, state mapper.S
 		}
 	}
 
-	var needs dependency
 	for _, value := range values {
-		if value.from != noEntry {
-			needs |= cpuDependency(value.from)
-		}
+		needs.add(value.from)
 	}
 
 	return needs

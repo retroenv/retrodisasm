@@ -55,7 +55,7 @@ func TestUnknownIndexedStoresKeepUnrelatedZeroPage(t *testing.T) {
 }
 
 func TestOrZeroKeepsEntryRegister(t *testing.T) {
-	for _, entry := range []registerID{entryA, entryX, entryY} {
+	for _, entry := range []valueSource{entryA, entryX, entryY} {
 		value := knownByte{from: entry}
 		assert.Equal(t, value, orKnown(value, fullyKnown(0)))
 		assert.Equal(t, value, orKnown(fullyKnown(0), value))

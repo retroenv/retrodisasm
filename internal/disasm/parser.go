@@ -17,20 +17,7 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 	isABranchDestination bool) {
 
 	dis.reclaimSpeculativeOperands(from, dis.mapper.OffsetInfo(from))
-	if dis.IsProtectedOperand(address) {
-		return
-	}
-	if currentInstruction != nil && !isABranchDestination && !dis.followsMappingFlow(address, from) {
-		return
-	}
-	if isABranchDestination {
-		dis.addUnmappedExplorationEntry(address, from, currentInstruction == nil)
-	}
-
-	if !dis.isValidCodeAddress(address) {
-		return
-	}
-	if !dis.followsInferredTable(address, from, currentInstruction, isABranchDestination) {
+	if !dis.canQueueAddress(address, from, currentInstruction, isABranchDestination) {
 		return
 	}
 	offsetInfo := dis.mapper.OffsetInfo(address)
@@ -115,7 +102,7 @@ func (dis *Disasm) IsProtectedOperand(address uint16) bool {
 	if dis.IsExecutedOpcode(address) {
 		return false
 	}
-	if dis.protectedOperands.Contains(address) || dis.IsExecutedOperand(address) {
+	if dis.protectedOperands.Contains(address) || dis.IsExecutedOperand(address) || dis.isKnownExploredOperand(address) {
 		return true
 	}
 	if dis.protectedOperands == nil {

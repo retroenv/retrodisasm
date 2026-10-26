@@ -410,12 +410,11 @@ func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction
 				ex.suspend(work, depends)
 				return
 			}
-			if value.from != noEntry {
+			if ex.requireValueInput(loc, value.from) {
 				// The callers supply the value. The stop keeps the
 				// static analysis from continuing in the old mapping.
 				ex.trace(loc.state).stops.Add(loc.pc)
 				ex.addStop(loc, prgWindows)
-				ex.depend(loc.context, cpuDependency(value.from))
 
 				return
 			}
@@ -427,10 +426,7 @@ func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction
 		}
 	}
 
-	if depends := ex.readDepends(loc.state, ins, work.registers); depends != 0 {
-		// The callers supply the bank of the data, for example a jump table
-		// in another window.
-		ex.suspend(work, depends)
+	if ex.requireReadBanks(work, ins) {
 		return
 	}
 
@@ -517,7 +513,10 @@ func (ex *mappingExplorer) resolveBanks(work flowWork) {
 	}
 
 	if depends != 0 {
-		ex.suspend(work, depends)
+		if !ex.requireMapperInputs(loc, depends) {
+			ex.suspend(work, depends)
+		}
+
 		return
 	}
 	if _, mapped := ex.mem.ReadSnapshot(loc.state, loc.pc); mapped {
@@ -986,6 +985,9 @@ func (ex *mappingExplorer) ret(loc flowLocation, regs registers) {
 
 func (ex *mappingExplorer) recordReturn(loc flowLocation, regs registers, continuation uint16) {
 	if loc.context == rootContext {
+		return
+	}
+	if ex.requireValueInputs(loc, regs.romReturnInputs()) {
 		return
 	}
 	summary := ex.summaries[loc.context]
@@ -1551,7 +1553,10 @@ func mapperDependency(registers uint8) dependency {
 	return dependency(registers)
 }
 
-func cpuDependency(register registerID) dependency {
+func cpuDependency(register valueSource) dependency {
+	if register < entryA || register > entryY {
+		return 0
+	}
 	return 1 << (8 + register - entryA)
 }
 

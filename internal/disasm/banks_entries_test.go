@@ -177,6 +177,98 @@ func TestExternalCallsKeepEarlierReturnOperands(t *testing.T) {
 	assert.False(t, next.branchDestinations.Contains(0xe004))
 }
 
+func TestHandlerCallKeepsUnparsedKnownOperands(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	copy(cart.PRG[0xe000:], []byte{0xa9, 0, 0x8d, 0x2d, 7, 0x60})
+	copy(cart.PRG[0xe100:], []byte{0x20, 4, 0xe0, 0x60})
+	copy(cart.PRG[0xfffc:], []byte{0, 0xe1})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	view := mapper.View{
+		Bank:      7,
+		Origin:    0xe000,
+		State:     dis.mapper.PowerOn(),
+		Mapping:   dis.mapper.Mapping(dis.mapper.PowerOn()),
+		Handlers:  []uint16{0xe100},
+		Entries:   []uint16{0xe000},
+		Calls:     []uint16{0xe004},
+		Code:      []uint16{0xe000, 0xe002, 0xe004, 0xe005, 0xe100, 0xe103},
+		KnownCode: []uint16{0xe000, 0xe002, 0xe005, 0xe100, 0xe103},
+	}
+	index := newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
+	next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
+	assert.NoError(t, err)
+	app, err := next.analyze(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "sta a:$072D", app.PRG[7].Offsets[2].Code)
+	assert.Equal(t, "", app.PRG[7].Offsets[4].Code)
+	assert.NotEmpty(t, app.PRG[7].Offsets[0x100].Code)
+	assert.False(t, next.branchDestinations.Contains(0xe004))
+}
+
+func TestMappedEntriesKeepEarlierOperands(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	copy(cart.PRG[0xe000:], []byte{0xea, 0xea, 0xea, 0xea, 0xea, 0xea, 0xa9, 0xea, 0x60})
+	copy(cart.PRG[0xe100:], []byte{0x20, 7, 0xe0, 0x60})
+	copy(cart.PRG[0xfffc:], []byte{0, 0xc0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	view := mapper.View{
+		Bank:    7,
+		Origin:  0xe000,
+		State:   dis.mapper.PowerOn(),
+		Mapping: dis.mapper.Mapping(dis.mapper.PowerOn()),
+		Entries: []uint16{0xe000, 0xe100},
+		Code:    []uint16{0xe000, 0xe001, 0xe002, 0xe003, 0xe004, 0xe005, 0xe006, 0xe007, 0xe008, 0xe100, 0xe103},
+	}
+	index := newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
+	next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
+	assert.NoError(t, err)
+	app, err := next.analyze(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "lda #$EA", app.PRG[7].Offsets[6].Code)
+	assert.Empty(t, app.PRG[7].Offsets[7].Code)
+	assert.False(t, next.branchDestinations.Contains(0xe007))
+}
+
+func TestNestedCallWaitsForPossibleOperandOwner(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	copy(cart.PRG[0:], []byte{0x20, 0, 0xe1, 0xea, 0xea, 0xea, 0xa9, 0xea, 0x60})
+	copy(cart.PRG[0xe100:], []byte{0xa9, 3, 0x8d, 0, 0xa0, 0x20, 7, 0x80, 0x60})
+	copy(cart.PRG[0xfffc:], []byte{0, 0xc0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	state, handled := dis.mapper.Write(dis.mapper.PowerOn(), 0xa000, 0)
+	assert.True(t, handled)
+	view := mapper.View{
+		Bank:    0,
+		Origin:  0x8000,
+		State:   state,
+		Mapping: dis.mapper.Mapping(state),
+		Entries: []uint16{0x8000},
+		Code:    []uint16{0x8000, 0x8003, 0x8004, 0x8005, 0x8006, 0x8007, 0x8008, 0xe100, 0xe102, 0xe105, 0xe108},
+	}
+	index := newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
+	next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
+	assert.NoError(t, err)
+	selection := next.arch.(callMappingChecker)
+	assert.True(t, selection.CallSelectsOtherBank(0xe105, 0x8007))
+	next.branchDestinations.Add(0xe102)
+	assert.False(t, selection.CallSelectsOtherBank(0xe105, 0x8007))
+	next.branchDestinations.Remove(0xe102)
+	app, err := next.analyze(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "lda #$EA", app.PRG[0].Offsets[6].Code)
+	assert.Empty(t, app.PRG[0].Offsets[7].Code)
+	assert.False(t, next.branchDestinations.Contains(0x8007))
+}
+
 func TestMappingRoundKeepsSpeculativePriority(t *testing.T) {
 	previous := viewDiscovery{view: mapper.View{
 		Speculative: []uint16{0x8100, 0x8200, 0x8300, 0x8400, 0x8500, 0x8600, 0x8700, 0x8700},
@@ -280,31 +372,4 @@ func TestEarlierGuessDoesNotSeedNewExploration(t *testing.T) {
 	assert.False(t, next.historicalFlow)
 	assert.Equal(t, []explorationDestination{{address: 0x8000, speculative: true}}, next.unexploredEntries())
 	assert.NotEmpty(t, next.mapper.OffsetInfo(0xe200).Code)
-}
-
-func TestMappedEntriesKeepEarlierOperands(t *testing.T) {
-	cart := &cartridge.Cartridge{
-		Mapper: 9,
-		PRG:    make([]byte, 0x10000),
-	}
-	copy(cart.PRG[0xe000:], []byte{0xea, 0xea, 0xea, 0xea, 0xea, 0xea, 0xa9, 0xea, 0x60})
-	copy(cart.PRG[0xe100:], []byte{0x20, 7, 0xe0, 0x60})
-	copy(cart.PRG[0xfffc:], []byte{0, 0xc0})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
-	view := mapper.View{
-		Bank:    7,
-		Origin:  0xe000,
-		State:   dis.mapper.PowerOn(),
-		Mapping: dis.mapper.Mapping(dis.mapper.PowerOn()),
-		Entries: []uint16{0xe000, 0xe100},
-		Code:    []uint16{0xe000, 0xe001, 0xe002, 0xe003, 0xe004, 0xe005, 0xe006, 0xe007, 0xe008, 0xe100, 0xe103},
-	}
-	index := newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
-	next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
-	assert.NoError(t, err)
-	app, err := next.analyze(t.Context())
-	assert.NoError(t, err)
-	assert.Equal(t, "lda #$EA", app.PRG[7].Offsets[6].Code)
-	assert.Empty(t, app.PRG[7].Offsets[7].Code)
-	assert.False(t, next.branchDestinations.Contains(0xe007))
 }

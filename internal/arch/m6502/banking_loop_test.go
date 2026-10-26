@@ -37,10 +37,10 @@ func TestCopyLoopFallback(t *testing.T) {
 		body []byte
 	}{
 		{name: "unknown exit", body: []byte{0xa5, 0x60}},
-		{name: "iteration limit", body: []byte{0xc8, 0xc0, 20}},
+		{name: "iteration limit", body: []byte{0xc8, 0xa9, 1}},
 		{name: "unknown store address", body: []byte{0x95, 0x10, 0xc8, 0xc0, 4}},
 		{name: "mapper write", body: []byte{0x8d, 0, 0xa0, 0xc8, 0xc0, 4}},
-		{name: "stack write", body: []byte{0x8d, 0, 1, 0xc8, 0xc0, 4}},
+		{name: "I/O write", body: []byte{0x8d, 0, 0x20, 0xc8, 0xc0, 4}},
 		{name: "another branch", body: []byte{0x90, 0, 0xc8, 0xc0, 4}},
 		{name: "call", body: []byte{0x20, 0, 0xe1, 0xc8, 0xc0, 4}},
 		{name: "jump", body: []byte{0x4c, 0, 0xe1}},

@@ -85,30 +85,15 @@ func (ex *mappingExplorer) requireRAMInterruptInputs(loc flowLocation, bytes [3]
 	if loc.context == rootContext {
 		return false
 	}
-	var cpu dependency
-	var needs ramInputs
+	var inputs valueInputs
 	for _, address := range bytes {
-		value := ram.read(address)
-
-		if value.from >= entryA && value.from <= entryY {
-			cpu |= cpuDependency(value.from)
-		}
-
+		inputs.add(ram.read(address).from)
 		if ram.missing(address) {
-			needs.add(address)
+			inputs.ram.add(address)
 		}
 	}
 
-	if cpu != 0 {
-		ex.depend(loc.context, cpu)
-		return true
-	}
-	if needs != (ramInputs{}) {
-		ex.dependRAM(loc.context, needs)
-		return true
-	}
-
-	return false
+	return ex.requireValueInputs(loc, inputs)
 }
 
 // seedRAMInterrupt follows each observed JMP target with fresh registers.

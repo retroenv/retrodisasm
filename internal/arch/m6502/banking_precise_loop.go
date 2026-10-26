@@ -8,7 +8,7 @@ import (
 type loopCursor struct {
 	origin   loopOrigin
 	position int
-	register registerID
+	register valueSource
 }
 
 // inlineLoopPath keeps known ROM read positions separate in a return-address
@@ -25,7 +25,7 @@ func (ex *mappingExplorer) inlineLoopPath(loc, next flowLocation, regs registers
 	return ex.cursorLoopPath(loc, cursor, noEntry, next.path)
 }
 
-func (ex *mappingExplorer) cursorLoopPath(loc flowLocation, position int, register registerID,
+func (ex *mappingExplorer) cursorLoopPath(loc flowLocation, position int, register valueSource,
 	fallback branchPath) branchPath {
 
 	physical, mapped := ex.views.Mapping(loc.state).Physical(loc.pc)
@@ -106,7 +106,7 @@ func (ex *mappingExplorer) counterLoopPath(loc, next flowLocation, regs register
 		return next.path
 	}
 	var value knownByte
-	var register registerID
+	var register valueSource
 	switch step.op.Instruction.Name {
 	case cpu6502.InxName, cpu6502.DexName:
 		value = regs.x
@@ -127,7 +127,7 @@ func (ex *mappingExplorer) counterLoopPath(loc, next flowLocation, regs register
 	return ex.cursorLoopPath(loc, int(value.value), register, next.path)
 }
 
-func (ex *mappingExplorer) indexedRAMLoop(loc flowLocation, pc uint16, register registerID) bool {
+func (ex *mappingExplorer) indexedRAMLoop(loc flowLocation, pc uint16, register valueSource) bool {
 	for count := 0; count < plausibleInstructions && pc < loc.pc; count++ {
 		ins, ok := readFlowInstruction(ex.mem, loc.state, pc)
 		if !ok {

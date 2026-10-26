@@ -120,6 +120,11 @@ a later round reaches the state limit. A full state budget keeps interrupt
 handler entries for the parser. The parser follows mapped entries
 before additional call targets. It finishes each mapped entry and additional
 call before the next entry can claim its instruction operands.
+Known instruction boundaries also protect operands before the parser reaches
+the instruction. A guessed call cannot add a label inside those operands.
+A literal mapper write can show that a call selects another bank at a
+possible operand target. That call waits for the current paths. Known
+starts, execution, and explicit code hints keep their normal priority.
 
 A guessed table pointer does not establish code in a uniform `$FF` tail of
 at least 256 bytes. The scan ends at the next 8 KiB CPU window or the interrupt
@@ -140,6 +145,11 @@ when present. MMC1B and MMC3 RAM enable and protection registers control
 access. For SNROM in 4 KiB CHR mode, both CHR registers must agree on RAM
 access because the analysis does not track PPU A12.
 
+The analysis treats caller bank registers used to read instructions or ROM
+data as function inputs. Calls to different banks keep separate analyses.
+Instruction addresses stay in their code banks. Return values use the ROM
+data from the banks of each caller.
+
 The analysis uses known pointers and indexes for `(zero-page,X)` and
 `(zero-page),Y` memory accesses, including address wrap. A function requests
 caller RAM values for indirect addresses, short bank helpers, and RAM word
@@ -151,6 +161,27 @@ unknown index clears only the RAM addresses that it can reach. A write with
 an unknown pointer clears all tracked RAM. Stack pushes and calls clear
 tracked stack-page values because the analysis does not track the hardware
 stack pointer.
+
+A loop with a known exit can copy or fill RAM through a complete 8-bit index
+cycle. The body must have no branch, call, or mapper register write. Each
+store must use a known RAM address with read and write access. The analysis
+records RAM interrupt targets during these copies.
+
+Unknown RAM reads keep their source address through copies, stores, and
+returns. A later indirect address, local RTS target, or mapper write can
+request that byte from the caller. An indexed load can keep its address and
+index source when all possible bytes are unchanged RAM inputs. Its index
+becomes an input when the loaded value is needed. A supplied or written
+unknown value does not cause another request. An unused read of unchanged
+entry RAM does not become a function input.
+
+For the same bank, register, and stack inputs, a function keeps up to two
+sets of RAM values. Further sets use unknown RAM values. An all-unknown
+input does not use a known-value slot.
+
+An indexed ROM load can request a caller's index when its result supplies
+an indirect address, mapper write, or function return. Discarded loads do
+not add inputs. These dependencies do not establish equal register values.
 
 Memory `INC`, `DEC`, `ASL`, `LSR`, `ROL`, and `ROR` update tracked RAM and the
 N, Z, and C flags. Increments and decrements wrap at eight bits and keep

@@ -82,7 +82,7 @@ func (ar *Arch6502) hasCodeEvidence(address uint16) bool {
 // owned by stronger code.
 func (ar *Arch6502) branchesIntoProtectedCode(address uint16, opcode cpu6502.Opcode) bool {
 	checker, ok := ar.dis.(codeEvidence)
-	if !ok || checker.IsExecutedOpcode(address) {
+	if !ok || checker.IsExecutedOpcode(address) || checker.IsKnownExploredOpcode(address) {
 		return false
 	}
 	if _, ok := cpu6502.BranchingInstructions[opcode.Instruction.Name]; !ok {

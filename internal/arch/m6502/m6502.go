@@ -40,6 +40,8 @@ type codeEvidence interface {
 	IsExecutedOpcode(address uint16) bool
 	// IsExploredOpcode reports code reached with the current analysis strength.
 	IsExploredOpcode(address uint16) bool
+	// IsKnownExploredOpcode reports a start reached without a bank guess.
+	IsKnownExploredOpcode(address uint16) bool
 	// IsProtectedOperand reports whether stronger code owns this operand byte.
 	IsProtectedOperand(address uint16) bool
 }

@@ -40,8 +40,7 @@ func (ex *mappingExplorer) followSplitDispatch(loc, next flowLocation, regs regi
 		index = regs.y
 	}
 
-	if index.from != noEntry {
-		ex.depend(loc.context, cpuDependency(index.from))
+	if ex.requireValueInput(loc, index.from) {
 		return
 	}
 	for _, state := range ex.splitDispatchStates(loc, table) {

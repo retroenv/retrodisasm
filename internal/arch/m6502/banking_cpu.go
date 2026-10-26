@@ -5,14 +5,10 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-// registerID identifies the CPU register at function entry that an unknown
-// value is equal to.
-type registerID uint8
-
 type registerEqualities uint8
 
 const (
-	noEntry registerID = iota
+	noEntry valueSource = iota
 	entryA
 	entryX
 	entryY
@@ -26,12 +22,12 @@ const (
 
 // knownByte is a register or memory value. Only the bits that are set in mask
 // have a known value, the other bits of value are clear. An unknown value with
-// from set is the value of a register at the entry of the analyzed function,
-// which the callers supply.
+// from set refers to an entry value or the inputs of an indexed read.
+// The callers supply the required input values.
 type knownByte struct {
 	value byte
 	mask  byte
-	from  registerID
+	from  valueSource
 }
 
 // registers tracks the values of the CPU registers along one control-flow
@@ -59,7 +55,7 @@ func (b knownByte) known() bool {
 }
 
 // add returns the sum of a value and a constant. The sum of an unknown value
-// is not equal to an entry register.
+// is not equal to an entry value.
 func (b knownByte) add(delta byte) knownByte {
 	if !b.known() {
 		return knownByte{}
@@ -247,7 +243,7 @@ func (ins flowInstruction) value(mem *mapper.Mapper, state mapper.Snapshot, regs
 
 	address, known := ins.address(regs)
 	if !known {
-		return knownByte{}
+		return knownByte{from: ins.indexedValueSource(mem, state, regs)}
 	}
 
 	return regs.readMemory(mem, state, address)
@@ -271,8 +267,17 @@ func (ins flowInstruction) shiftAccumulator(value knownByte) knownByte {
 	}
 }
 
-// resolve replaces a reference to an entry register with the caller's value.
+// resolve replaces a reference to an entry value with the caller's value.
 func (regs registers) resolve(value knownByte) knownByte {
+	if value.from&indexedROMInput != 0 {
+		return knownByte{}
+	}
+	if value.from&indexedRAMSource != 0 {
+		return regs.resolveIndexedRAM(value.from)
+	}
+	if address, ok := value.from.ramAddress(); ok {
+		return regs.ram.readInput(address)
+	}
 	switch value.from {
 	case entryA:
 		return regs.a
@@ -382,7 +387,7 @@ func fullyKnown(value byte) knownByte {
 // needed register is equal to.
 func inheritRegisters(caller registers, needs dependency) (registers, dependency) {
 	var missing dependency
-	inherit := func(value knownByte, register registerID) knownByte {
+	inherit := func(value knownByte, register valueSource) knownByte {
 		if needs&cpuDependency(register) == 0 {
 			return knownByte{from: register}
 		}

@@ -1,19 +1,23 @@
 package m6502
 
-import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+import (
+	"github.com/retroenv/retrodisasm/internal/mapper"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+)
 
 const (
 	copyLoopMaxBytes      = 32
-	copyLoopMaxIterations = 16
+	copyLoopMaxBodyBytes  = 128
+	copyLoopMaxIterations = 256
 )
 
 // followCopyLoop finishes a short loop before the normal merge loses its
-// index. The loop has one branch, a known exit, and only zero-page writes.
+// index. The loop has one branch, a known exit, and only RAM writes.
 // All body instructions must have been reached in the same mapper state.
 func (ex *mappingExplorer) followCopyLoop(loc, next flowLocation, regs registers, branch flowInstruction) bool {
 	taken, known := branchTaken(branch.op.Instruction.Name, regs.nz, regs.carry)
 	start := next.pc + uint16(int16(int8(branch.operand)))
-	if !taken || !known || start >= loc.pc || loc.pc-start > copyLoopMaxBytes {
+	if !taken || !known || start >= loc.pc || loc.pc-start > copyLoopMaxBodyBytes {
 		return false
 	}
 	body := ex.copyLoopBody(loc, start)
@@ -78,7 +82,7 @@ func (ex *mappingExplorer) copyLoopBody(loc flowLocation, start uint16) []flowIn
 }
 
 func (ex *mappingExplorer) copyLoopStep(loc flowLocation, ins flowInstruction, regs registers) bool {
-	if ins.indirectCPUDepends(ex.mem, loc.state, regs) != 0 || ex.readDepends(loc.state, ins, regs) != 0 {
+	if ins.indirectInputs(ex.mem, loc.state, regs) != (valueInputs{}) || ex.readDepends(loc.state, ins, regs) != 0 {
 		return false
 	}
 	if loc.context != rootContext && ex.functionRAMInputs(loc, ins, regs) != (ramInputs{}) {
@@ -88,6 +92,10 @@ func (ex *mappingExplorer) copyLoopStep(loc flowLocation, ins flowInstruction, r
 		return true
 	}
 	address, known := ins.address(regs)
+	if !known || ex.mem.IsRegister(address) {
+		return false
+	}
+	_, access := ex.mem.RAM(loc.state, address)
 
-	return known && address < 0x2000 && address&0x7ff < 0x100
+	return access == mapper.RAMRead|mapper.RAMWrite
 }

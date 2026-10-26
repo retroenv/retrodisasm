@@ -23,12 +23,13 @@ func (ex *mappingExplorer) invalidateInputs(entry uint16) {
 func (ex *mappingExplorer) requireInputs(work flowWork, ins flowInstruction) bool {
 	loc := work.location
 	regs := work.registers
-	needs := ins.indirectCPUDepends(ex.mem, loc.state, regs) | ins.mapperIndexInputs(ex.mem, regs)
-	needs |= mapperDependency(ex.stackBankInputs(work, ins))
-	needs |= ex.returnStackInputs(work, ins)
-	needs |= ex.helperCPUInputs(work, ins)
-	if needs != 0 {
-		ex.depend(work.location.context, needs)
+	needs := ins.indirectInputs(ex.mem, loc.state, regs)
+	needs.add(ins.mapperIndexSource(ex.mem, regs))
+	needs.add(ins.indexedReadSource(ex.mem, loc.state, regs))
+	needs.cpu |= mapperDependency(ex.stackBankInputs(work, ins))
+	needs.cpu |= ex.returnStackInputs(work, ins)
+	needs.add(ex.helperValueSource(work, ins))
+	if ex.requireValueInputs(loc, needs) {
 		return true
 	}
 	if work.location.context != rootContext {
@@ -135,8 +136,8 @@ func (ex *mappingExplorer) ramInputKind(entry callEntry) ramHelperKind {
 	return 0
 }
 
-// helperCPUInputs requests values that RAM word arithmetic would otherwise lose.
-func (ex *mappingExplorer) helperCPUInputs(work flowWork, ins flowInstruction) dependency {
+// helperValueSource identifies a value that RAM word arithmetic would otherwise lose.
+func (ex *mappingExplorer) helperValueSource(work flowWork, ins flowInstruction) valueSource {
 	if work.location.context == rootContext || ex.ramInputHelper(work.location)&wordInputHelper == 0 {
 		return 0
 	}
@@ -158,10 +159,7 @@ func (ex *mappingExplorer) helperCPUInputs(work flowWork, ins flowInstruction) d
 		value = work.registers.y
 	}
 
-	if value.from == noEntry {
-		return 0
-	}
-	return cpuDependency(value.from)
+	return value.from
 }
 
 // callRegisters supplies only the inputs that the function has requested.
@@ -169,43 +167,38 @@ func (ex *mappingExplorer) helperCPUInputs(work flowWork, ins flowInstruction) d
 func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (registers, bool) {
 	needs := ex.needs[target]
 	regs, missing := inheritRegisters(site.registers, needs)
-	missing |= mapperDependency(site.state.Inherited() & uint8(needs))
-	if site.tail {
-		regs.stack = site.registers.stack
-		missing |= ex.tailReturnInputs(site, needs)
-		for _, value := range regs.stack.values[:regs.stack.depth] {
-			if value.from != noEntry {
-				missing |= cpuDependency(value.from)
-			}
+	inputs := valueInputs{cpu: missing | mapperDependency(site.state.Inherited()&uint8(needs))}
+	for i, value := range []knownByte{regs.a, regs.x, regs.y} {
+		if needs&cpuDependency(entryA+valueSource(i)) != 0 {
+			inputs.add(value.from)
 		}
 	}
 
-	var missingRAM ramInputs
-	inputs := ex.ramNeeds[target]
-	for address := range inputs.addresses() {
+	if site.tail {
+		regs.stack = site.registers.stack
+		inputs.cpu |= ex.tailReturnInputs(site, needs)
+		for _, value := range regs.stack.values[:regs.stack.depth] {
+			inputs.add(value.from)
+		}
+	}
+
+	ram := ex.ramNeeds[target]
+	for address := range ram.addresses() {
 		if site.context != rootContext && site.registers.ram.missing(address) {
-			missingRAM.add(address)
+			inputs.ram.add(address)
 		}
 
 		value := site.registers.ram.read(address)
-		if value.from != noEntry {
-			missing |= cpuDependency(value.from)
-		}
+		inputs.add(value.from)
 	}
 
-	if missing != 0 {
-		ex.depend(site.context, missing)
-	}
-
-	if missingRAM != (ramInputs{}) {
-		ex.dependRAM(site.context, missingRAM)
-	}
-
+	ready := !ex.requireValueInputs(flowLocation{context: site.context}, inputs)
 	regs.ram.written = ramInputs{}
-	regs.ram.values = site.registers.ram.values.selectInputs(inputs)
-	regs.ram.supplied = inputs
+	regs.ram.values = site.registers.ram.values.selectInputs(ram)
+	regs.ram.supplied = ram
+	regs.ram.sources = true
 
-	return regs, missing == 0 && missingRAM == (ramInputs{})
+	return regs, ready
 }
 
 func (ex *mappingExplorer) dependRAM(context int, needs ramInputs) {
@@ -225,12 +218,16 @@ func (ex *mappingExplorer) dependRAM(context int, needs ramInputs) {
 // widenRAMInputs bounds the function variants caused by RAM values. After
 // two different inputs, another input uses unknown values. The supplied bits
 // prevent that unknown input from requesting the same bytes again.
+// An all-unknown input is the fallback and does not use a slot.
 func (ex *mappingExplorer) widenRAMInputs(key callKey) callKey {
 	if _, exists := ex.contexts[key]; exists {
 		return key
 	}
 	base := key
 	base.registers.ram.values = ramValues{}
+	if key == base {
+		return key
+	}
 	if ex.ramVariants[base] >= widenLimit {
 		return base
 	}

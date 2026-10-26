@@ -15,7 +15,7 @@ func (ex *mappingExplorer) followIndexedMapperWrite(work flowWork, ins flowInstr
 	if !possible {
 		return false
 	}
-	modeled, bankNeeds, cpuNeeds := ex.indexedWriteNeeds(work, ins, index)
+	modeled, bankNeeds, inputs := ex.indexedWriteNeeds(work, ins, index)
 	if !modeled {
 		return false
 	}
@@ -23,11 +23,9 @@ func (ex *mappingExplorer) followIndexedMapperWrite(work flowWork, ins flowInstr
 		ex.suspend(work, bankNeeds)
 		return true
 	}
-	if cpuNeeds != 0 {
+	if ex.requireValueInputs(work.location, inputs) {
 		ex.trace(work.location.state).stops.Add(work.location.pc)
 		ex.addStop(work.location, prgWindows)
-		ex.depend(work.location.context, cpuNeeds)
-
 		return true
 	}
 	if address, value, uniform := ex.uniformIndexedWrite(work, ins, index); uniform {
@@ -94,11 +92,11 @@ func (ex *mappingExplorer) uniformIndexedWrite(work flowWork, ins flowInstructio
 }
 
 func (ex *mappingExplorer) indexedWriteNeeds(work flowWork, ins flowInstruction,
-	index knownByte) (bool, uint8, dependency) {
+	index knownByte) (bool, uint8, valueInputs) {
 
 	var modeled bool
 	var bankNeeds uint8
-	var cpuNeeds dependency
+	var inputs valueInputs
 	for value := range 256 {
 		if byte(value)&index.mask != index.value {
 			continue
@@ -110,12 +108,10 @@ func (ex *mappingExplorer) indexedWriteNeeds(work flowWork, ins flowInstruction,
 		}
 		modeled = true
 		bankNeeds |= ex.mem.WriteDepends(work.location.state, address, stored.value, stored.mask)
-		if stored.from != noEntry {
-			cpuNeeds |= cpuDependency(stored.from)
-		}
+		inputs.add(stored.from)
 	}
 
-	return modeled, bankNeeds, cpuNeeds
+	return modeled, bankNeeds, inputs
 }
 
 func (ins flowInstruction) unknownMapperIndex(mem *mapper.Mapper, regs registers) (knownByte, bool) {

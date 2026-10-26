@@ -8,7 +8,7 @@ import (
 // tableValue records an indexed ROM load and the version of its index.
 type tableValue struct {
 	address uint16
-	index   registerID
+	index   valueSource
 	version uint8
 }
 
@@ -90,7 +90,7 @@ func (trace *splitCallerState) load(ins flowInstruction) {
 }
 
 func (trace *splitCallerState) transfer(ins flowInstruction) {
-	var source, destination registerID
+	var source, destination valueSource
 	switch ins.op.Instruction.Name {
 	case cpu6502.TaxName:
 		source = entryA
@@ -112,7 +112,7 @@ func (trace *splitCallerState) transfer(ins flowInstruction) {
 	trace.write(destination, trace.values[source])
 }
 
-func (trace *splitCallerState) write(destination registerID, value tableValue) {
+func (trace *splitCallerState) write(destination valueSource, value tableValue) {
 	trace.versions[destination]++
 	trace.values[destination] = value
 }

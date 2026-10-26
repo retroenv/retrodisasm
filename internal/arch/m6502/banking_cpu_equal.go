@@ -113,12 +113,18 @@ func (regs registers) returnEqualities(caller registers) registerEqualities {
 	return equal
 }
 
-func (equal registerEqualities) sameEntry(left, right registerID) bool {
+func (equal registerEqualities) sameEntry(left, right valueSource) bool {
+	if left&indexedROMInput != 0 || right&indexedROMInput != 0 {
+		return false
+	}
 	if left == noEntry || right == noEntry {
 		return false
 	}
 	if left == right {
 		return true
+	}
+	if left > entryY || right > entryY {
+		return false
 	}
 	switch uint8(1<<left) | uint8(1<<right) {
 	case 1<<entryA | 1<<entryX:
