@@ -279,6 +279,9 @@ offset and CPU address in the output. A decoded alias at another CPU address
 cannot cover the executed view. These checks do not confirm the other windows
 of the execution mapping.
 
+An executed opcode has priority only at its recorded CPU address and physical
+ROM offset. Its alias at another CPU address cannot remove operand protection.
+
 Comparison reports `GainedDecodedViews`, `LostDecodedViews`, and
 `AddedMissingViews`. A lost decoded view or a newly missing view sets
 `Regressed`, even when physical coverage stays the same. Both measurements

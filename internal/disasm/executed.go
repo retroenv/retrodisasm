@@ -33,13 +33,25 @@ func (dis *Disasm) HasExecutionHints() bool {
 }
 
 // IsExecutedOpcode reports whether an emulator executed an instruction at
-// the address in the mapped bank.
+// the CPU address in the mapped bank. A sample without CPU views uses only
+// the physical ROM offset.
 func (dis *Disasm) IsExecutedOpcode(address uint16) bool {
 	if dis.executed == nil {
 		return false
 	}
 	physical, ok := dis.mapper.Resolve(address)
-	return ok && dis.executed.opcodes.Contains(physical)
+	if !ok {
+		return false
+	}
+	if len(dis.executed.views) == 0 {
+		return dis.executed.opcodes.Contains(physical)
+	}
+	_, executed := slices.BinarySearchFunc(dis.executed.views, mapper.InstructionLocation{
+		ROMOffset: physical,
+		Address:   address,
+	}, mapper.InstructionLocation.Compare)
+
+	return executed
 }
 
 // IsExecutedOperand reports whether the address in the mapped bank is an

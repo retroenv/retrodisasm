@@ -44,6 +44,53 @@ func TestExecutedCodeSample(t *testing.T) {
 	assert.Equal(t, []int{1, 4}, operands)
 }
 
+func TestExecutedOpcodeKeepsCPUAddress(t *testing.T) {
+	cart := &cartridge.Cartridge{PRG: make([]byte, 0x4000)}
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis.executed = &executedCode{
+		opcodes: set.NewFromSlice([]int{4}),
+		views:   []mapper.InstructionLocation{{ROMOffset: 4, Address: 0x8004}},
+	}
+	assert.True(t, dis.IsExecutedOpcode(0x8004))
+	assert.False(t, dis.IsExecutedOpcode(0xc004))
+	assert.False(t, dis.IsExecutedOpcode(0x8005))
+	assert.False(t, dis.IsExecutedOpcode(0x4004))
+	// A physical-only sample cannot distinguish the two CPU addresses.
+	dis.executed.views = nil
+	assert.True(t, dis.IsExecutedOpcode(0xc004))
+}
+
+func TestExecutedAliasKeepsOtherViewOperandProtected(t *testing.T) {
+	cart := &cartridge.Cartridge{PRG: make([]byte, 0x4000)}
+	copy(cart.PRG[3:], []byte{0xa9, 0xea, 0x60})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis.executed = &executedCode{
+		opcodes: set.NewFromSlice([]int{4}),
+		views:   []mapper.InstructionLocation{{ROMOffset: 4, Address: 0x8004}},
+	}
+	dis.protectedOperands = set.NewFromSlice([]uint16{0x8004, 0xc004})
+	assert.False(t, dis.IsProtectedOperand(0x8004))
+	assert.True(t, dis.IsProtectedOperand(0xc004))
+}
+
+func TestExecutedOpcodeKeepsPhysicalBank(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis.executed = &executedCode{
+		opcodes: set.NewFromSlice([]int{4}),
+		views:   []mapper.InstructionLocation{{ROMOffset: 4, Address: 0x8004}},
+	}
+	for _, bank := range []byte{0, 2} {
+		state, handled := dis.mapper.Write(dis.mapper.PowerOn(), 0xa000, bank)
+		assert.True(t, handled)
+		dis.mapper = dis.mapper.NewTrace(state)
+		assert.Equal(t, bank == 0, dis.IsExecutedOpcode(0x8004))
+	}
+}
+
 func TestExecutedContinuationAfterMappingStop(t *testing.T) {
 	for _, executed := range []bool{false, true} {
 		t.Run(strconv.FormatBool(executed), func(t *testing.T) {
