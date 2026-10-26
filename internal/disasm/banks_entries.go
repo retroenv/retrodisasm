@@ -12,9 +12,12 @@ import (
 func (dis *Disasm) followMappedEntries(ctx context.Context, entries []uint16) error {
 	for _, address := range entries {
 		dis.AddAddressToParse(address, address, 0, nil, false)
+		if err := dis.followExecutionFlow(ctx); err != nil {
+			return err
+		}
 	}
 
-	return dis.followExecutionFlow(ctx)
+	return nil
 }
 
 // followViewCalls finishes each call before a later target can claim its

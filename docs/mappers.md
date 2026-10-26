@@ -115,8 +115,8 @@ They do not make current known entries speculative or split instructions
 that current guesses reached. They do not seed more exploration rounds.
 Known instruction evidence remains available across rounds, including when
 a later round reaches the state limit. The parser follows mapped entries
-before additional call targets. It finishes each additional call before
-the next target can claim its instruction operands.
+before additional call targets. It finishes each mapped entry and additional
+call before the next entry can claim its instruction operands.
 
 A guessed table pointer does not establish code in a uniform `$FF` tail of
 at least 256 bytes. The scan ends at the next 8 KiB CPU window or the interrupt
@@ -200,6 +200,14 @@ pointer. Both loads must use the same index register. The distance between
 the arrays limits the scan to at most 256 entries. Explicit code hints,
 pointer records, and invalid targets end the scan. A dispatcher can read
 instruction bytes as table data. The read keeps their existing classification.
+
+If a split dispatcher has an unknown table bank, the analysis checks the
+possible banks. Each bank must keep the same physical dispatcher instructions.
+These target paths stay speculative. If the path makes no mapper write,
+a return keeps the caller's bank value.
+Adjacent table bytes can form interleaved words when the index is word-aligned.
+This scan stops at an invalid word or target code, and has at most 128 entries.
+These new table inferences require a dispatcher reached without code-bank guesses.
 
 A caller can put these pointer bytes in RAM or CPU registers for a short
 helper. The helper must end with an indirect jump and keep the return

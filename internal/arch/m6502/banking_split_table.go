@@ -6,11 +6,13 @@ import (
 )
 
 type splitDispatch struct {
-	table    splitJumpTable
-	load     byte
-	lastHigh bool
-	lowRAM   uint16
-	highRAM  uint16
+	table       splitJumpTable
+	start       uint16
+	load        byte
+	lastHigh    bool
+	lowRAM      uint16
+	highRAM     uint16
+	interleaved bool
 }
 
 type splitDispatchEntry struct {
@@ -30,6 +32,9 @@ func (ex *mappingExplorer) followSplitDispatch(loc, next flowLocation, regs regi
 	if !found || !regs.ram.written.contains(table.lowRAM) || !regs.ram.written.contains(table.highRAM) {
 		return
 	}
+	if table.interleaved && loc.speculative {
+		return
+	}
 	index := regs.x
 	if table.load == 0xb9 || table.load == 0xbe {
 		index = regs.y
@@ -39,15 +44,15 @@ func (ex *mappingExplorer) followSplitDispatch(loc, next flowLocation, regs regi
 		ex.depend(loc.context, cpuDependency(index.from))
 		return
 	}
-	entries := ex.splitDispatchEntries(loc.state, table.table)
-	loc.speculative = loc.speculative || !splitDispatchIndexBounded(index, len(entries))
-	next.speculative = loc.speculative
-	for i, entry := range entries {
-		if byte(i)&index.mask != index.value {
-			continue
+	for _, state := range ex.splitDispatchStates(loc, table) {
+		if ex.limited {
+			return
 		}
-		values := table.registers(regs, byte(i), entry)
-		ex.followJumpTarget(loc, next, values, jump, entry.target)
+		branch := loc
+		branch.state = state
+		branch.speculative = loc.speculative || state != loc.state
+		next.state = state
+		ex.followSplitBank(branch, next, regs, jump, table, index, state != loc.state)
 	}
 }
 
@@ -65,20 +70,20 @@ func (ex *mappingExplorer) splitDispatchSource(loc flowLocation, pointer uint16)
 		if !valid {
 			continue
 		}
-		table, valid := splitTableSources(code, pointer)
-		if !valid || min(table.low, table.high) < prgStartAddress {
+		table, valid := splitDispatchTable(code, pointer)
+		if !valid || min(table.table.low, table.table.high) < prgStartAddress {
 			continue
 		}
 		_, _, second, _ := tableByteSource(code)
 		_, destination, _, _ := tableByteSource(second)
 
-		return splitDispatch{
-			table:    table,
-			load:     code[0],
-			lastHigh: destination == high,
-			lowRAM:   lowRAM,
-			highRAM:  highRAM,
-		}, true
+		table.start = loc.pc - uint16(size)
+		table.load = code[0]
+		table.lastHigh = destination == high
+		table.lowRAM = lowRAM
+		table.highRAM = highRAM
+
+		return table, true
 	}
 
 	return splitDispatch{}, false

@@ -281,3 +281,30 @@ func TestEarlierGuessDoesNotSeedNewExploration(t *testing.T) {
 	assert.Equal(t, []explorationDestination{{address: 0x8000, speculative: true}}, next.unexploredEntries())
 	assert.NotEmpty(t, next.mapper.OffsetInfo(0xe200).Code)
 }
+
+func TestMappedEntriesKeepEarlierOperands(t *testing.T) {
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	copy(cart.PRG[0xe000:], []byte{0xea, 0xea, 0xea, 0xea, 0xea, 0xea, 0xa9, 0xea, 0x60})
+	copy(cart.PRG[0xe100:], []byte{0x20, 7, 0xe0, 0x60})
+	copy(cart.PRG[0xfffc:], []byte{0, 0xc0})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	view := mapper.View{
+		Bank:    7,
+		Origin:  0xe000,
+		State:   dis.mapper.PowerOn(),
+		Mapping: dis.mapper.Mapping(dis.mapper.PowerOn()),
+		Entries: []uint16{0xe000, 0xe100},
+		Code:    []uint16{0xe000, 0xe001, 0xe002, 0xe003, 0xe004, 0xe005, 0xe006, 0xe007, 0xe008, 0xe100, 0xe103},
+	}
+	index := newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
+	next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
+	assert.NoError(t, err)
+	app, err := next.analyze(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "lda #$EA", app.PRG[7].Offsets[6].Code)
+	assert.Empty(t, app.PRG[7].Offsets[7].Code)
+	assert.False(t, next.branchDestinations.Contains(0xe007))
+}
