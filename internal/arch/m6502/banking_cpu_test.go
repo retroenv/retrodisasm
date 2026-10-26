@@ -118,11 +118,16 @@ func TestFlowInstructionApplyRegisters(t *testing.T) {
 			want:   registers{x: knownValue(0x00)},
 		},
 		{
-			name:    "adc forgets accumulator",
+			name:    "adc keeps bits with unknown carry",
 			opcode:  0x69,
 			operand: 0x01,
 			regs:    registers{a: knownValue(0x05)},
-			want:    registers{},
+			want: registers{
+				a: knownByte{
+					value: 6,
+					mask:  0xfe,
+				},
+			},
 		},
 		{
 			name:   "unofficial forgets all registers",

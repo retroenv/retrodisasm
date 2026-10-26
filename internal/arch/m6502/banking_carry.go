@@ -69,7 +69,7 @@ func rotateKnown(value, carry knownByte, left bool) knownByte {
 // addKnown applies binary ADC or SBC. The NES CPU does not use decimal mode.
 func addKnown(left, right, carry knownByte, subtract bool) (knownByte, knownByte) {
 	if !left.known() || !right.known() || !carry.known() {
-		return knownByte{}, knownByte{}
+		return addPartialKnown(left, right, carry, subtract)
 	}
 	value := right.value
 	if subtract {

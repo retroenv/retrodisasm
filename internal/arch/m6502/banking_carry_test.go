@@ -39,7 +39,16 @@ func TestKnownCarryArithmetic(t *testing.T) {
 			assert.Equal(t, fullyKnown(test.out), got.carry)
 			assert.Equal(t, got.a, got.nz)
 			regs.carry = knownByte{}
-			assert.Equal(t, knownByte{}, ins.apply(nil, mapper.Snapshot{}, regs).a)
+			uncertain := ins.apply(nil, mapper.Snapshot{}, regs)
+			regs.carry = fullyKnown(test.carry ^ 1)
+			other := ins.apply(nil, mapper.Snapshot{}, regs)
+			assert.Equal(t, joinKnown(got.a, other.a), uncertain.a)
+			expectedCarry := knownByte{}
+			if got.carry == other.carry {
+				expectedCarry = got.carry
+			}
+
+			assert.Equal(t, expectedCarry, uncertain.carry)
 		})
 	}
 }
