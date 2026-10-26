@@ -135,8 +135,8 @@ func (ins flowInstruction) applyStack(regs registers) stackConstants {
 	return stack
 }
 
-// mayWriteStack checks CPU RAM mirrors and all possible index values.
-// A zero-page index wraps within zero page. An absolute index can add 255.
+// mayWriteStack checks the possible write range in each CPU RAM mirror.
+// A zero-page index wraps within zero page.
 func (ins flowInstruction) mayWriteStack(regs registers) bool {
 	if !ins.writesRAM() {
 		return false
@@ -144,18 +144,20 @@ func (ins flowInstruction) mayWriteStack(regs registers) bool {
 	if address, known := ins.address(regs); known {
 		return address < 0x2000 && address&0x7ff >= 0x100 && address&0x7ff < 0x200
 	}
-	switch ins.op.Addressing {
-	case cpu6502.ZeroPageXAddressing, cpu6502.ZeroPageYAddressing:
+	if ins.op.Addressing == cpu6502.ZeroPageXAddressing || ins.op.Addressing == cpu6502.ZeroPageYAddressing {
 		return false
-
-	case cpu6502.AbsoluteXAddressing, cpu6502.AbsoluteYAddressing:
-		// Only bases $0001 to $01FF in a RAM mirror can reach its stack.
-		base := ins.operand & 0x7ff
-		return ins.operand < 0x2000 && base != 0 && base < 0x200
-
-	default:
+	}
+	start, end, known := ins.indexedWriteRange(regs)
+	if !known {
 		return true
 	}
+	for _, first := range []uint32{0x100, 0x900, 0x1100, 0x1900} {
+		if start < first+0x100 && end > first {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (st stackConstants) push(value knownByte) stackConstants {
