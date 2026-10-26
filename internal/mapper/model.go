@@ -62,14 +62,7 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 		return unromLayout(size)
 
 	case 7:
-		if size == 0 || size%0x8000 != 0 {
-			return nil, fmt.Errorf("invalid AxROM PRG size %d: expected complete 32 KiB banks", size)
-		}
-		return simpleModel{
-			size:     size,
-			mode:     switchWhole,
-			bankMask: 7,
-		}, nil
+		return axromLayout(size)
 
 	case 11:
 		return colorDreamsLayout(cart)
@@ -81,6 +74,8 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 		return gxromLayout(size)
 	case 71:
 		return camericaLayout(cart)
+	case 79:
+		return nina003Layout(cart)
 	case 180:
 		return invertedUNROMLayout(cart)
 
@@ -89,6 +84,17 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 	default:
 		return nil, fmt.Errorf("unsupported NES mapper %d: no PRG mapping model", cart.Mapper)
 	}
+}
+
+func axromLayout(size int) (simpleModel, error) {
+	if size == 0 || size%0x8000 != 0 {
+		return simpleModel{}, fmt.Errorf("invalid AxROM PRG size %d: expected complete 32 KiB banks", size)
+	}
+	return simpleModel{
+		size:     size,
+		mode:     switchWhole,
+		bankMask: 7,
+	}, nil
 }
 
 func unromLayout(size int) (simpleModel, error) {
