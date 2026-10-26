@@ -35,8 +35,22 @@ func (ar *Arch6502) followSplitJumpTable(sourceEnd uint16, jump *offset.DisasmOf
 	}
 
 	pointer := binary.LittleEndian.Uint16(jump.Data[1:])
-	table, ok := splitTableSources(code, pointer)
-	if !ok || min(table.low, table.high) < ar.codeBaseAddress {
+	low, high, ok := pointerTableSources(code, pointer)
+	if !ok || min(low, high) < ar.codeBaseAddress {
+		return false
+	}
+	// The jump engine handles little-endian words.
+	if low == high+1 {
+		index := ar.callbackTableIndex(addresses[0], code[0], context[0].Context)
+		if index.mask&1 == 0 || index.value&1 != 0 || !ar.isJumpTableRAMPointer(pointer) {
+			return false
+		}
+		ar.followInterleavedTableEntries(low, high, index)
+
+		return true
+	}
+	table, ok := splitTableRanges(low, high)
+	if !ok {
 		return false
 	}
 	ar.followSplitTableEntries(table)

@@ -34,9 +34,7 @@ func (ar *Arch6502) followSteppedJumpTable(end uint16, jump *offset.DisasmOffset
 	if !ok || step == 0 || min(low, high) < ar.codeBaseAddress {
 		return false
 	}
-	lowRAM, lowOK := ar.callbackRAMAddress(pointer)
-	highRAM, highOK := ar.callbackRAMAddress(pointer&0xff00 | uint16(byte(pointer+1)))
-	if !lowOK || !highOK || lowRAM == highRAM {
+	if !ar.isJumpTableRAMPointer(pointer) {
 		return false
 	}
 	index := ar.callbackTableIndex(addresses[0], code[0], context[0].Context)
@@ -44,12 +42,12 @@ func (ar *Arch6502) followSteppedJumpTable(end uint16, jump *offset.DisasmOffset
 	if index.mask&1 == 0 {
 		return false
 	}
-	ar.followSteppedTableEntries(low, high, index)
+	ar.followInterleavedTableEntries(low, high, index)
 
 	return true
 }
 
-func (ar *Arch6502) followSteppedTableEntries(low, high uint16, index knownByte) {
+func (ar *Arch6502) followInterleavedTableEntries(low, high uint16, index knownByte) {
 	base := int(min(low, high))
 	limit := min(base+256, int(ar.LastCodeAddress()))
 	for i := uint16(0); int(max(low, high))+int(i) < limit; i += 2 {
@@ -71,4 +69,11 @@ func (ar *Arch6502) followSteppedTableEntries(low, high uint16, index knownByte)
 			ar.dis.AddAddressToParse(target, target, low+i, nil, true)
 		}
 	}
+}
+
+func (ar *Arch6502) isJumpTableRAMPointer(pointer uint16) bool {
+	low, lowOK := ar.callbackRAMAddress(pointer)
+	high, highOK := ar.callbackRAMAddress(pointer&0xff00 | uint16(byte(pointer+1)))
+
+	return lowOK && highOK && low != high
 }

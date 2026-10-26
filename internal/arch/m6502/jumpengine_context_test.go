@@ -32,6 +32,7 @@ func TestBackwardJumpTableRequiresRAMPointer(t *testing.T) {
 		jump := []byte{0x6c, byte(pointer), byte(pointer >> 8)}
 		writable := pointer < 0x2000 || pointer == 0x6000
 		assert.Equal(t, writable, ar.contextWritesJumpPointer(context, jump), "pointer %04x", pointer)
+		assert.Equal(t, writable, ar.isJumpTableRAMPointer(pointer), "pointer %04x", pointer)
 	}
 }
 
