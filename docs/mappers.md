@@ -114,7 +114,8 @@ Earlier speculative entries fill gaps after the current speculative paths.
 They do not make current known entries speculative or split instructions
 that current guesses reached. They do not seed more exploration rounds.
 Known instruction evidence remains available across rounds, including when
-a later round reaches the state limit. The parser follows mapped entries
+a later round reaches the state limit. A full state budget keeps interrupt
+handler entries for the parser. The parser follows mapped entries
 before additional call targets. It finishes each mapped entry and additional
 call before the next entry can claim its instruction operands.
 

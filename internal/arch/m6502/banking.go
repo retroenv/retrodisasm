@@ -1203,7 +1203,7 @@ func (ex *mappingExplorer) enqueue(loc flowLocation, regs registers) {
 // enqueueResolved records a state after widening or after a caller supplies
 // the values that a widened state needs. Equal work is not repeated.
 func (ex *mappingExplorer) enqueueResolved(loc flowLocation, regs registers) {
-	if !ex.isExecutable(loc.pc) || !ex.currentInputs(loc.context) {
+	if ex.limited || !ex.isExecutable(loc.pc) || !ex.currentInputs(loc.context) {
 		return
 	}
 	if previous, ok := ex.seen[loc]; ok {
@@ -1289,10 +1289,11 @@ func (ex *mappingExplorer) trace(state mapper.Snapshot) *mappingTrace {
 // explored states. New states and RAM interrupt targets start another round.
 // Each bank register of the common state changes at most twice, from no value
 // to one value and then to unknown. Each observed RAM target is seeded once
-// for each common state.
+// for each common state. A full state budget still records handler entries
+// for the output parser, without adding exploration states.
 func (ex *mappingExplorer) exploreInterrupts(ctx context.Context) error {
 	seeded := set.New[interruptSeed]()
-	for !ex.limited {
+	for {
 		common := ex.mem.CommonState(ex.states())
 		seed := interruptSeed{
 			state:   common,
@@ -1307,12 +1308,13 @@ func (ex *mappingExplorer) exploreInterrupts(ctx context.Context) error {
 			ex.seedVectors(state, interruptVectors...)
 		}
 
+		if ex.limited {
+			return nil
+		}
 		if err := ex.explore(ctx); err != nil {
 			return err
 		}
 	}
-
-	return nil
 }
 
 // states yields the explored mapper states that hold no inherited registers.
