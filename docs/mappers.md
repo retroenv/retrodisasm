@@ -25,8 +25,8 @@ is unknown at power-on. Writes below `$C000`, including mirroring writes,
 do not change PRG. These boards have no cartridge RAM. NES 2.0 submapper 1
 selects the Fire Hawk board, which uses only bits 0-2 and permits up to
 128 KiB PRG. Other submappers are rejected. Mapper 232 outer banks require
-a separate model. The current emulator dependency does not provide mapper 71
-emulation hints. Register behavior follows the
+a separate model. Emulation hints are available for 64-256 KiB PRG with
+8 KiB CHR RAM and no battery or trainer. Register behavior follows the
 [NESdev board description](https://www.nesdev.org/wiki/INES_Mapper_071).
 
 Mapper 180 keeps the first bank fixed. Its upper bank is unknown at power-on.

@@ -1,4 +1,4 @@
-github.com/retroenv/nesgoemu v0.0.0-20261024064131-418c961e69b9 h1:I9bKc3JFtNeS7CrntIg/4YHtNqTi4vFqyOEU/rPHF3U=
-github.com/retroenv/nesgoemu v0.0.0-20261024064131-418c961e69b9/go.mod h1:mIKVS/r8ow/Et7jaUvd/16/sZesbSnkp9uGh22v1yCY=
+github.com/retroenv/nesgoemu v0.0.0-20261025144714-6e9dea651549 h1:fQczyF/TvWbnnSu5HfCU/BokeGmEBgNeJC71e7rIc1o=
+github.com/retroenv/nesgoemu v0.0.0-20261025144714-6e9dea651549/go.mod h1:mIKVS/r8ow/Et7jaUvd/16/sZesbSnkp9uGh22v1yCY=
 github.com/retroenv/retrogolib v0.0.0-20261019010930-ea8b2c344b4e h1:o9xiuQgNCZSSSY8EbgF13WiB3RaJL7dkVbBCIhOoTFA=
 github.com/retroenv/retrogolib v0.0.0-20261019010930-ea8b2c344b4e/go.mod h1:ePmcj1kDlcJFJZSlTsCEySHWwR4D2LMWdAH7AVi/ZdY=
