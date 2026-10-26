@@ -41,7 +41,7 @@ func (ins flowInstruction) unknownRAMWrite(mem *mapper.Mapper, state mapper.Snap
 	_, value, _ := ins.store(regs)
 	var writes ramInputs
 	if ins.op.Addressing == cpu6502.ZeroPageXAddressing || ins.op.Addressing == cpu6502.ZeroPageYAddressing {
-		writes.addRange(0, 0x100)
+		writes = ins.zeroPageWriteInputs(regs)
 		return regs.ram.mergeStore(writes, value)
 	}
 	start, end, known := ins.indexedWriteRange(regs)
@@ -59,6 +59,24 @@ func (ins flowInstruction) unknownRAMWrite(mem *mapper.Mapper, state mapper.Snap
 	writes = writes.union(unknownCartridgeWrites(mem, state, start, end))
 
 	return regs.ram.mergeStore(writes, value)
+}
+
+// zeroPageWriteInputs includes only indexes that match the known bits.
+// The indexed address wraps within zero page.
+func (ins flowInstruction) zeroPageWriteInputs(regs registers) ramInputs {
+	index := regs.x
+	if ins.op.Addressing == cpu6502.ZeroPageYAddressing {
+		index = regs.y
+	}
+
+	var writes ramInputs
+	for value := range uint16(256) {
+		if byte(value)&index.mask == index.value {
+			writes.add(uint16(byte(ins.operand + value)))
+		}
+	}
+
+	return writes
 }
 
 // unknownCartridgeWrites includes RAM mirrors and excludes protected writes.
