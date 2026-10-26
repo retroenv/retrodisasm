@@ -41,6 +41,10 @@ type Comparison struct {
 	GainedDecodedViews []mapper.InstructionLocation
 	LostDecodedViews   []mapper.InstructionLocation
 	AddedMissingViews  []mapper.InstructionLocation
+
+	// LossDetails describes the output at newly lost locations when the
+	// after measurement includes OutputIssues. Older reports can omit it.
+	LossDetails []OutputIssue
 }
 
 // Regressed reports any loss of decoded or traced coverage, or a new conflict.
@@ -81,7 +85,7 @@ func Compare(before, after Coverage) (Comparison, error) {
 
 		return Comparison{}, errors.New("quality comparison requires the same execution sample")
 	}
-	return Comparison{
+	change := Comparison{
 		Gained:             difference(after.Decoded, before.Decoded),
 		Lost:               difference(before.Decoded, after.Decoded),
 		AddedMissing:       difference(after.Missing, before.Missing),
@@ -105,7 +109,10 @@ func Compare(before, after Coverage) (Comparison, error) {
 
 		AddedCodeViews:   codeViewDifference(after.CodeViews, before.CodeViews),
 		RemovedCodeViews: codeViewDifference(before.CodeViews, after.CodeViews),
-	}, nil
+	}
+	change.LossDetails = lossOutputDetails(after.OutputIssues, change)
+
+	return change, nil
 }
 
 func warningDifference(first, second []Warning) []Warning {

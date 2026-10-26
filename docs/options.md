@@ -251,6 +251,16 @@ It reports gained and lost decoded
 locations, newly missing locations, and added or removed conflicts. A net
 gain does not hide a loss.
 
+`OutputIssues` describes the output at raw and missing sampled starts. It
+distinguishes data, table bytes, instruction operands, raw instructions,
+missing records, and missing CPU views. Each record includes its owner and
+up to three bytes from the sampled start. `ExecutedView` confirms a sampled
+CPU address. Other CPU addresses describe output views only. Duplicate
+records occur once. `LossDetails` contains these records for newly lost
+coverage. Older reports can omit the details. The details describe the
+output; they do not prove why the analysis produced it. They do not change
+the coverage counts or regression rules.
+
 Coverage also records all heuristic warnings by physical ROM offset and
 reason, and all traced starts outside the sample. These lists have no example
 limit. ROM aliases do not add duplicate locations. Comparison reports added

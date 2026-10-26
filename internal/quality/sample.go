@@ -68,6 +68,10 @@ type Coverage struct {
 	DecodedViews []mapper.InstructionLocation
 	RawViews     []mapper.InstructionLocation
 	MissingViews []mapper.InstructionLocation
+
+	// OutputIssues describes the output at raw or missing sampled starts.
+	// The list has no example limit. Duplicate output records occur once.
+	OutputIssues []OutputIssue
 }
 
 // DecodedPercent returns decoded coverage of the executed sample only.
@@ -113,7 +117,7 @@ func (c Coverage) Write(w io.Writer) error {
 		}
 	}
 
-	return nil
+	return c.writeOutputIssues(w)
 }
 
 func (c Coverage) writeEvidence(w io.Writer) error {
@@ -161,6 +165,7 @@ func Measure(app *program.Program, sample Sample) Coverage {
 	measureUnobserved(&coverage, starts)
 	measureWarnings(&coverage, analyzeInstructions(app).Warnings)
 	coverage.RawOverlaps = rawOverlapStarts(app, coverage.Raw, sample.Opcodes)
+	measureOutputIssues(app, &coverage)
 
 	return coverage
 }
