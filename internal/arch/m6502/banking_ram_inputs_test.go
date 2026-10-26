@@ -153,13 +153,19 @@ func TestRAMInputCallEffects(t *testing.T) {
 }
 
 func TestRAMInputVariants(t *testing.T) {
-	ex := &mappingExplorer{
-		contexts:    make(map[callKey]int),
-		ramVariants: make(map[callKey]int),
-	}
+	cart := ramInterruptTestCart(0, []byte{0x60})
+	cart.PRG[0xe100] = 0x60
+	mem, err := mapper.New(&Arch6502{}, cart)
+	assert.NoError(t, err)
+	ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
 	keys := make([]callKey, 0, 5)
 	for value := range byte(5) {
-		key := callKey{entry: callEntry{pc: 0xe100}}
+		key := callKey{
+			entry: callEntry{
+				state: mem.PowerOn(),
+				pc:    0xe100,
+			},
+		}
 		key.registers.ram.write(0x10, fullyKnown(value))
 		key.registers.ram.written = ramInputs{}
 		key.registers.ram.supplied.zero[0] = 1 << 0x10

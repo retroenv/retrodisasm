@@ -230,6 +230,7 @@ type mappingExplorer struct {
 	stops map[stopKey]uint8                 // windows that each mapper write changes
 	// returnStops holds a window only if all observed returns change its bank.
 	returnStops map[stopKey]uint8
+	inlineStops set.Set[stopKey]
 
 	callTarget set.Set[uint16] // functions that a jsr calls
 
@@ -285,6 +286,7 @@ func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopA
 		marks:            make(map[callEntry]mapper.LocationKind),
 		stops:            make(map[stopKey]uint8),
 		returnStops:      make(map[stopKey]uint8),
+		inlineStops:      set.New[stopKey](),
 		callTarget:       set.New[uint16](),
 		contexts:         make(map[callKey]int),
 		demandIDs:        make(map[demand]demandID),
@@ -1532,6 +1534,7 @@ func (ex *mappingExplorer) results() mapper.Exploration {
 				Physical: key.physical,
 				Address:  key.address,
 				Windows:  windows,
+				Inline:   ex.inlineStops.Contains(key),
 			})
 		}
 

@@ -485,8 +485,9 @@ const (
 // mappingRounds holds the results of the static analysis between the
 // exploration rounds.
 type mappingRounds struct {
-	seeded     set.Set[explorationKey]
-	discovered map[mapper.ViewKey]viewDiscovery
+	seeded      set.Set[explorationKey]
+	discovered  map[mapper.ViewKey]viewDiscovery
+	inlineStops map[mapper.InstructionLocation]mapper.Stop
 }
 
 // mappingExplorer is implemented by architectures that find the bank mappings to trace.

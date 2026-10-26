@@ -102,6 +102,13 @@ func (ex *mappingExplorer) tailReturnInputs(site returnSite, needs dependency) d
 
 func (ex *mappingExplorer) stopInlineCall(site returnSite) {
 	address := site.pc - site.inlineSize - 3
+	if physical, ok := ex.views.Mapping(site.state).Physical(address); ok {
+		ex.inlineStops.Add(stopKey{
+			physical: physical,
+			address:  address,
+		})
+	}
+
 	ex.trace(site.state).stops.Add(address)
 	ex.addStop(flowLocation{
 		context: site.context,

@@ -87,6 +87,10 @@ func (ex *mappingExplorer) ramInputHelper(loc flowLocation) ramHelperKind {
 		state: loc.state,
 		pc:    ex.summaries[loc.context].entry,
 	}
+	return ex.ramHelper(entry)
+}
+
+func (ex *mappingExplorer) ramHelper(entry callEntry) ramHelperKind {
 	helper, checked := ex.ramHelpers[entry]
 	if !checked {
 		helper = ex.ramInputKind(entry)
@@ -220,6 +224,11 @@ func (ex *mappingExplorer) dependRAM(context int, needs ramInputs) {
 // prevent that unknown input from requesting the same bytes again.
 // An all-unknown input is the fallback and does not use a slot.
 func (ex *mappingExplorer) widenRAMInputs(key callKey) callKey {
+	// Short word helpers need each pointer value to compute its result.
+	// Their code has no calls or backward branches.
+	if !key.entry.speculative && ex.ramHelper(key.entry)&wordInputHelper != 0 {
+		return key
+	}
 	if _, exists := ex.contexts[key]; exists {
 		return key
 	}

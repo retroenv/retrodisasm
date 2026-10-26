@@ -65,6 +65,7 @@ func (dis *Disasm) protectParsedOperands() {
 }
 
 func (rounds *mappingRounds) retainEntries(exploration *mapper.Exploration) {
+	rounds.retainInlineStops(exploration)
 	for i, view := range exploration.Views {
 		if previous, ok := rounds.discovered[view.Key()]; ok {
 			exploration.Views[i] = previous.retainEntries(view)

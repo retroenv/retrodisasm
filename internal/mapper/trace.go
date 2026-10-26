@@ -65,6 +65,9 @@ type Stop struct {
 	Physical int
 	Address  uint16
 	Windows  uint8
+	// Inline marks a call that consumed its return address. Later rounds
+	// keep this boundary when they retain the caller's code.
+	Inline bool
 }
 
 // Mapping returns the address-translation identity independently of register latches.
