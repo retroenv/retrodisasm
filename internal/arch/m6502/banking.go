@@ -448,6 +448,7 @@ func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction
 	if ex.observeRAMInterrupt(work, ins, regs) {
 		return
 	}
+	ex.followTableDataPointers(loc, next, regs, ins)
 	ex.followInstruction(loc, next, regs, ins)
 }
 
