@@ -663,6 +663,7 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 	case cpu6502.JmpName:
 		target, known := ins.jumpTarget(ex.mem, loc.state, regs)
 		if !known {
+			ex.followAdjacentJumpVectors(loc, next, regs, ins)
 			ex.followSplitDispatch(loc, next, regs, ins)
 			return
 		}
@@ -1051,6 +1052,12 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit functionExit, regs reg
 	}
 	pc := cmp.Or(exit.continuation, site.pc)
 	state := ex.mem.ForgetGuesses(ex.mem.Compose(site.state, exit.state), pc)
+	if pc == site.pc && site.inlineSize == 0 && !site.speculative {
+		if _, known := ex.mem.ReadSnapshot(site.state.WithoutGuesses(), site.pc-3); known {
+			ex.markMirroredReturn(site.state, state, pc)
+		}
+	}
+
 	if pc != site.pc {
 		ex.stopInlineCall(site)
 	} else {
@@ -1142,6 +1149,10 @@ func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, a
 		ex.observeModes(state)
 		ex.observeRAMModes(state)
 		changed |= before.Changed(ex.views.Mapping(state))
+		if knownCode && !loc.speculative {
+			ex.markMirroredReturn(loc.state, state, next.pc)
+		}
+
 		next.state = state
 		ex.markFlow(next, next.pc, mapper.EntryLocation)
 		ex.enqueue(next, regs)
