@@ -19,6 +19,9 @@ type stackConstants struct {
 // followReturn uses two known local pushes as an RTS target. RTS pulls the
 // low byte first and adds one. Other returns use the function summary.
 func (ex *mappingExplorer) followReturn(loc flowLocation, regs registers) {
+	if ex.requireReturnInputs(loc, regs.stack) {
+		return
+	}
 	target, known := regs.stack.returnTarget()
 	if !known || target != 0 && loc.context != rootContext && target == ex.summaries[loc.context].returnPC {
 		ex.ret(loc, regs)

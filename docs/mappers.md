@@ -163,6 +163,8 @@ exploration state budget.
 The analysis also tracks up to eight stack bytes. A `PHA` and `PLA`
 pair can keep a bank number while a helper selects the mapper register.
 Each call has a separate stack. A balanced return keeps the caller's saves.
+Two local pushes can supply an RTS target. The analysis requests their
+entry register values from the callers before it resolves that target.
 A stack-pointer change, stack overflow or underflow, or possible stack write
 discards this information. Processor-status bytes have unknown values.
 
