@@ -271,7 +271,8 @@ these bytes.
 
 An interrupt vector can point to an absolute `JMP` instruction in RAM.
 The analysis records its target when a RAM write supplies three known
-instruction bytes on one path. CPU RAM mirrors and readable, writable
+instruction bytes on one path. Known copy loops also record these targets.
+CPU RAM mirrors and readable, writable
 cartridge RAM are included. A helper can request the bytes and register
 values that it needs from its callers. Writes from guessed code do not
 establish a trampoline. Each target starts with fresh registers in the

@@ -21,11 +21,23 @@ func (ex *mappingExplorer) followCopyLoop(loc, next flowLocation, regs registers
 		return false
 	}
 	for range copyLoopMaxIterations {
+		at := loc
+		at.pc = start
 		for _, ins := range body {
-			if !ex.copyLoopStep(loc, ins, regs) {
+			if !ex.copyLoopStep(at, ins, regs) {
 				return false
 			}
-			regs = ins.apply(ex.mem, loc.state, regs)
+			work := flowWork{
+				location:  at,
+				registers: regs,
+			}
+
+			after := ins.apply(ex.mem, loc.state, regs)
+			if ex.observeRAMInterrupt(work, ins, after) {
+				return true
+			}
+			regs = after
+			at.pc += uint16(ins.size)
 		}
 
 		taken, known = branchTaken(branch.op.Instruction.Name, regs.nz, regs.carry)
