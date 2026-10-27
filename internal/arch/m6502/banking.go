@@ -93,6 +93,7 @@ type returnSite struct {
 	path      branchPath
 	state     mapper.Snapshot
 	registers registers
+	ram       unique.Handle[ramReturn]
 	// inlineSize is the number of operand bytes after the call instruction.
 	inlineSize uint16
 	// tail marks the site of a jump. The exits of the jumped-to code are
@@ -221,6 +222,8 @@ type mappingExplorer struct {
 	retiredCode     set.Set[callEntry]
 	traces          map[mapper.Mapping]*mappingTrace
 	pending         []flowWork
+	ramSeen         map[ramLocation]registers
+	ramPending      []ramWork
 	probes          map[callEntry]codeProbe // ROM and mapper state do not change during a probe
 	loopPaths       map[loopOrigin]*loopPaths
 	loopCursorPaths map[loopCursor]branchPath
@@ -307,9 +310,16 @@ func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopA
 
 func (ex *mappingExplorer) explore(ctx context.Context) error {
 	for {
-		for len(ex.pending) > 0 && !ex.limited {
+		for (len(ex.pending) > 0 || len(ex.ramPending) > 0) && !ex.limited {
 			if err := ctx.Err(); err != nil {
 				return fmt.Errorf("exploring mapper states: %w", err)
+			}
+			if len(ex.ramPending) > 0 {
+				work := ex.ramPending[len(ex.ramPending)-1]
+				ex.ramPending = ex.ramPending[:len(ex.ramPending)-1]
+				ex.stepRAM(work)
+
+				continue
 			}
 
 			work := ex.pending[len(ex.pending)-1]
@@ -1014,6 +1024,10 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit functionExit, regs reg
 	if !ex.currentInputs(site.context) {
 		return
 	}
+	if site.ram != (unique.Handle[ramReturn]{}) {
+		ex.returnToRAM(site, exit, regs)
+		return
+	}
 	// A function without a local split returns to the caller's loop path.
 	if site.tail {
 		returned := composeRegisters(site.registers, regs)
@@ -1033,6 +1047,10 @@ func (ex *mappingExplorer) returnTo(site returnSite, exit functionExit, regs reg
 
 		return
 	}
+	ex.returnToROM(site, exit, regs)
+}
+
+func (ex *mappingExplorer) returnToROM(site returnSite, exit functionExit, regs registers) {
 	pc := cmp.Or(exit.continuation, site.pc)
 	state := ex.mem.ForgetGuesses(ex.mem.Compose(site.state, exit.state), pc)
 	if pc == site.pc && site.inlineSize == 0 && !site.speculative {
@@ -1218,11 +1236,11 @@ func (ex *mappingExplorer) enqueueResolved(loc flowLocation, regs registers) {
 		}
 	}
 
-	if len(ex.seen) >= mappingLocationLimit {
+	if len(ex.seen)+len(ex.ramSeen) >= mappingLocationLimit {
 		ex.retireAnalyses()
 	}
 
-	if len(ex.seen) >= mappingLocationLimit {
+	if len(ex.seen)+len(ex.ramSeen) >= mappingLocationLimit {
 		ex.limited = true
 		return
 	}

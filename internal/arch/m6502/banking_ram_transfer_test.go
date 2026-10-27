@@ -38,12 +38,21 @@ func TestRAMJumpRejectsIncompleteOrChangedCode(t *testing.T) {
 	for _, code := range [][]byte{
 		{0xa9, 1, 0x8d, 0, 0xa0, 0x4c, 0},
 		{0xa9, 1, 0x8d, 0, 0xa0, 0x8d, 0x0a, 3, 0x4c, 0, 0x90},
+	} {
+		cart := ramJumpCartridge(0x300, code)
+		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+		assert.False(t, markedEntry(mem, ex, lowerBank(0x2000), 0x9000))
+	}
+}
+
+func TestRAMJumpFollowsBranchAndCall(t *testing.T) {
+	for _, code := range [][]byte{
 		{0xa9, 1, 0x8d, 0, 0xa0, 0x20, 0, 0x90},
 		{0xa9, 1, 0x8d, 0, 0xa0, 0xd0, 0, 0x4c, 0, 0x90},
 	} {
 		cart := ramJumpCartridge(0x300, code)
 		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-		assert.False(t, markedEntry(mem, ex, lowerBank(0x2000), 0x9000))
+		assert.True(t, markedEntry(mem, ex, lowerBank(0x2000), 0x9000))
 	}
 }
 

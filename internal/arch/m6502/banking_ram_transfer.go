@@ -4,7 +4,7 @@ import "github.com/retroenv/retrodisasm/internal/mapper"
 
 // followRAMJump follows a complete RAM prefix that ends with an absolute
 // jump into PRG ROM. The prefix can select a bank before the final jump.
-// Unknown code, branches, calls, and writes to its code stop the check.
+// A prefix with branches or calls uses the RAM control-flow analysis.
 func (ex *mappingExplorer) followRAMJump(loc flowLocation, target uint16, regs registers) bool {
 	if target >= prgStartAddress || ex.mem.IsRegister(target) {
 		return false
@@ -12,8 +12,16 @@ func (ex *mappingExplorer) followRAMJump(loc flowLocation, target uint16, regs r
 	if _, access := ex.mem.RAM(loc.state, target); access != mapper.RAMRead|mapper.RAMWrite {
 		return false
 	}
+	if ex.mem.HasLatchReads() {
+		ex.startRAMFlow(loc, target, regs)
+		return true
+	}
 	program := ex.readRAMTransferProgram(loc, target, regs.ram, regs)
 	if program.status != ramInterruptComplete {
+		if program.status != ramInterruptWaiting {
+			ex.startRAMFlow(loc, target, regs)
+		}
+
 		return true
 	}
 	loc.speculative = ex.speculativeCode(loc)

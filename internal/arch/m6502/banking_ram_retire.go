@@ -35,6 +35,7 @@ func (ex *mappingExplorer) functionCallers(entry uint16) []returnSite {
 // retireAnalyses releases states whose function inputs have changed.
 // Their code addresses remain available for output and entry checks.
 func (ex *mappingExplorer) retireAnalyses() {
+	ex.retireRAMFlows()
 	for loc := range ex.seen {
 		if ex.currentInputs(loc.context) {
 			continue
