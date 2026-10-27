@@ -2,35 +2,51 @@
 
 This file is a plan to move the branch `bank-views-emulation` to `main` in small parts. It does not authorize staging, commits, pushes, rebases, or merges. Run those operations only when the user requests them.
 
-For the quality work checkpoint at `59827e1` and instructions to resume on another PC, see [Banked NES disassembly: resume plan](bank-quality-resume.md). The extraction plan below retains its fixed source at `7a69872`.
+For the quality work checkpoint at `59827e1` and instructions to resume on another PC, see [Banked NES disassembly: resume plan](bank-quality-resume.md).
+
+**Update 2026-10-27.** The fixed source moved from `7a69872` to `b9f18ac`. The branch has 57 new commits. Section 1 lists the new counts and the probes of this update. The plan now merges in **stages**. Each stage is a working improvement for users: better output, a new supported mapper, or a new option. A stage is not a library without a caller. Section 4 gives the stage order. Parts 1-21 keep their numbers and file lists. Parts 22-42 cover the new commits. Some parts are split between two stages (14, 15, 26, 28, 38, 39). The part sections say which hunks go to which stage.
+
+**Update 2026-10-27 (refactor commit).** The fixed source moved from `b9f18ac` to `099b6a9`. Commit `099b6a9` contains only the review refactor (section 1, "Review refactor commit"). It removes duplicated code and groups struct fields. It does not change analysis results. The part file lists did not change, except for two rows: `internal/emulation/operand_views.go` is deleted, and `internal/mapper/mapper_test.go` is a new mixed file. Section 5 tells how to extract the shared helpers of the refactor.
 
 ## 1. Scope and verified base
 
 | Item | Value |
 |------|-------|
-| Review date | 2026-10-24 |
-| Source branch | `bank-views-emulation` at `7a6987204282261a3ceef4a82b82649ea1390488` |
-| Target | local `main` at `7551dcd03e75915a293197029cfe862076f4fa27` (same commit as `origin/main`) |
+| Review date | 2026-10-27 (previous review: 2026-10-24 at `7a69872`) |
+| Source branch | `bank-views-emulation` at `099b6a9863de1726116f5b87bbdcbc312dfe8fdd` |
+| Previous sources | `b9f18acfd14092f81eed10e84d9883757db23702` (start of this review), `7a6987204282261a3ceef4a82b82649ea1390488` (review of 2026-10-24) |
+| Target | local `main` at `7551dcd03e75915a293197029cfe862076f4fa27` |
 | Merge base | `7551dcd03e75915a293197029cfe862076f4fa27` (the target) |
-| Working tree | Clean at the start of the review (`git status --short` printed nothing) |
+| Working tree | Clean at the start of the review (`git status --short` printed nothing). After commit `099b6a9`, only this plan is changed. |
 | Remote refs | Local refs. No `git fetch` ran. |
-| Commits | 67 commits in `main..HEAD`: 64 normal commits and 3 merges of `main` |
-| Two-dot diff `main HEAD` | 176 files changed, 22949 insertions, 784 deletions |
-| Three-dot diff `main...HEAD` | 176 files changed, 22949 insertions, 784 deletions |
+| Commits | 125 commits in `main..099b6a9`: 122 normal commits and 3 merges of `main` |
+| Two-dot diff `main 099b6a9` | 368 files changed, 42523 insertions, 854 deletions |
+| Three-dot diff `main...099b6a9` | 368 files changed, 42523 insertions, 854 deletions |
+| New since `7a69872` | 58 commits, 332 files changed, 22396 insertions, 2892 deletions |
+| Refactor commit `b9f18ac..099b6a9` | 1 commit, 225 files changed, 4606 insertions, 4120 deletions |
 
-The two counts are equal because the target is an ancestor of the source. The three merge commits only bring `main` changes that the target already has. The source has 139 new files and 37 changed files.
+The two counts are equal because the target is an ancestor of the source. The source has 329 new files and 39 changed files. No file was renamed or deleted after `7a69872`. Commit c3035b9 added `internal/emulation/operand_views.go`, and the refactor commit deleted it again. The refactor commit changed `internal/mapper/mapper_test.go`, a file of `main` that the branch did not change before.
 
-Commit titles do not match merge parts. For example, 39c8daa adds the emulator, the view contract, the quality report, and two CLI options in one commit. The commits 78a941e ("update") and 7a69872 ("fixes") need the patch to classify. Commit 7a69872 changes 90 files and 373 non-blank lines. The lines I read (the first 150) only reformat code: blank lines before `return`, and multi-value assignments split into single assignments. Check the other hunks at extraction. Its hunks follow the part that owns each file. Take the formatting of the final source file.
+Commit titles do not match merge parts. Two new commits need the patch to classify:
+
+- `6e7f614` ("fixes") adds this plan and the three documentation and test edits that the previous review left uncommitted (Part 21).
+- `1aa203f` ("update") adds inline-reader helpers, counter loops, and RAM word helpers (Part 32).
+
+Commit `59827e1` is a checkpoint of unfinished work with known ROM quality regressions. Commit `b9f18ac` adds only `docs/bank-quality-resume.md` and changes two lines of this plan. Commit `099b6a9` is the review refactor.
+
+### Review refactor commit
+
+The review of 2026-10-27 also changed code on the branch. It removed duplicated code and grouped struct fields by responsibility (see `.claude/go-standards.md`, "Struct fields"). It made no change to analysis results. Commit `099b6a9` ("all: remove duplicated code and group struct fields") contains these changes and nothing else. It is the fixed source of this plan. The refactor renamed and merged some tests. The focused checks in this plan use the test names of `099b6a9`. A script checked that each test name in a `-run` pattern of this plan exists in `099b6a9`.
 
 ### Gates on the source branch
 
-On 2026-10-24, on the source tree (`7a69872`, before the three documentation and test edits below): `go build ./...` and `go test -timeout 180s -race ./...` passed for all packages. After the edits, `golangci-lint run` reported 0 issues, `retrogolint` printed nothing, and `go test -race ./internal/emulation` passed. The full test run was not repeated after the edits.
+On 2026-10-27, `docs/bank-quality-resume.md` records that `GOWORK=off make lint test` passed on `59827e1`, including race tests. Commit `b9f18ac` changes only documentation. The gates of the refactor commit `099b6a9` are in the progress record (section 9).
 
 ### Probes that ran
 
-Each probe used an extracted copy of a commit in the scratchpad directory. The source branch and its working files did not change. The environment variable `GOPROXY=off` was set. No probe ran `make test` or `make lint`. The gates ran separately on the source branch; see the next paragraph.
+Each probe used a detached worktree of `main` in the scratchpad directory. The source branch and its working files did not change. `GOPROXY=off` was set. The probes of 2026-10-24 are in the first table. The probes of 2026-10-27 are in the second table. They answer the question: can the stage merge alone on `main` as a working improvement?
 
-| Probe | Setup | Command | Result |
+| Probe (2026-10-24) | Setup | Command | Result |
 |-------|-------|---------|--------|
 | Quality library | `main` plus `internal/quality` from the source | `go vet ./internal/quality`, `go test ./internal/quality` | Passed |
 | Emulation package | `main` plus `internal/emulation`, `go.mod`, `go.sum` from the source | `go test ./internal/emulation` | Passed |
@@ -40,9 +56,36 @@ Each probe used an extracted copy of a commit in the scratchpad directory. The s
 | Mapper without the view contract, tests | Same setup | `go test ./internal/mapper` | Test build failed in `entry_test.go`, `mmc_test.go` (lines 269-341), and `ram_modes_test.go:31`, which use view types |
 | KIL fix | `main` plus `halt_test.go` from the source | `go test ./internal/disasm -run TestDisasmStopsAtKIL` | Failed without the fix and passed with the one-line fix |
 
-A small Go program (`go/types`) listed the references between files of one package. It produced the dependency notes in this plan for `internal/arch/m6502`, `internal/disasm`, and `internal/mapper`. These notes come from reading the source. They do not prove that a part builds alone. Each part must pass its own checks on the target.
+| Probe (2026-10-27) | Setup | Result |
+|-------|-------|--------|
+| S1: KIL fix | `main` plus the `m6502.go` hunk of 8d82c00 and `halt_test.go` | The test fails without the fix and passes with it. `./internal/disasm`, `./internal/arch/m6502`, and `./internal/pipeline` pass. |
+| S2: quality report | `main` plus `internal/quality`, `internal/emulation`, `go.mod`, `go.sum`, `internal/pipeline/pipeline.go`, `internal/pipeline/quality.go`, `internal/options/options.go` without the `Emulate` lines, `internal/mapper/instruction_location.go`, `internal/mapper/expansion.go` with the GTROM register constants, and a 25-line `internal/disasm/executed.go` shim | Build passed. Tests of mapper, m6502, disasm, pipeline, quality, emulation, and jumpengine passed. `golangci-lint run ./...` reported 0 issues. `-quality -quality-frames 10` printed the report for NROM, MMC1, UNROM, MMC3, and AxROM ROMs. The `hinted` subtest and `TestProtectedOperandBranchRoundTrip` need `-emulate` and move to S12. |
+| S3: dispatch discovery | `main` plus the non-banking hunks of Parts 13, 14, and 15, with tests changed from mapper 9 and 30 to mappers 0, 2, and 7, and two new NROM pipeline tests | Build passed. Tests of mapper, m6502, disasm, pipeline, and jumpengine passed. `golangci-lint run ./...` reported 0 issues. Without the hooks, the split-table and RTS tests fail, also for NROM. |
+| S4 option A: boards on the `main` model | `main` plus nine latch boards (11, 30, 34, 66, 71, 79, 111, 180, 232) adapted to the `main` mapper model, with the three-state bus conflict | Build passed. Tests of mapper, m6502, disasm, pipeline, and jumpengine passed. Lint reported one `perfsprint` finding in the new test file. 17 real ROMs of these mappers reassembled ("Verification successful"). `main` rejects them. |
+| S4 option B: branch mapper model without views | Branch `internal/mapper` without `view.go` and `view_write.go`, with `main` versions of `trace.go` and `cdl.go`, and with the RAM state of Part 7 disabled | Output was byte-identical to `main` on 36 random ROMs and 6 real MMC1 and MMC3 ROMs. All board pipeline tests passed, including MMC2 and MMC4. |
+| Part 7 on `main` | Option B with the RAM state enabled | MMC3 output changed on 6 of 12 random ROMs and 3 of 3 real ROMs. The MMC1 output of "720 Degrees" became worse (67 more mapping-dependent records). All output reassembled. |
+| S5: Parts 4 and 8 | 39c8daa without documentation, `go.mod`, emulation, quality, CLI, and options, merged onto `main`, with a stub for `emulationEntries` | Build passed. Tests of mapper, m6502, pipeline, and vars passed. In disasm, only `TestEmulationHintsWithoutBanking` (Part 19) failed. |
 
-File history shows that 18 shared files have interleaved changes. The history changes them for a later part before it finishes the work of an earlier part. The list is in section 7. Extract these files by hunk, not by commit.
+Quality measurement of the S5 probe with `-quality-frames 300`. All outputs reassembled.
+
+| ROM | Mapper | `main` coverage | S5 probe coverage |
+|-----|--------|------|-----------|
+| 720 Degrees | MMC1 | 85.7% | 95.9% |
+| Abadox | MMC1 | 37.8% | 37.8% |
+| Addams Family (Pugsley's) | MMC1 | 74.2% | 94.9% |
+| 1943 | UNROM | 98.0% | 68.3% (regression) |
+| 3-D WorldRunner | UNROM | 45.9% | 46.1% |
+| L'Abbaye des Morts | UNROM | 93.3% | 100% |
+| 8 Eyes | MMC3 | 67.4% | 99.3% |
+| Adventure Island 3 | MMC3 | 42.1% | 88.8% |
+| Adventure Island II | MMC3 | 38.9% | 84.3% |
+| Aladdin | AxROM | 87.6% | 94.1% |
+| Arch Rivals | AxROM | 58.3% | 73.8% |
+| Battletoads-Double Dragon | AxROM | 31.9% | 59.9% |
+
+The probe patches are not in the repository. Each extraction must build its candidate again from the source commit.
+
+A small Go program (`go/types`) listed the references between files of one package for the 2026-10-24 review. The dependency notes of Parts 1-21 come from it. The dependency notes of Parts 22-42 come from the patches. These notes do not prove that a part builds alone. Each stage must pass its own checks on the target.
 
 ## 2. Excluded work
 
@@ -51,20 +94,24 @@ File history shows that 18 shared files have interleaved changes. The history ch
 | The three merge commits of `main` (83dd0a8, b2599ba, d5a84a7) | They bring no change that the target lacks. Do not replay them. |
 | The `replace` line for `nesgoemu` in the `go.mod` hunk of 39c8daa | It points to a local path. Commit 0659a98 removed it. The final `go.mod` has none. |
 | Commit 7a69872 as a separate change | It reformats code. Fold its formatting into each part. |
-| Emulator hints for mappers 9, 10, and 11 | The pinned `nesgoemu` has no catalog entry for them. See the deferred proposals. |
+| `docs/work-branch-changes.md` and `docs/bank-quality-resume.md` | Planning documents. Remove them from `main` after the last stage (see `.claude/development-standards.md`). |
+| Commit 59827e1 as one part | A checkpoint with known regressions. See deferred proposal 8.3. |
+| Emulator hints for mappers 9, 10, 11, and 232 | The pinned `nesgoemu` has no catalog entry for them. See deferred proposal 8.2. |
 
 ## 3. Merge method and common checks
 
-Use these rules for every part:
+Use these rules for every stage:
 
-1. At the start of the part, recompute the difference from the fixed source commit `7a6987204282261a3ceef4a82b82649ea1390488`.
+1. At the start of the stage, recompute the difference from the fixed source commit `099b6a9863de1726116f5b87bbdcbc312dfe8fdd`.
 2. Build the candidate from the current target in an isolated checkout. Keep the source branch and its working files unchanged.
 3. Extract by hunk. Adapt the code to the target interfaces. Do not copy a mixed file in full.
-4. Run the focused checks of the part. Then run the full project gates once on the complete candidate.
-5. Record the tested commit, the dependency versions, the commands, and the results. A passing test on the source branch does not prove that an extracted candidate passes.
-6. Merge one approved part at a time. Use the new target as the base of the next part.
-7. If a check fails, stop. Repair the candidate before any dependent part.
-8. For a documentation-only part, check the text, the references, and `git diff --check`. Do not run Go checks.
+4. A stage must be a working improvement. It must have a caller and a visible effect: a new or better output, a new supported mapper, a new option, or less time or memory. Do not merge a library or a field that only a later stage uses. Move such hunks to the stage that uses them.
+5. Run the focused checks of each part in the stage. Then run the full project gates once on the complete candidate.
+6. From stage S2 on, measure the candidate with the quality report against the previous target (see "Stage measurement" below). Record the result. A coverage loss on a ROM blocks the stage until it is fixed or until the user accepts it.
+7. Record the tested commit, the dependency versions, the commands, and the results. A passing test on the source branch does not prove that an extracted candidate passes.
+8. Merge one approved stage at a time. Use the new target as the base of the next stage. A stage can merge as one commit for each part.
+9. If a check fails, stop. Repair the candidate before any dependent stage.
+10. For a documentation-only part, check the text, the references, and `git diff --check`. Do not run Go checks.
 
 Project gates (from the `Makefile`):
 
@@ -74,17 +121,65 @@ Project gates (from the `Makefile`):
 | Tests | `make test` (`go install -buildvcs=false .`, then `go test -timeout 180s -race ./...`) |
 | Lint | `make lint` (`golangci-lint run`, then `retrogolint`) |
 
-Cap the memory of test runs that use ROM files. Example: `systemd-run --user --scope -p MemoryMax=8G go test ./...`.
+Cap the memory of test runs and ROM runs. Example: `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 env GOMAXPROCS=4 GOMEMLIMIT=3GiB make test`.
+
+**Stage measurement.** Use a fixed list of ROMs for each mapper that the stage changes, and the same frame count for each run (the probes used `-quality-frames 300`). Run the target and the candidate one ROM at a time with a memory cap. Record for each ROM: reassembly result, sampled coverage, time, and maximum RSS. The local ROM corpus (`internal/testroms`) is not in Git. Record the PRG checksums of the ROMs with the result.
 
 Dependency control:
 
-- The source `go.mod` adds one requirement: `github.com/retroenv/nesgoemu v0.0.0-20261024064131-418c961e69b9`. The `retrogolib` pin does not change.
-- The source has no `replace` line and no `go.work` file. Keep it so. Part 2 adds the requirement.
-- Run `go mod tidy` in the candidate of Part 2 and check that `go.mod` and `go.sum` match the source.
+- At `099b6a9`, `go.mod` adds one requirement: `github.com/retroenv/nesgoemu v0.0.0-20261027004052-fd5bc4174b48`. The `retrogolib` pin does not change.
+- The source has no `replace` line and no `go.work` file. Keep it so. Run Go commands with `GOWORK=off` when a parent directory has a workspace file.
+- Stage S2 adds the final requirement. Run `go mod tidy` in its candidate and check that `go.mod` and `go.sum` match the source.
 
-## 4. Order and dependencies
+## 4. Stages and dependencies
 
-Each part depends only on parts with a lower number. The order table has no cycle.
+Each stage depends only on stages with a lower number. The stage table has no cycle. The "Evidence" column names the probe that showed a working stage on `main`. "Not probed" means that the stage order comes only from the dependency notes.
+
+| Stage | User-visible improvement | Parts | Requires | Review risk | Evidence |
+|-------|--------------------------|-------|----------|-------------|----------|
+| S1 | Code tracing stops at KIL (jam) opcodes | 3 | - | Low | Probe S1 |
+| S2 | New options `-quality` and `-quality-frames`: a quality report and sampled coverage for every NES ROM | 1, 2, 20 (without the hinted tests), quality files of 26 and 41 | - | Low | Probe S2 |
+| S3 | Split jump tables, RTS tables, and inline call operands are decoded, also in unbanked ROMs | 13, 14a, 15a | - | Medium | Probe S3 |
+| S4 | New mappers 9, 10, 11, 30, 34, 66, 71, 79, 111, 180, and 232; single-bank boards map at power-on | 4, 5, 6, 22, 23, 24, 25, 38a, 39a | - | Medium | Probe S4 option B (A as fallback) |
+| S5 | Bank views: each bank is traced at the CPU origin where it runs; large coverage gains on MMC1, MMC3, and AxROM | 8, 28b | S4 | High | Probe S5; fix or accept the 1943 regression |
+| S6 | Bank origins from known code and power-on vectors; cleaner output origin by quality score | 9, 41 | S2, S5 | Medium | Not probed |
+| S7 | Speculative bank exploration; fewer split instructions at guessed targets | 10, 28a | S5 | High | Not probed |
+| S8 | Bank switches through zero-page constants, carry flow, and stack saves | 11 | S4, S7 | High | Not probed |
+| S9 | RAM and pointer tracking across banked calls; parse order; faster joins | 7, 12, 30, 31 | S7, S8 | High | Not probed; Part 7 alone makes output worse |
+| S10 | Banked dispatch: indirect calls, split-table callers, RAM callbacks, inline and RTS tables in banked code, inferred-entry evidence | 14b, 15b, 16, 17, 29 | S3, S9 | High | Not probed |
+| S11 | Interleaved, stepped, and high-byte-first tables; ROM-table callbacks; ROM data pointers | 33 | S10 | Medium | Not probed |
+| S12 | New option `-emulate`; executed code stays code; execution evidence at CPU addresses; hints for mappers 71 and 79 | 18, 19, 26 (rest), 27 | S2, S6, S9 | High | Not probed |
+| S13 | Inline readers, complementary branch conditions, computed RTS targets | 32 | S10 | Medium | Not probed |
+| S14 | Caller RAM sources and value precision | 34 | S11, S13 | High | Not probed |
+| S15 | RAM interrupt handlers | 35 | S10, S14 | High | Not probed |
+| S16 | Module vectors and copied return code; GTROM control reads and Quattro roots in exploration | 36, 38b, 39b | S12, S14 | Medium | Not probed |
+| S17 | Inline-call continuation | 37 | S9, S13, S14 | Medium | Not probed |
+| S18 | Code copied to RAM: trampolines, RAM branches, ROM calls | 40 | S15 | Medium | Not probed |
+| S19 | Checkpoint work of 59827e1, after its regressions are fixed | 42 | S14-S18 | High | Hold |
+| S20 | Documentation and final audit | 21 | all | Low | - |
+
+Stages S1, S2, S3, and S4 have no dependency. They can merge in any order. S2 first is useful: it gives the measurement for all later stages. S4 option B adds the branch mapper model (Part 4) with no output change for the old mappers. Option A adapts the boards to the `main` model. Use option A only if Part 4 review blocks the stage, because S5 replaces the adapted code.
+
+Part to stage map. "a" is the part of a split part that the earlier stage takes. "b" is the rest.
+
+| Part | Stage | Part | Stage | Part | Stage |
+|------|-------|------|-------|------|-------|
+| 1 | S2 | 15a, 15b | S3, S10 | 29 | S10 |
+| 2 | S2 | 16 | S10 | 30 | S9 |
+| 3 | S1 | 17 | S10 | 31 | S9 |
+| 4 | S4 | 18 | S12 | 32 | S13 |
+| 5 | S4 | 19 | S12 | 33 | S11 |
+| 6 | S4 | 20 | S2 | 34 | S14 |
+| 7 | S9 | 21 | S20 | 35 | S15 |
+| 8 | S5 | 22 | S4 | 36 | S16 |
+| 9 | S6 | 23 | S4 | 37 | S17 |
+| 10 | S7 | 24 | S4 | 38a, 38b | S4, S16 |
+| 11 | S8 | 25 | S4 | 39a, 39b | S4, S16 |
+| 12 | S9 | 26 | S2 (quality files), S12 | 40 | S18 |
+| 13 | S3 | 27 | S12 | 41 | S6 |
+| 14a, 14b | S3, S10 | 28a, 28b | S7, S5 | 42 | S19 |
+
+Part dependencies (each part depends only on parts in its own stage or in an earlier stage):
 
 | Part | Behavior | Requires | Review risk |
 |------|----------|----------|-------------|
@@ -100,45 +195,104 @@ Each part depends only on parts with a lower number. The order table has no cycl
 | 10 | Speculative bank exploration | 8 | High |
 | 11 | Bank register state in the 6502 flow model | 8, 10, 5 | High |
 | 12 | RAM and pointer tracking in bank exploration | 10, 11, 7 | High |
-| 13 | Split indirect jump tables | 8 | Medium |
-| 14 | Inline call operands | 11, 13 | Medium |
-| 15 | RTS dispatch tables | 11, 13 | Medium |
-| 16 | Indirect calls, split-table callers, and RAM callbacks | 12, 13, 14, 15 | High |
+| 13 | Split indirect jump tables | - | Medium |
+| 14a | Inline call operands, static | - | Medium |
+| 14b | Inline call operands in bank exploration and code probes | 14a, 10, 11 | Medium |
+| 15a | RTS dispatch tables, static | - | Medium |
+| 15b | RTS targets from stack values in bank exploration | 15a, 11 | Medium |
+| 16 | Indirect calls, split-table callers, and RAM callbacks | 12, 13, 14b, 15b | High |
 | 17 | Find jump tables before function entries | 16 | Low |
 | 18 | Executed-code retention and operand labels | 10, 12 | High |
 | 19 | The `-emulate` option | 2, 9, 18 | Medium |
-| 20 | The `-quality` and `-quality-frames` options | 1, 2, 18 | Medium |
+| 20 | The `-quality` and `-quality-frames` options | 1, 2 | Medium |
 | 21 | Documentation and final audit | all | Low |
+| 22 | Mapper 180: inverted UNROM | 4, 5 | Low |
+| 23 | Mapper 71: Camerica and Fire Hawk | 4, 5 | Low |
+| 24 | Mapper 79: NINA-003 and NINA-006 | 4, 5 | Low |
+| 25 | Single PRG bank boards map at power-on | 4, 5, 24 | Low |
+| 26 | Execution evidence at CPU addresses and quality report extensions | 1, 2, 18, 19, 20 | Medium |
+| 27 | Emulator hints for mappers 71 and 79 | 2, 19, 23, 24, 26 | Low |
+| 28a | No instructions from stale branch references | 10 | Low |
+| 28b | Merged label split keeps overlapping records | 8 | Low |
+| 29 | Evidence for inferred entries | 10, 16 | Medium |
+| 30 | Bank-view parse order and speculative return checks | 10, 12 | Medium |
+| 31 | RAM join performance | 12 | Low |
+| 32 | Inline readers, branch conditions, and computed RTS targets | 11, 12, 14b, 15b, 23 | Medium |
+| 33 | Table dispatch extensions and ROM-table callbacks | 12, 13, 16, 24, 30 | Medium |
+| 34 | Caller RAM sources and value precision | 32, 33 | High |
+| 35 | RAM interrupt handlers | 12, 16, 32, 33, 34 | High |
+| 36 | Module vectors and copied return code | 16, 34 | Medium |
+| 37 | Inline-call continuation | 14b, 30, 32, 34 | Medium |
+| 38a | Mapper 111: GTROM model | 4, 5, 24 | Low |
+| 38b | GTROM control reads in bank exploration | 38a, 14b, 19, 36 | Medium |
+| 39a | Mapper 232: Quattro model | 4, 5 | Low |
+| 39b | Quattro root keys in bank exploration | 39a, 8, 36, 38b | Low |
+| 40 | Code copied to RAM | 35 | Medium |
+| 41 | Bank output origin by instruction quality | 1, 9 (and 26 if `merge_quality.go` needs it) | Medium |
+| 42 | Checkpoint 59827e1 | 34, 35, 36, 37 | High |
 
-Parts 1, 2, 3, and 4 have no dependency. They can merge in any order. Part 13 has no dependency in the file graph (`split_table.go` references only `m6502.go`). It follows Part 8 because its pipeline test uses the banked output. Check this at extraction.
+The previous plan had Part 20 require Part 18 and Parts 13, 14, and 15 require Parts 8 and 11. The S2 and S3 probes show that these requirements apply only to the hunks that use execution hints or bank exploration. Those hunks now belong to Parts 19, 14b, and 15b. Part 13 has no bank-exploration hunk.
 
 ## 5. How to use the file lists
 
 Each part has a table with three columns:
 
-- **File**: the path in the source commit. Every path exists there.
+- **File**: the path in the source commit. Every path exists in `099b6a9`.
 - **Change**: "New file" means that the part adds the whole file. "Hunks" means that the part takes only some hunks of a file. "Shared with parts" lists the other parts that take hunks of the same file.
 - **Source commits**: the commits that touch the file for this part. A commit can touch hunks of several parts. Read the patch.
 
-A new file can have hunks in later parts. The first part that owns the file adds its final text. Later parts add nothing if the first part already took the final text. If the first part cannot compile with the final text, take the version of the commit that matches the part.
+The file lists of Parts 1-21 come from the review at `7a69872`. Later commits add hunks to some of these files. Parts 22-42 own those hunks. The mixed-file table in section 7 lists all owners of each file at `099b6a9`.
 
-"Add on target" means that the row needs new work on the target. The source has no ready patch for it.
+A new file can have hunks in later parts. The first part that owns the file adds its text. Later parts add their hunks. If the first part cannot compile with the final text, take the version of the commit that matches the part.
+
+"Add on target" means that the row needs new work on the target. The source has no ready patch for it. The stages S2 and S3 need such work: a shim in `internal/disasm/executed.go` for S2, and tests that use mappers that `main` supports for S3.
 
 Read-only commands (the source commit is fixed):
 
 ```sh
-git diff 7551dcd..7a69872 -- <path>                  # all changes of one file
-git log --reverse --format="%h %s" 7551dcd..7a69872 -- <path>   # commits that touch the file
-git show <commit> -- <path>                                # one commit, one file
-git show 7a69872:<path>                                   # final text of a file
-git diff --stat 7551dcd..7a69872                                # file and line counts
+git diff 7551dcd..099b6a9 -- <path>                             # all changes of one file
+git log --reverse --format="%h %s" 7551dcd..099b6a9 -- <path>   # commits that touch the file
+git show <commit> -- <path>                                     # one commit, one file
+git show 099b6a9:<path>                                         # final text of a file
+git diff --stat 7551dcd..099b6a9                                # file and line counts
 ```
+
+### Helpers of the refactor commit
+
+Commit `099b6a9` replaced repeated code with shared helpers in many files. A helper is often defined in one part and called by hunks of several parts. Use these rules:
+
+- The first stage whose hunks call a helper adds the helper (Add on target). Later stages reuse it.
+- A helper in a file that the branch adds goes with the part that adds that file.
+- A helper in a file of `main` goes with the first stage that calls it. The table below lists these helpers.
+- Do not change the code of `main` only to call a new helper. Change a line of `main` only when a stage also changes that line for its own behavior.
+
+| File (exists on `main`) | Helpers that `099b6a9` adds |
+|-------------------------|-----------------------------|
+| `internal/arch/m6502/m6502.go` | The opcode constants (`opcodeLdaImmediate` and others), `absoluteStoreOffset`, `isEvidencedOpcode`, `relativeBranchTarget` |
+| `internal/arch/m6502/banking.go` | `entryKind`, `knownCode`, `hintedCode`, `returnSite.callAddress`, `stopAt` |
+| `internal/arch/m6502/banking_cpu.go` | `knownByte.possibleValues` |
+| `internal/disasm/banks.go` | `requeueEntry`, `parsedEntryTypes` |
+| `internal/mapper/layout.go` | `Snapshot.withUnknownRegisters`, `Snapshot.keepRegisters`, `Snapshot.withKnownRegisters`, `resolveRegister` |
+| `internal/mapper/mmc1.go`, `internal/mapper/mmc3.go` | `mmc1BankSize`, `mmc3BankSize`, the function `mmc3DataTarget` |
+| `internal/mapper/model.go` | `minPRGSize`, `checkPRGSize`, `checkSubmapper`, `submapper` |
+| `internal/mapper/simple.go` | `upperRegister`, `simpleModel.fixedWindows`, the fields `registerMask` and `registerBase` (they replace `registerStart`) |
+| `internal/mapper/trace.go` | `mappingWindowSize` |
+| `internal/vars/vars.go` | `memoryAccess` |
+| `internal/disasm/banks_test.go` | `newBankedCartridge`, `newNROMCartridge`, `newTestViewAnalysis`, `mmc2Mapper` |
+| `internal/disasm/disasm_test.go` | `newNESTestProgram` |
+| `internal/mapper/mapper_test.go` | `newTestMapper` |
+
+Other helpers of `099b6a9` are in files that the branch adds, for example `samePageNext` and `samePagePrevious` in `banking_memory.go`, `isStackRAM` in `banking_stack.go`, `branchTarget` in `banking_branch.go`, `precedingInstructions` and `callbackRAMPointer` in `callback.go`, and `readSplitTableEntry`, `contiguousCode`, and `directStore` in `split_table.go`. Use `git grep -n '^func <name>' 099b6a9` to find the file of a helper.
 
 ## 6. Parts
 
-### Phase 1: Independent additions
+### Parts from the review of 2026-10-24
+
+The file lists of these parts come from source `7a69872`. Later hunks in the same files belong to Parts 22-42.
 
 #### Part 1: Quality measurement library
+
+Stage: S2.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -152,7 +306,7 @@ git diff --stat 7551dcd..7a69872                                # file and line 
 | `internal/quality/views.go` | New file: CodeView identifies a traced start at one CPU address | 6c373a4 |
 | `internal/quality/indirect_test.go`<br>`internal/quality/quality_test.go`<br>`internal/quality/review_test.go`<br>`internal/quality/sample_test.go`<br>`internal/quality/views_test.go` | New test files | 6c373a4, 39c8daa, bf0a4f3, d81ad58, 664c2b3, 2f79ee2, 5a99529 |
 
-Add the package `internal/quality`. It counts suspicious instructions: BRK, decimal mode, unofficial opcodes, hardware accesses that no register allows, ROM writes, bad branch targets, and code written as data. It scans data for possible missed code. It measures coverage against an execution sample and compares two measurements. The package imports only `program`. It has no flags and no caller. Do not add the CLI here. Part 20 adds the CLI.
+Add the package `internal/quality`. It counts suspicious instructions: BRK, decimal mode, unofficial opcodes, hardware accesses that no register allows, ROM writes, bad branch targets, and code written as data. It scans data for possible missed code. It measures coverage against an execution sample and compares two measurements. Stage S2 merges this part with Parts 2 and 20, so the package has a caller. Take the final `internal/quality` package of the source, including the files of Parts 26 and 41. At `099b6a9` the package also imports `internal/mapper` for `InstructionLocation` and `HasExpansionRegister`. Take `internal/mapper/instruction_location.go`, `internal/mapper/expansion.go`, and the GTROM register constants in the same stage (Add on target: the GTROM constants come from `gtrom.go` of Part 38a).
 
 **Focused check.**
 
@@ -161,9 +315,11 @@ go vet ./internal/quality
 go test ./internal/quality
 ```
 
-**Exit condition.** The package builds and its tests pass. No file outside `internal/quality` changes. No other package imports it.
+**Exit condition.** The package builds and its tests pass in the S2 candidate. Only the S2 pipeline code imports it.
 
 #### Part 2: Emulation recorder and nesgoemu dependency
+
+Stage: S2.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -172,7 +328,7 @@ go test ./internal/quality
 | `internal/emulation/emulation.go` | New file: Package emulation runs a NES program in an emulator and records where its code starts in each PRG mapping | 39c8daa, 0659a98, d81ad58 |
 | `internal/emulation/emulation_test.go` | New test files | 39c8daa, 0659a98, c1f70de, 2dcfde3, d81ad58 |
 
-Add the package `internal/emulation`. It runs a NES program in `nesgoemu` for a number of frames with four input scripts. It records the executed opcodes, the executed operands, and the CPU windows where each run changed the PRG mapping. Add the `nesgoemu` requirement to `go.mod`. The source branch pins `v0.0.0-20261024064131-418c961e69b9` and has no `replace` line. Commit 39c8daa added a local `replace` line and commit 0659a98 removed it. Do not copy the `go.mod` hunk of 39c8daa.
+Add the package `internal/emulation`. It runs a NES program in `nesgoemu` for a number of frames with four input scripts. It records the executed opcodes, the executed operands, and the CPU windows where each run changed the PRG mapping. Add the `nesgoemu` requirement to `go.mod`. At `099b6a9` the pin is `v0.0.0-20261027004052-fd5bc4174b48`. Take this final pin in S2. The source has no `replace` line. Commit 39c8daa added a local `replace` line and commit 0659a98 removed it. Do not copy the `go.mod` hunk of 39c8daa. Take the final `internal/emulation` package, including the operand views of Part 26. At `099b6a9` the operand view code is in `emulation.go` (`withoutCode`).
 
 **Focused check.**
 
@@ -181,9 +337,11 @@ go mod tidy && git diff --exit-code go.mod go.sum   # compare with the source fi
 go test ./internal/emulation
 ```
 
-**Exit condition.** The package tests pass. `go.mod` has the pinned requirement and no `replace` line. `go.sum` has the two added lines. No other package imports `emulation` yet.
+**Exit condition.** The package tests pass. `go.mod` has the pinned requirement and no `replace` line. `go.sum` matches the source. Only the S2 pipeline code imports `emulation`.
 
 #### Part 3: Stop tracing at KIL opcodes
+
+Stage: S1.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -201,9 +359,9 @@ go test ./internal/disasm -run '^(TestDisasmStopsAtKIL)$'
 
 **Exit condition.** The new test fails on the target without the fix and passes with it. No other behavior changes.
 
-### Phase 2: Mapper models
-
 #### Part 4: Mapper register-state model
+
+Stage: S4.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -216,8 +374,9 @@ go test ./internal/disasm -run '^(TestDisasmStopsAtKIL)$'
 | `internal/mapper/simple.go` | Hunks (shared with parts 5) | 39c8daa, e17fe95, ace467a |
 | `internal/mapper/bank_dependencies_test.go`<br>`internal/mapper/resolve_test.go`<br>`internal/mapper/windows_test.go` | New test files | ace467a, 7e63dce, e17fe95 |
 | `internal/mapper/mmc_test.go` | Test hunks for this part | 39c8daa |
+| `internal/mapper/mapper_test.go` | The `newTestMapper` helper | 099b6a9 |
 
-Extend the `mapper` package so that a register can be unknown, inherited from the caller, bound to the value of one caller, or guessed. Add power-on state, state joins (`Widen`), `Inherit`, `Compose`, `Bind`, `ResolveState`, `ResolveGuess`, `ResolveBound`, `CommonState`, and read-dependency queries. Change the model interface to return `windowSet` values and to report bank registers, write reads, and read registers. This removes allocations from ROM reads. Map windows that unknown registers select to a void bank, so that references to them print as numbers. Change only the mapper package. Do not remove `Trace` here. Part 8 removes it.
+Extend the `mapper` package so that a register can be unknown, inherited from the caller, bound to the value of one caller, or guessed. Add power-on state, state joins (`Widen`), `Inherit`, `Compose`, `Bind`, `ResolveState`, `ResolveGuess`, `ResolveBound`, `CommonState`, and read-dependency queries. Change the model interface to return `windowSet` values and to report bank registers, write reads, and read registers. This removes allocations from ROM reads. Map windows that unknown registers select to a void bank, so that references to them print as numbers. Change only the mapper package. Do not remove `Trace` here. Part 8 removes it. The S4 option B probe showed that this part does not change the output of the old mappers: `main` explores only known seeds, so unknown and void banks do not occur. Stage S4 takes this part with the new boards, because the boards are the visible improvement.
 
 **Focused check.**
 
@@ -229,6 +388,8 @@ go test ./internal/mapper -run '^(TestReadDependenciesMatchBankEnumeration|TestR
 **Exit condition.** The whole module builds. Existing tests of the target pass unchanged. The new mapper tests pass. No package outside `internal/mapper` and `internal/offset` changes.
 
 #### Part 5: Boards with a PRG latch: mappers 11, 30, 34, and 66
+
+Stage: S4.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -255,6 +416,8 @@ go test ./internal/mapper
 
 #### Part 6: MMC2 and MMC4: mappers 9 and 10
 
+Stage: S4.
+
 | File | Change | Source commits |
 |------|--------|----------------|
 | `docs/mappers.md` | Hunks (shared with parts 5, 11, 12, 13, 14, 15, 16, 18) | 659682a |
@@ -275,6 +438,8 @@ go test ./internal/mapper -run '^(TestMMC2AndMMC4Mappings|TestMMC2AndMMC4Writes|
 
 #### Part 7: Cartridge RAM model
 
+Stage: S9.
+
 | File | Change | Source commits |
 |------|--------|----------------|
 | `internal/mapper/layout.go` | Hunks (shared with parts 4, 5, 8, 10, 11) | 8cbae76, 8ea317f |
@@ -288,18 +453,20 @@ go test ./internal/mapper -run '^(TestMMC2AndMMC4Mappings|TestMMC2AndMMC4Writes|
 
 Add `Mapper.RAM`, which reports a physical RAM offset and the read and write permission for a CPU address. Internal RAM uses offsets $0000-$07FF. One unbanked cartridge RAM chip of up to 8 KiB follows. MMC1 and MMC3 RAM enable and protect registers set the permission. Add `GuessRAMModes`, `RAMModes`, `UnknownRAMModes`, and `WithRAMModes`. Add the SNROM flag to `mmc1`. The NINA model keeps RAM at $7FFD-$7FFF.
 
+**Stage note.** A probe of 2026-10-27 showed that this part changes MMC1 and MMC3 output on the `main` engine. `$A001` writes become register writes. The MMC1 output of "720 Degrees" becomes worse. Merge this part in S9 together with Part 12, which uses the RAM permissions. Keep the RAM hunks out of the S4 candidate.
+
 **Focused check.**
 
 ```sh
 go build ./...
-go test ./internal/mapper -run '^(TestRAMPermissions|TestMMC1RAMEnableDoesNotChangePRGBank|TestSNROMRAMEnableUsesCHRRegisters|TestCartridgeRAMSizeAndMirrors)$'
+go test ./internal/mapper -run '^(TestRAMPermissions|TestMMC1RAMEnableDoesNotChangePRGBank|TestSNROMRAMEnableUsesCHRRegisters|TestCartridgeRAMSize|TestCartridgeRAMMirrors)$'
 ```
 
 **Exit condition.** The new RAM tests pass. `ram_modes_test.go` uses view types, so Part 8 owns it. The whole module builds.
 
-### Phase 3: Bank views
-
 #### Part 8: Bank-view exploration contract
+
+Stage: S5.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -322,6 +489,8 @@ go test ./internal/mapper -run '^(TestRAMPermissions|TestMMC1RAMEnableDoesNotCha
 
 Replace `mapper.Trace` with views. A view is the code of one physical bank at one CPU origin. The exploration returns `Views` and `Stops`. A view maps another CPU window only when all explored states agree on it. The mapper adds `ViewKey`, `ApplyViewCodeDataLog`, `Mapping.Physical`, `Mapping.Mapped`, and `Mapping.Changed`. `Arch6502.ExploreMappings` returns views, and `Arch6502.NewTrace` marks the new analysis as a view analysis (`exploredEntries`). `disasm/banks.go` analyzes each view and `merge.go` merges the views into one program. Calls that return into another bank stop the old continuation. `vars` skips references to unmapped addresses (`IsMapped`). This part changes the output of existing cases. Three expectations in `internal/pipeline/banks_test.go` change: (1) a `jsr` in a fixed bank whose target differs per mapping stays code with a CPU address operand, where the test on `main` expects `CodeAsData`; (2) MMC3 bank registers are undefined at power-on, so the boundary jump-table cartridge sets them first; (3) an MMC1 bank keeps the origin where its code runs. Review these three hunks with care. Do not add emulation hints, origin selection, or speculative exploration here.
 
+**Stage note.** The S5 probe (39c8daa without emulation) built and passed the tests. Its quality measurement (section 1) shows large coverage gains on MMC1, MMC3, and AxROM. The UNROM ROM "1943" fell from 98.0% to 68.3%. Find the cause before the stage merges. Fix it, or record the user's acceptance in the progress record.
+
 **Pipeline tests added here (Add on target).** `internal/pipeline/mmc2_test.go`, `colordreams_test.go`, and `unrom512_test.go` come from commits of Parts 5 and 6, and they run the full exploration. Run each on the candidate. If one fails, move it to the first later part where it passes.
 
 **Focused check.**
@@ -335,9 +504,11 @@ go test ./internal/pipeline -run '^(TestColorDreamsBankSwitchOutput|TestColorDre
 
 Run the full `./internal/pipeline` tests. They exercise the output of every assembler.
 
-**Exit condition.** The module builds. `go test ./...` passes on the target with the three changed expectations. The reassembly checks of the pipeline tests pass.
+**Exit condition.** The module builds. `make test` passes on the target with the three changed expectations. The reassembly checks of the pipeline tests pass.
 
 #### Part 9: Bank origin selection
+
+Stage: S6.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -362,6 +533,8 @@ go test ./internal/arch/m6502 ./internal/disasm ./internal/mapper ./internal/pip
 **Exit condition.** The module builds. The origin tests in `banking_test.go`, `mmc_test.go`, and `merge_test.go` pass. The MMC1 mode-change output keeps its origin.
 
 #### Part 10: Speculative bank exploration
+
+Stage: S7.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -399,9 +572,9 @@ go test ./internal/pipeline -run '^(TestGuessedReturnDoesNotSplitInstruction|Tes
 
 **Exit condition.** The module builds. The speculative flow tests pass. Output of banked ROMs reassembles in the pipeline tests.
 
-### Phase 4: 6502 flow model
-
 #### Part 11: Bank register state in the 6502 flow model
+
+Stage: S8.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -434,6 +607,8 @@ go test ./internal/pipeline -run '^(TestUnexploredOperandBranchRoundTrip|TestGxR
 **Exit condition.** The module builds. The carry, stack, inherit, and zero-page tests pass. The GxROM pipeline test passes.
 
 #### Part 12: RAM and pointer tracking in bank exploration
+
+Stage: S9.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -483,9 +658,9 @@ Run `go test ./internal/arch/m6502 ./internal/disasm ./internal/pipeline` once f
 
 **Exit condition.** The module builds. All tests of the listed files pass. The part adds no unused code that `golangci-lint` rejects.
 
-### Phase 5: Dispatch discovery
-
 #### Part 13: Split indirect jump tables
+
+Stage: S3.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -494,7 +669,7 @@ Run `go test ./internal/arch/m6502 ./internal/disasm ./internal/pipeline` once f
 | `internal/arch/m6502/split_table.go` | New file: followSplitJumpTable recognizes two indexed loads that write the pointer of an indirect jump | 78ad449 |
 | `internal/arch/m6502/split_table_test.go`<br>`internal/disasm/split_table_test.go`<br>`internal/pipeline/split_table_test.go` | New test files | 78ad449 |
 
-Follow an indirect `JMP` that reads its target from two arrays: one for low bytes and one for high bytes. Both indexed loads must use the same index register. The distance between the arrays limits the scan to 256 entries. The arrays stay byte data in the output.
+The S3 probe showed that this part works on `main` without bank views. Its tests use mapper 9. Change them to a mapper that `main` supports (Add on target), and add an NROM pipeline test. Follow an indirect `JMP` that reads its target from two arrays: one for low bytes and one for high bytes. Both indexed loads must use the same index register. The distance between the arrays limits the scan to 256 entries. The arrays stay byte data in the output.
 
 **Focused check.**
 
@@ -509,6 +684,8 @@ go test ./internal/pipeline -run '^(TestSplitJumpTableOutput)$'
 
 #### Part 14: Inline call operands
 
+Stage: S3 (14a), S10 (14b).
+
 | File | Change | Source commits |
 |------|--------|----------------|
 | `docs/mappers.md` | Hunks (shared with parts 5, 6, 11, 12, 13, 15, 16, 18) | bd0fbf4, e92923a |
@@ -519,6 +696,8 @@ go test ./internal/pipeline -run '^(TestSplitJumpTableOutput)$'
 | `internal/jumpengine/jumpengine.go` | Hunks | bd0fbf4 |
 | `internal/arch/m6502/inline_call_test.go`<br>`internal/arch/m6502/plausible_inline_test.go`<br>`internal/disasm/jumpengine_test.go`<br>`internal/pipeline/inline_call_test.go` | New test files | bd0fbf4, 10ac520, c242145, e92923a, cc36663 |
 | `internal/disasm/disasm_test.go` | Test hunks for this part | bd0fbf4 |
+
+**Split for staging.** Part 14a (S3) takes `inline_call.go`, the `internal/jumpengine` hunks, the `internal/arch/m6502/jumpengine.go` hunk, and the static tests. Part 14b (S10) takes the `banking.go` hunks, `banking_probe.go`, and `plausible_inline_test.go`. The S3 probe showed that 14a works on `main`. Change its tests to mappers that `main` supports (Add on target).
 
 Tell inline call operands from jump tables. An indirect jump alone does not identify an inline table. A short dispatcher must remove the return address first. In `internal/jumpengine`, add the `inline` argument of `AddJumpEngine`, add `HandleInlineCallers`, and let `GetFunctionTableReference` report whether it found a table. Recognize helpers that pull the return address, add two or three bytes, and push it back. Code continues after the operands. Add the inline dispatcher check to the code probe of bank guesses.
 
@@ -535,6 +714,8 @@ go test ./internal/pipeline -run '^(TestInlineCallOutput|TestInlineBankOperandOu
 
 #### Part 15: RTS dispatch tables
 
+Stage: S3 (15a), S10 (15b).
+
 | File | Change | Source commits |
 |------|--------|----------------|
 | `docs/mappers.md` | Hunks (shared with parts 5, 6, 11, 12, 13, 14, 16, 18) | a51843f, 2646647 |
@@ -545,6 +726,8 @@ go test ./internal/pipeline -run '^(TestInlineCallOutput|TestInlineBankOperandOu
 | `internal/arch/m6502/rts_table.go` | New file: followRTSContinuation follows a return address pushed before the table target | a51843f, 2646647 |
 | `internal/arch/m6502/rts_table_test.go`<br>`internal/disasm/rts_continuation_test.go`<br>`internal/pipeline/rts_table_test.go` | New test files | a51843f, 2646647 |
 | `internal/arch/m6502/banking_stack_test.go` | Test hunks for this part | a51843f |
+
+**Split for staging.** Part 15a (S3) takes `rts_table.go`, the `jumpengine.go` and `m6502.go` hunks, and the static tests. The `jumpengine.go` hunk splits the function into `checkForJumpEngineExit` and `checkForIndirectJumpEngine`. Part 15b (S10) takes the `banking.go` and `banking_stack.go` hunks and the `banking_stack_test.go` hunks. The S3 probe showed that 15a works on `main`. Change its tests to mappers 2 and 7 (Add on target), and add an NROM pipeline test.
 
 Follow an RTS dispatcher that pushes a high byte and a low byte and executes `RTS`. Support separate byte arrays and interleaved words, and add one to each stored address. Use known local stack values for RTS targets during mapping exploration. Follow stacked RTS table continuations.
 
@@ -560,6 +743,8 @@ go test ./internal/pipeline -run '^(TestRTSJumpTableOutput|TestRTSInterleavedTab
 **Exit condition.** The module builds. The RTS table tests pass. The output reassembles.
 
 #### Part 16: Indirect calls, split-table callers, and RAM callbacks
+
+Stage: S10.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -594,6 +779,8 @@ go test ./internal/disasm -run '^(TestInterruptCallbackStoredByMain|TestStaticLi
 
 #### Part 17: Find jump tables before function entries
 
+Stage: S10.
+
 | File | Change | Source commits |
 |------|--------|----------------|
 | `internal/arch/m6502/jumpengine.go` | Hunks (shared with parts 13, 14, 15, 16) | 3d250fc |
@@ -613,9 +800,9 @@ go test ./internal/arch/m6502 -run '^(TestBackwardJumpTableRequiresRAMPointer|Te
 
 **Exit condition.** The module builds. The context tests pass.
 
-### Phase 6: Options and output integration
-
 #### Part 18: Executed-code retention and operand labels
+
+Stage: S12.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -644,11 +831,15 @@ go test ./internal/pipeline -run '^(TestImportedOperandLabelOutput)$'
 
 #### Part 19: The `-emulate` option
 
+Stage: S12.
+
 | File | Change | Source commits |
 |------|--------|----------------|
 | `docs/options.md` | Hunks (shared with parts 20) | 39c8daa |
 | `internal/cli/cli.go` | Hunks | 39c8daa |
 | `internal/options/options.go` | Hunks (shared with parts 20) | 39c8daa |
+
+Stage S12 takes this part together with Parts 18, 26, and 27. Add the `hinted` subtest of `TestQualityExecutionSample` and `TestProtectedOperandBranchRoundTrip` here, because they need `-emulate`. Remove the S2 shim in `internal/disasm/executed.go` in the same stage.
 
 Add the option `-emulate <frames>`. The disassembler runs the emulator before the bank exploration. It passes the executed code starts as hints (`ExplorationHints.Emulated`) and prefers emulated bank origins. The option documentation in `docs/options.md` lists the supported mappers. Also take these hunks from `internal/disasm/banks.go` (`emulationHints`, `emulationTimeout`) and from `internal/mapper/trace.go` (the `Emulated` field of `ExplorationHints`) with their uses in `view.go` and `banking.go`. The source commits are 39c8daa, c225ff8, and 0659a98. The generated file list cannot separate these hunks from Part 8.
 
@@ -664,6 +855,8 @@ go test ./internal/arch/m6502 ./internal/disasm ./internal/mapper ./internal/pip
 
 #### Part 20: The `-quality` and `-quality-frames` options
 
+Stage: S2.
+
 | File | Change | Source commits |
 |------|--------|----------------|
 | `docs/options.md` | Hunks (shared with parts 19) | bf0a4f3, d81ad58, 664c2b3, 2f79ee2, 5a99529, 6c373a4 |
@@ -672,20 +865,23 @@ go test ./internal/arch/m6502 ./internal/disasm ./internal/mapper ./internal/pip
 | `internal/pipeline/quality.go` | New file | bf0a4f3 |
 | `internal/pipeline/quality_test.go` | New test files | bf0a4f3, 0044aba |
 
+Stage S2 takes this part. Leave the `Emulate` and `EmulateFrames` lines of `internal/options/options.go` for Part 19. Leave the `hinted` subtest of `TestQualityExecutionSample` and `TestProtectedOperandBranchRoundTrip` for S12. `internal/cli` needs no change, because the flags come from the struct tags. Add on target: a 25-line `internal/disasm/executed.go` shim. Its `ExecutedCode`, `ExecutedViews`, and `ExecutedOperandViews` return nil, and `HasExecutionHints` reports whether a Code/Data Log is set.
+
 Add the options `-quality` and `-quality-frames <frames>`. The pipeline writes the quality report to stderr. With `-quality-frames`, the pipeline runs the emulator for the sample and does not add hints to the analysis. The option fails for a non-NES system and for `-binary`.
 
 **Focused check.**
 
 ```sh
 go build ./...
-go test ./internal/pipeline -run '^(TestQualityExecutionSample|TestQualitySamplingRequiresNESCartridge|TestProtectedOperandBranchRoundTrip)$'
+go test ./internal/quality ./internal/emulation
+go test ./internal/pipeline -run '^(TestQualityExecutionSample|TestQualitySamplingRequiresNESCartridge)$'   # without the hinted subtest
 ```
 
 **Exit condition.** The module builds. The pipeline quality tests pass. `-quality-frames` with `-binary` returns an error.
 
-### Phase 7: Documentation and audit
-
 #### Part 21: Documentation and final audit
+
+Stage: S20.
 
 Make the user documentation match the code. See "Documentation faults to fix" below. Then compare the merged target with the source commit.
 
@@ -693,98 +889,863 @@ Make the user documentation match the code. See "Documentation faults to fix" be
 
 | Fault | Evidence | Status |
 |-------|----------|--------|
-| `docs/mappers.md` said the pinned emulator has no mapper 34 hints. | Commit 92ac6f9 and the directory `mapperdb/bnrom` in the pinned module. | Fixed in the working tree after the review date. The new test `TestRunRecordsBNROMBankChange` passes. It covers BNROM only. NINA-001 emulation is not tested. |
-| `docs/options.md` listed the emulator mappers without 34 and 66. | The pinned catalog has `gxrom` and `bnrom`. `TestRunRecordsGxROMBankChange` exists. | Fixed in the working tree after the review date. |
+| `docs/mappers.md` said the pinned emulator has no mapper 34 hints. | Commit 92ac6f9 and the directory `mapperdb/bnrom` in the pinned module. | Fixed in the working tree after the review date. The new test `TestRunRecordsBNROMBankChange` passes (at `099b6a9` it is the BNROM row of `TestRunRecordsLatchBankChange`). It covers BNROM only. NINA-001 emulation is not tested. |
+| `docs/options.md` listed the emulator mappers without 34 and 66. | The pinned catalog has `gxrom` and `bnrom`. `TestRunRecordsGxROMBankChange` exists (at `099b6a9` it is the GxROM row of `TestRunRecordsLatchBankChange`). | Fixed in the working tree after the review date. |
 
-These three edits (`docs/mappers.md`, `docs/options.md`, `internal/emulation/emulation_test.go`) are uncommitted. They are not in source commit `7a69872`. Commit them on the branch before extraction, or add them to Parts 2, 19, and 21.
+Commit `6e7f614` committed these three edits. They are in the source now.
+
+| Fault (2026-10-27) | Evidence | Status |
+|-------|----------|--------|
+| `docs/options.md` lists the emulator mappers without 79. | The pinned catalog has `mapperdb/nina003`. Commit 88ba32e added `TestRunRecordsNINA003BankChanges`. | Open |
+| `docs/mappers.md` has no row for mapper 232 (Quattro). | `internal/mapper/model.go` maps 232 to `quattroLayout`. | Open |
+| `docs/mappers.md` says "Mapper 232 outer banks require a separate model". | Commit ed87e02 added that model. | Open |
 
 **Focused check.**
 
 ```sh
 git diff --check
-git diff 7a69872 <target-after-part-20> --stat   # expect only the documentation fixes
+git diff <fixed-source> <target-after-S19> --stat   # expect only the documentation fixes
 make build-all test lint
 ```
 
-**Exit condition.** The final tree equals the source commit except for the listed documentation fixes.
+**Exit condition.** The final tree equals the fixed source commit except for the listed documentation fixes and the held work of S19. The planning documents are removed.
+
+### Parts from the update of 2026-10-27
+
+The file lists of these parts come from the commits `7a69872..b9f18ac`. The refactor commit `099b6a9` changes hunks in many of these files. Section 5 tells how to extract its helpers. The focused checks use the test names of `099b6a9`.
+
+#### Part 22: Mapper 180: inverted UNROM
+
+Stage: S4. Requires parts: 4, 5. Source commits: 74740f3.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `docs/mappers.md` | Hunks | 74740f3 |
+| `internal/mapper/model.go` | Hunks | 74740f3 |
+| `internal/mapper/simple.go` | Hunks | 74740f3 |
+| `internal/mapper/inverted_unrom_test.go`<br>`internal/pipeline/inverted_unrom_test.go` | New test files | 74740f3 |
+
+Add the PRG model for mapper 180. The first 16 KiB stay fixed at `$8000`. Writes select the 16 KiB bank at `$C000` with AND bus conflicts. The upper bank is unknown at power-on. The pinned emulator has a catalog entry for mapper 180, so Part 19 also gives hints for it.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/mapper -run '^(TestInvertedUNROMKeepsFirstBankFixed|TestInvertedUNROMBusConflictsAndInputs|TestInvertedUNROMRejectsUnsupportedBoards)$'
+go test -count=1 ./internal/pipeline -run '^(TestInvertedUNROMBankOutput)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 23: Mapper 71: Camerica and Fire Hawk
+
+Stage: S4. Requires parts: 4, 5. Source commits: 344eff0.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `docs/mappers.md` | Hunks | 344eff0 |
+| `internal/mapper/camerica.go` | New file | 344eff0 |
+| `internal/mapper/model.go` | Hunks | 344eff0 |
+| `internal/mapper/camerica_test.go`<br>`internal/pipeline/camerica_test.go` | New test files | 344eff0 |
+
+Add the Camerica PRG model (mapper 71). NES 2.0 submapper 1 selects the Fire Hawk board. Writes below `$C000` do not change PRG. The model rejects other submappers and unsupported PRG sizes.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/mapper -run '^(TestCamericaBankWritesKeepLastBankFixed|TestCamericaHasNoBusConflicts|TestCamericaFireHawkBoard|TestCamericaRejectsUnsupportedBoards)$'
+go test -count=1 ./internal/pipeline -run '^(TestCamericaBankOutput|TestCamericaEmulationOutput)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 24: Mapper 79: NINA-003 and NINA-006
+
+Stage: S4. Requires parts: 4, 5. Source commits: 2d3311e.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `docs/mappers.md` | Hunks | 2d3311e |
+| `internal/mapper/model.go` | Hunks | 2d3311e |
+| `internal/mapper/nina003.go` | New file | 2d3311e |
+| `internal/mapper/nina003_test.go`<br>`internal/pipeline/nina003_test.go` | New test files | 2d3311e |
+
+Add the PRG model for mapper 79. Bit 3 of writes to the ports that match `$4100` under mask `$E100` selects a 32 KiB bank. The board has no bus conflicts.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/mapper -run '^(TestNINA003RegisterDecoding|TestNINA003BankBits|TestNINA003RejectsUnsupportedLayout)$'
+go test -count=1 ./internal/pipeline -run '^(TestNINA003BankSwitchOutput)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 25: Single PRG bank boards map at power-on
+
+Stage: S4. Requires parts: 4, 5, 24. Source commits: 72873f0.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `internal/mapper/simple.go` | Hunks | 72873f0 |
+| `internal/mapper/single_bank_test.go` | New test files | 72873f0 |
+
+A board with only one PRG bank gets one fixed mapping at power-on. Such a cartridge then uses the unbanked analysis, like NROM. The test uses mapper 79. If Part 24 is not on the target, change the test to another board.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/mapper -run '^(TestSinglePRGBankMapsBeforeControlWrite|TestMultiplePRGBanksNeedAControlWrite)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 26: Execution evidence at CPU addresses and quality report extensions
+
+Stage: S12 (quality files in S2). Requires parts: 1, 2, 18, 19, 20. Source commits: 3a84c43, 556d969, c3035b9, 97afbdc, b082c34, e7bb76e.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `docs/options.md` | Hunks | 97afbdc, 3a84c43, 556d969, e7bb76e, b082c34 |
+| `internal/disasm/banks.go` | Hunks | 3a84c43, c3035b9 |
+| `internal/disasm/executed.go` | Hunks | 3a84c43, 556d969, c3035b9 |
+| `internal/emulation/emulation.go` | Hunks (at `099b6a9` also the operand view code of the deleted `operand_views.go`) | 3a84c43, c3035b9, 099b6a9 |
+| `internal/jumpengine/jumpengine.go` | Hunks | e7bb76e |
+| `internal/mapper/instruction_location.go` | New file | 3a84c43 |
+| `internal/pipeline/quality.go` | Hunks | 3a84c43, c3035b9 |
+| `internal/quality/compare.go` | Hunks | 97afbdc, 3a84c43, b082c34, c3035b9 |
+| `internal/quality/executed_views.go` | New file | 3a84c43, c3035b9 |
+| `internal/quality/operand_views.go` | New file | c3035b9 |
+| `internal/quality/output_issues.go` | New file | b082c34 |
+| `internal/quality/sample.go` | Hunks | 3a84c43, b082c34, c3035b9 |
+| `internal/emulation/operand_views_test.go`<br>`internal/jumpengine/executed_test.go`<br>`internal/mapper/instruction_location_test.go`<br>`internal/pipeline/executed_table_test.go`<br>`internal/quality/compare_overlap_test.go`<br>`internal/quality/executed_views_test.go`<br>`internal/quality/operand_views_test.go`<br>`internal/quality/output_issues_test.go` | New test files | 3a84c43, 97afbdc, b082c34, c3035b9, e7bb76e |
+| `internal/disasm/executed_test.go`<br>`internal/emulation/emulation_test.go`<br>`internal/pipeline/quality_test.go` | Test hunks for this part | 3a84c43, 556d969, c3035b9 |
+
+Execution samples record the CPU address of each executed opcode and operand. The quality report measures decoded, raw, and missing CPU views, operand conflicts, raw overlaps, and the output at lost sample locations. Executed-opcode priority applies only at the recorded CPU address. A jump-engine table stops at an executed opcode. Stage S2 takes the final `internal/quality` files of this part. Stage S12 takes the `internal/disasm`, `internal/emulation`, and `internal/jumpengine` hunks.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/emulation -run '^(TestRunKeepsOperandAtAnotherCPUAddress|TestMergeOperandViewsUsesAllExecutedCPUAddresses|TestOperandViewsUseMappedBytesAcrossWindows)$'
+go test -count=1 ./internal/jumpengine -run '^(TestTableEntryStopsAtExecutedCode)$'
+go test -count=1 ./internal/mapper -run '^(TestInstructionLocationOrder)$'
+go test -count=1 ./internal/pipeline -run '^(TestExecutedCodeEndsInferredTable)$'
+go test -count=1 ./internal/quality -run '^(TestCompareReviewsRawOverlapChanges|TestCompareRawOverlapsNormalizesWithoutMutation|TestMeasureRequiresExecutedCPUAddress|TestMeasureKeepsRawExecutedView|TestCompareDetectsExecutedViewLoss|TestCompareDetectsRawExecutedViewLoss|TestCompareRequiresSameExecutedViews|TestExecutedViewsPreservePhysicalBanks|TestWriteExecutedViewsReturnsErrors|TestOperandConflictsKeepExecutedCPUAddress|TestOperandViewSurvivesOpcodeAtAnotherAlias|TestOperandViewsKeepOverlappingCode|TestCompareRequiresSameOperandViews|TestWriteOperandViewsReturnsEvidenceAndErrors|TestOutputIssuesDescribeOwningRecords|TestOutputIssuesRequireTheExecutedView|TestOutputIssuesKeepPhysicalOnlySamplesSeparate|TestOutputIssuesDoNotExtendRecordsAcrossBanks|TestOutputIssuesBoundBytesAtTheSampledStart|TestCompareKeepsOutputEvidenceForEachLoss|TestCompareExplainsAViewLossWhenAnAliasStillDecodes|TestWriteOutputIssuesBoundsExamplesAndReturnsErrors)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 27: Emulator hints for mappers 71 and 79
+
+Stage: S12. Requires parts: 2, 19, 23, 24, 26. Source commits: eb1af37, 88ba32e.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `docs/mappers.md` | Hunks | eb1af37 |
+| `docs/options.md` | Hunks | eb1af37 |
+| `go.mod` | Hunks | eb1af37, 88ba32e |
+| `go.sum` | Hunks | eb1af37, 88ba32e |
+| `internal/emulation/camerica_test.go`<br>`internal/emulation/nina003_test.go` | New test files | 88ba32e, eb1af37 |
+| `internal/pipeline/camerica_test.go` | Test hunks for this part | eb1af37 |
+
+Stage S2 already pins the final `nesgoemu` version. This part adds the recorder tests for mappers 71 and 79 and the documentation of their hints. It also adds the pipeline test of Camerica emulation output.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/emulation -run '^(TestRunRecordsCamericaBankChange|TestRunRecordsNINA003BankChanges)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 28: Output record fixes
+
+Stage: S5 (8ce02c6), S7 (9c27c55). Requires parts: 8, 10. Source commits: 9c27c55, 8ce02c6.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `internal/disasm/banks.go` | Hunks | 8ce02c6 |
+| `internal/disasm/code.go` | Hunks | 9c27c55 |
+| `internal/mapper/processor.go` | Hunks | 9c27c55 |
+| `internal/disasm/branch_reference_test.go`<br>`internal/disasm/merge_test.go`<br>`internal/mapper/processor_test.go` | Test hunks for this part | 8ce02c6, 9c27c55 |
+
+A stale branch reference cannot turn raw bytes or an operand into an instruction (9c27c55). When the merge splits a bank at a label, it keeps overlapping records intact (8ce02c6). Commit 8ce02c6 needs only Part 8. Commit 9c27c55 needs Part 10. Its `internal/mapper/processor.go` hunk applies to `main` alone.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/disasm ./internal/mapper   # no new test file: run the touched packages
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 29: Evidence for inferred entries
+
+Stage: S10. Requires parts: 10, 16. Source commits: 00bee78, 4163b6e, 30a607a.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `docs/mappers.md` | Hunks | 30a607a |
+| `internal/arch/m6502/callback.go` | Hunks | 00bee78, 4163b6e |
+| `internal/arch/m6502/direct_entry.go` | New file | 00bee78 |
+| `internal/arch/m6502/inferred_fill.go` | New file | 4163b6e, 30a607a |
+| `internal/disasm/parser.go` | Hunks | 30a607a |
+| `internal/arch/m6502/direct_entry_test.go`<br>`internal/arch/m6502/inferred_fill_test.go`<br>`internal/disasm/inferred_table_test.go` | New test files | 00bee78, 30a607a, 4163b6e |
+| `internal/disasm/unexplored_call_test.go` | Test hunks for this part | 00bee78, 4163b6e |
+
+Accept an inferred entry at an unofficial opcode when a parsed JSR, JMP, or branch encodes that target. Reject inferred entries and guessed table entries that point into an erased tail of 256 or more `$FF` bytes, unless other evidence exists.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/arch/m6502 -run '^(TestDirectTransferTargetRequiresEncodedDestination|TestLooksErasedTail)$'
+go test -count=1 ./internal/disasm -run '^(TestSpeculativeTableEntryDoesNotTraceErasedROM)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 30: Bank-view parse order and speculative return checks
+
+Stage: S9. Requires parts: 10, 12. Source commits: a12be1b, ed00410, a1cf042.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `docs/mappers.md` | Hunks | a12be1b, ed00410, a1cf042 |
+| `internal/arch/m6502/banking.go` | Hunks | a1cf042 |
+| `internal/disasm/banks.go` | Hunks | ed00410 |
+| `internal/disasm/banks_entries.go` | Hunks | a12be1b, ed00410 |
+| `internal/arch/m6502/banking_return_test.go`<br>`internal/disasm/banks_entries_test.go` | Test hunks for this part | a12be1b, a1cf042, ed00410 |
+
+Known code from earlier rounds stays, also at the state limit. The parser reads mapped entries first, then parses each call to completion, so a late call target cannot divide an operand. A return into another bank from a guessed path needs a code probe.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/arch/m6502 ./internal/disasm   # no new test file: run the touched packages
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 31: RAM join performance
+
+Stage: S9. Requires parts: 12. Source commits: c27a34b, 319b2b0.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `internal/arch/m6502/banking_ram_values.go` | Hunks | c27a34b, 319b2b0 |
+| `internal/arch/m6502/banking_ram_values_test.go` | New test files | 319b2b0, c27a34b |
+
+State joins reuse shared RAM pages and skip a join when RAM did not change. This decreases time and memory. The output does not change.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/arch/m6502 -run '^(TestRAMValuesJoinAcrossPages)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 32: Inline readers, branch conditions, and computed RTS targets
+
+Stage: S13. Requires parts: 11, 12, 14, 15, 23. Source commits: 1aa203f, 412c571, 9bc307a.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `docs/mappers.md` | Hunks | 1aa203f, 412c571, 9bc307a |
+| `internal/arch/m6502/banking.go` | Hunks | 1aa203f, 412c571 |
+| `internal/arch/m6502/banking_branch_condition.go` | New file | 412c571 |
+| `internal/arch/m6502/banking_branch_paths.go` | Hunks | 1aa203f |
+| `internal/arch/m6502/banking_cpu.go` | Hunks | 412c571 |
+| `internal/arch/m6502/banking_precise_loop.go` | New file | 1aa203f |
+| `internal/arch/m6502/banking_ram_inputs.go` | Hunks | 1aa203f |
+| `internal/arch/m6502/banking_stack.go` | Hunks | 1aa203f, 9bc307a |
+| `internal/arch/m6502/banking_stack_inputs.go` | New file | 9bc307a |
+| `internal/arch/m6502/banking_word_helper.go` | New file | 1aa203f |
+| `internal/arch/m6502/banking_branch_condition_test.go`<br>`internal/arch/m6502/banking_counter_loop_test.go`<br>`internal/arch/m6502/banking_inline_reader_test.go`<br>`internal/arch/m6502/banking_stack_inputs_test.go`<br>`internal/arch/m6502/banking_word_helper_test.go`<br>`internal/pipeline/inline_reader_test.go` | New test files | 1aa203f, 412c571, 9bc307a |
+| `internal/arch/m6502/banking_ram_inputs_test.go` | Test hunks for this part | 1aa203f |
+
+A helper that pulls its JSR frame resumes the caller at the computed address. Reader and counter loops keep up to 16 paths for each origin. Word helpers in RAM request their inputs. Complementary branches on a known path cannot both fall through. An RTS target that two local pushes build requests the caller registers. The pipeline test uses mapper 71 (Part 23).
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/arch/m6502 -run '^(TestBranchFactChecksTheCurrentOpcode|TestExploreAdjacentBranchConditions|TestExploreBranchTargetKeepsTestedCondition|TestExploreInstructionClearsBranchCondition|TestExploreGuessedBranchKeepsUncertainAlignment|TestCounterLoopKeepsUnmodifiedCallerPointer|TestCounterPathStaysInItsCallFrame|TestComparedCounterKeepsCallerPointerAcrossLongRAMLoop|TestCounterPathsKeepAllByteValues|TestCounterLoopUsesVariableWriteAddresses|TestInlineReaderResumesAfterTerminatedData|TestConsumedReturnCannotResumeOutsideROM|TestInlineReaderUsesRAMArithmeticHelper|TestExploreComputedRTSRequestsRegisterInputs|TestRAMHelperKinds)$'
+go test -count=1 ./internal/pipeline -run '^(TestInlineReaderBankOutput)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 33: Table dispatch extensions and ROM-table callbacks
+
+Stage: S11. Requires parts: 12, 13, 16, 24, 30. Source commits: d079d31, 46c689c, 4063934, 3b88474, 5bf86d9, 43071a1.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `docs/mappers.md` | Hunks | d079d31, 4063934, 46c689c |
+| `internal/arch/m6502/banking.go` | Hunks | 43071a1 |
+| `internal/arch/m6502/banking_data_pointer.go` | New file | 43071a1 |
+| `internal/arch/m6502/banking_split_bank.go` | New file | 4063934 |
+| `internal/arch/m6502/banking_split_interleaved.go` | New file | 4063934, 3b88474 |
+| `internal/arch/m6502/banking_split_table.go` | Hunks | 4063934, 3b88474 |
+| `internal/arch/m6502/banking_step_dispatch.go` | New file | 3b88474 |
+| `internal/arch/m6502/callback.go` | Hunks | 46c689c |
+| `internal/arch/m6502/callback_table.go` | New file | 46c689c |
+| `internal/arch/m6502/split_table.go` | Hunks | d079d31, 3b88474, 5bf86d9 |
+| `internal/arch/m6502/stepped_table.go` | New file | 3b88474, 5bf86d9 |
+| `internal/disasm/banks_entries.go` | Hunks | 4063934 |
+| `internal/arch/m6502/banking_data_pointer_bounds_test.go`<br>`internal/arch/m6502/banking_data_pointer_test.go`<br>`internal/arch/m6502/banking_split_bank_test.go`<br>`internal/arch/m6502/banking_split_interleaved_test.go`<br>`internal/arch/m6502/banking_step_dispatch_source_test.go`<br>`internal/arch/m6502/banking_step_dispatch_test.go`<br>`internal/disasm/callback_table_test.go`<br>`internal/pipeline/interleaved_table_test.go`<br>`internal/pipeline/stepped_table_test.go` | New test files | 3b88474, 4063934, 43071a1, 46c689c, 5bf86d9 |
+| `internal/arch/m6502/jumpengine_context_test.go`<br>`internal/disasm/banks_entries_test.go`<br>`internal/disasm/split_table_test.go` | Test hunks for this part | 4063934, 5bf86d9, d079d31 |
+
+A split table can read bytes that are already decoded as code. A split dispatch with an unknown table bank tries each bank. The analysis follows interleaved word tables, stepped pointer tables, and high-byte-first tables. It infers callbacks that code stores from ROM tables. It keeps the selected word of a bounded ROM data pointer table. The static parts (d079d31, 5bf86d9, and the static path of 3b88474) also help unbanked ROMs. No probe has extracted them alone.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/arch/m6502 -run '^(TestGuessedDataPointerDoesNotScanTables|TestTableDataPointerRequiresBoundedIndex|TestTableDataPointerStopsAtInvalidWord|TestTableDataPointerStoreOrderAndMirrors|TestTablePointerDataRead|TestDataPointerPathsKeepAllIndexes|TestTableDataPointerDispatch|TestExploreSplitDispatchWithUnknownDataBank|TestSplitDataBankKeepsDispatcherMapping|TestSplitDataBankResolvesUnknownTargetBank|TestGuessedDispatcherDoesNotGuessDataBanks|TestExploreInterleavedDispatchTargets|TestInterleavedDispatchRequiresAlignedIndex|TestInterleavedDispatchStopsAtTargetCode|TestGuessedDispatcherDoesNotInferWordTargets|TestSteppedPointerTableSources|TestSteppedPointerTableRejectsInvalidCode|TestSteppedPointerTableUsesPointerPageWrap|TestSteppedDispatchJoinsEntryIndexes|TestSteppedDispatchRequiresIndexParity|TestSteppedDispatchUsesFinalIndex|TestSteppedDispatchStopsAtReachedInstruction|TestSteppedDispatchKeepsCallerRAM)$'
+go test -count=1 ./internal/disasm -run '^(TestInterruptCallbackStoredFromROMTable|TestCallbackROMTableRequiresAlignedIndex|TestCallbackROMTableKnownIndexSkipsInvalidPrefix|TestCallbackROMTableSupportsOddAlignment|TestCallbackROMTableRequiresCodeUse|TestCallbackROMTablePointerRAM)$'
+go test -count=1 ./internal/pipeline -run '^(TestInterleavedJumpTableLoadVariants|TestInterleavedJumpTableRequiresAlignedIndex|TestInterleavedJumpTableOutput|TestInterleavedJumpTableStopsAtReachedCode|TestSteppedJumpTableOutput|TestSteppedJumpTableRequiresAlignment)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 34: Caller RAM sources and value precision
+
+Stage: S14. Requires parts: 32, 33. Source commits: 064a89d, 2f4316c, 52436fc, a68aa35, 36d9ea0, 4e87fa6, a8d8777.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `docs/mappers.md` | Hunks | 064a89d |
+| `internal/arch/m6502/banking.go` | Hunks | 064a89d |
+| `internal/arch/m6502/banking_carry.go` | Hunks | 4e87fa6 |
+| `internal/arch/m6502/banking_cpu.go` | Hunks | 064a89d, 36d9ea0 |
+| `internal/arch/m6502/banking_cpu_equal.go` | Hunks | 064a89d |
+| `internal/arch/m6502/banking_indexed_mapper.go` | Hunks | 064a89d |
+| `internal/arch/m6502/banking_indexed_source.go` | New file | 064a89d |
+| `internal/arch/m6502/banking_known_add.go` | New file | 36d9ea0 |
+| `internal/arch/m6502/banking_loop.go` | Hunks | 064a89d |
+| `internal/arch/m6502/banking_mapper_inputs.go` | New file | 064a89d |
+| `internal/arch/m6502/banking_memory.go` | Hunks | 2f4316c, 52436fc, a8d8777 |
+| `internal/arch/m6502/banking_partial_adc.go` | New file | 4e87fa6 |
+| `internal/arch/m6502/banking_precise_loop.go` | Hunks (file added by another part) | 064a89d |
+| `internal/arch/m6502/banking_ram.go` | Hunks | 064a89d, 52436fc |
+| `internal/arch/m6502/banking_ram_inputs.go` | Hunks | 064a89d |
+| `internal/arch/m6502/banking_rom_input.go` | New file | 064a89d |
+| `internal/arch/m6502/banking_split_table.go` | Hunks | 064a89d |
+| `internal/arch/m6502/banking_stack.go` | Hunks | a68aa35 |
+| `internal/arch/m6502/banking_stack_inputs.go` | Hunks (file added by another part) | 064a89d |
+| `internal/arch/m6502/banking_value_source.go` | New file | 064a89d |
+| `internal/arch/m6502/call_mapping.go` | New file | 064a89d |
+| `internal/arch/m6502/explored_operand.go` | New file | 064a89d |
+| `internal/arch/m6502/m6502.go` | Hunks | 064a89d |
+| `internal/arch/m6502/parser.go` | Hunks | 064a89d |
+| `internal/arch/m6502/split_caller_state.go` | Hunks | 064a89d |
+| `internal/disasm/explored_operand.go` | New file | 064a89d |
+| `internal/disasm/parser.go` | Hunks | 064a89d |
+| `internal/disasm/parser_entries.go` | New file | 064a89d |
+| `internal/disasm/speculative_operand.go` | Hunks | 52436fc |
+| `internal/mapper/view_write.go` | New file | 064a89d |
+| `internal/arch/m6502/banking_code_input_test.go`<br>`internal/arch/m6502/banking_data_input_test.go`<br>`internal/arch/m6502/banking_indexed_source_test.go`<br>`internal/arch/m6502/banking_partial_adc_test.go`<br>`internal/arch/m6502/banking_partial_add_test.go`<br>`internal/arch/m6502/banking_ram_fill_test.go`<br>`internal/arch/m6502/banking_ram_source_test.go`<br>`internal/arch/m6502/banking_ram_variants_test.go`<br>`internal/arch/m6502/banking_rom_input_test.go`<br>`internal/arch/m6502/banking_stack_range_test.go`<br>`internal/arch/m6502/banking_store_range_test.go`<br>`internal/arch/m6502/banking_uncertain_store_test.go`<br>`internal/arch/m6502/banking_zero_page_write_test.go`<br>`internal/disasm/explored_operand_test.go`<br>`internal/disasm/operand_call_test.go`<br>`internal/mapper/view_write_test.go` | New test files | 064a89d, 2f4316c, 36d9ea0, 4e87fa6, 52436fc, a68aa35, a8d8777 |
+| `internal/arch/m6502/banking_carry_test.go`<br>`internal/arch/m6502/banking_cpu_test.go`<br>`internal/arch/m6502/banking_indexed_ram_test.go`<br>`internal/arch/m6502/banking_indirect_test.go`<br>`internal/arch/m6502/banking_loop_test.go`<br>`internal/arch/m6502/banking_ram_inherit_test.go`<br>`internal/arch/m6502/banking_ram_test.go`<br>`internal/disasm/banks_entries_test.go`<br>`internal/disasm/speculative_operand_test.go` | Test hunks for this part | 064a89d, 2f4316c, 4e87fa6, 52436fc |
+
+Known boundaries protect operands before parsing. A call after a literal bank write waits. Code and data bank registers become function inputs. An unknown RAM read keeps its source. A function keeps up to two RAM value sets. Bounded indexed writes clear only the bytes that they can reach, and saved stack bytes survive them. INC, DEC, ADC, and SBC keep the known bits of a partly known value. The RAM-interrupt hunks of 064a89d belong to Part 35.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/arch/m6502 -run '^(TestFunctionCodeBanksKeepInstructionBoundaries|TestSharedFunctionKeepsCallerROMValues|TestDeferredIndexedRAMLoads|TestDeferredIndexedRAMRejectsChangedBytes|TestPartialADCAgreesWithConcreteInputs|TestPartialADCWithKnownOperands|TestPartialADCConstrainsMapperWrites|TestArithmeticMapperWriteRequestsCallerRAM|TestArithmeticReturnKeepsCarryInput|TestPartialAddMatchesAllConcreteInputs|TestPartialCounterKeepsMapperBits|TestFullRAMFillSelectsKnownBank|TestRAMFillWithUnknownIndexKeepsUnknownBytes|TestRAMCopyLoopRecordsInterruptTarget|TestRAMCopyLoopRejectsMapperRegisterInRAM|TestRAMValueSourceBounds|TestRAMValueSourceCopiesAndWrites|TestReturnedRAMValueSources|TestIndirectAddressesRequestCopiedRAMSources|TestExploreRAMCallbackSources|TestExploreRAMSourcesForLocalRTSTarget|TestUnknownRAMInputKeepsKnownVariantBudget|TestExploreROMTableIndexInputs|TestExploreROMTableRAMIndex|TestROMIndexDependenciesDoNotEstablishEquality|TestPartialStoreKeepsLocalStack|TestPartialStorePreservesSavedBank|TestPartialStoreCanOverwriteLocalStack|TestPartialIndirectStoreKeepsOtherRAM|TestPartialAbsoluteStoreKeepsOtherRAM|TestPartialStoreKeepsRAMBankSelector|TestUncertainStoreKeepsCommonRAMBits|TestUncertainStoreKeepsCartridgeRAMBits|TestUncertainStoreKeepsBankSelector|TestZeroPageStoresMatchConcreteIndexes)$'
+go test -count=1 ./internal/disasm -run '^(TestKnownExploredOperandsKeepEvidenceStrength|TestRAMBankCallWaitsForUnparsedOperandOwner|TestViewInitializationKeepsDeferredCallsAfterPrimaryEntries)$'
+go test -count=1 ./internal/mapper -run '^(TestViewWritesSelectOtherBanks)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 35: RAM interrupt handlers
+
+Stage: S15. Requires parts: 12, 16, 32, 33, 34. Source commits: c232b72, 321fb0a, f6c33eb, b3f6753, 5867f89, 709bd06.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `docs/mappers.md` | Hunks | c232b72, 321fb0a, f6c33eb, b3f6753, 5867f89 |
+| `internal/arch/m6502/banking.go` | Hunks | c232b72, f6c33eb, b3f6753, 5867f89, 709bd06 |
+| `internal/arch/m6502/banking_interrupt_pointer.go` | New file | b3f6753 |
+| `internal/arch/m6502/banking_loop.go` | Hunks | 321fb0a |
+| `internal/arch/m6502/banking_ram_interrupt.go` | New file | c232b72, b3f6753, 5867f89, 709bd06 |
+| `internal/arch/m6502/banking_ram_prefix.go` | New file | 709bd06 |
+| `internal/arch/m6502/banking_word_helper.go` | Hunks (file added by another part) | 5867f89 |
+| `internal/arch/m6502/callback.go` | Hunks | b3f6753, 709bd06 |
+| `internal/arch/m6502/callback_interrupt.go` | New file | b3f6753, 5867f89, 709bd06 |
+| `internal/arch/m6502/callback_parallel.go` | New file | 709bd06 |
+| `internal/arch/m6502/m6502.go` | Hunks | 5867f89, 709bd06 |
+| `internal/disasm/banks.go` | Hunks | b3f6753, 5867f89, 709bd06 |
+| `internal/disasm/banks_entries.go` | Hunks | b3f6753, 709bd06 |
+| `internal/disasm/parser.go` | Hunks | 5867f89, 709bd06 |
+| `internal/mapper/trace.go` | Hunks | 5867f89, 709bd06 |
+| `internal/mapper/view.go` | Hunks | b3f6753, 709bd06 |
+| `internal/arch/m6502/banking_interrupt_hint_test.go`<br>`internal/arch/m6502/banking_interrupt_limit_test.go`<br>`internal/arch/m6502/banking_interrupt_pointer_test.go`<br>`internal/arch/m6502/banking_ram_interrupt_copy_test.go`<br>`internal/arch/m6502/banking_ram_interrupt_loop_test.go`<br>`internal/arch/m6502/banking_ram_interrupt_source_test.go`<br>`internal/arch/m6502/banking_ram_interrupt_state_test.go`<br>`internal/arch/m6502/banking_ram_interrupt_test.go`<br>`internal/arch/m6502/banking_ram_prefix_test.go`<br>`internal/arch/m6502/banking_word_counter_test.go`<br>`internal/disasm/interrupt_callback_test.go`<br>`internal/disasm/ram_interrupt_test.go` | New test files | 321fb0a, 5867f89, 709bd06, b3f6753, c232b72, f6c33eb |
+| `internal/arch/m6502/banking_word_helper_test.go`<br>`internal/arch/m6502/callback_test.go` | Test hunks for this part | 5867f89 |
+
+An IRQ or NMI vector into a RAM `JMP` that code writes on a known path gives a speculative handler entry. Copy loops also record such trampolines. A full state budget still records handler entries. A handler that selects a bank and jumps through a RAM pointer is explored for each recorded pointer. The analysis follows RAM handler prologues and parallel callback assignments.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/arch/m6502 -run '^(TestInferredRAMInterruptHintKeepsItsPointerUse|TestLimitedExplorationKeepsInterruptHandlerEntries|TestInterruptUsesObservedRAMPointer|TestInterruptPointerKeepsObservedTargetsSeparate|TestInterruptPointerRejectsUncertainPrefixes|TestInterruptPointerFollowsChangedCodeBank|TestInterruptPointerRequestsSetterInputs|TestInterruptPointerRequiresBothBytes|TestRAMInterruptTrampolineUsesIndirectPointer|TestInterruptPointerWrittenBeforeTrampoline|TestRAMInterruptRequestsCopiedRAMBytes|TestRAMInterruptTargetCopiedByLoop|TestRAMInterruptRequestsStoredRAMSources|TestRAMInterruptDiscoveredByAnotherHandler|TestRAMInterruptTrampolineUsesCommonMapperState|TestRAMInterruptRequiresKnownWriter|TestExploreRAMInterruptTrampoline|TestRAMInterruptHelperRequestsItsInputs|TestRAMInterruptDoesNotCopyMainRegisters|TestRAMInterruptRequiresCompleteJump|TestRAMInterruptRunsPrefixBeforeJump|TestRAMInterruptPrefixWithoutTarget|TestRAMInterruptHintReplaysPrefix|TestRAMInterruptRejectsUnsafePrefixes|TestWordCounterHelperKeepsCallerPointer)$'
+go test -count=1 ./internal/disasm -run '^(TestConfirmedRAMInterruptUsesParsedAssignment|TestViewDiscoveryTracksRAMInterruptEvidence|TestRAMInterruptPrefixUsesFinalJumpOperands|TestParallelRAMInterruptAssignments|TestRAMInterruptTrampolinePreservesKnownOperands)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 36: Module vectors and copied return code
+
+Stage: S16. Requires parts: 16, 34. Source commits: dc51353, 4cf735b, a1fa012.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `internal/arch/m6502/banking.go` | Hunks | dc51353, 4cf735b |
+| `internal/arch/m6502/banking_callers.go` | Hunks | 4cf735b |
+| `internal/arch/m6502/banking_jump_vectors.go` | New file | dc51353, 4cf735b |
+| `internal/arch/m6502/banking_mirrored_return.go` | New file | dc51353 |
+| `internal/arch/m6502/banking_widen.go` | New file | 4cf735b |
+| `internal/arch/m6502/m6502.go` | Hunks | 4cf735b, a1fa012 |
+| `internal/arch/m6502/module_vectors.go` | New file | 4cf735b, a1fa012 |
+| `internal/disasm/parser.go` | Hunks | a1fa012 |
+| `internal/arch/m6502/banking_jump_vectors_test.go`<br>`internal/arch/m6502/banking_mirrored_return_test.go`<br>`internal/arch/m6502/banking_module_bank_test.go`<br>`internal/arch/m6502/banking_widen_test.go`<br>`internal/arch/m6502/module_vectors_test.go`<br>`internal/pipeline/module_vectors_test.go` | New test files | 4cf735b, a1fa012, dc51353 |
+| `internal/arch/m6502/banking_inherit_test.go` | Test hunks for this part | 4cf735b |
+
+Follow JMP stubs after a dispatcher. Queue module JMP tables with two or more stubs as entries. Parse module exports after jump tables, and keep data exports. A return tail that code copies to RAM stays in the old bank. Root widening uses the physical bank as its key.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/arch/m6502 -run '^(TestAdjacentJumpVectorsKeepPointerBits|TestAdjacentJumpVectorsRequireRepeatedStubs|TestAdjacentJumpVectorsRejectDifferentPointerBits|TestGuessedCodeDoesNotInferAdjacentJumpVectors|TestBankSwitchKeepsMirroredReturnCode|TestMirroredReturnRequiresCompleteMatchingTail|TestModuleBankRequiresTheSameSelector|TestJumpVectorsDoNotInferAnIndependentBankTarget|TestMappedRootsKeepPhysicalBanks|TestMappedWindowRootsKeepPhysicalBanks|TestUnmappedRootCanGuessBanks|TestSpeculativeRootsKeepTheMergeLimit|TestStaticRootsCanMergeOtherWindows|TestRootWideningKeepsUnmappedCodeSeparate|TestRootWideningKeepsFunctionMerges|TestModuleVectorsRespectDataHints|TestModuleVectorsExcludeInterruptVectorBytes)$'
+go test -count=1 ./internal/pipeline -run '^(TestKnownModulePointerKeepsOtherVectorCode|TestModuleVectorsUseWritableRAMPointers|TestModuleVectorsKeepRecognizedDataExports|TestModuleVectorKeepsFunctionWithUnofficialBody|TestModuleVectorKeepsFunctionAfterUnusedSlot|TestModuleVectorsRequireRepeatedStubsAndRAMPointer|TestModuleVectorsRequireTheSameBankSelector|TestGuessedModuleDispatcherDoesNotDeclareOtherEntries)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 37: Inline-call continuation
+
+Stage: S17. Requires parts: 14, 30, 32, 34. Source commits: cc3f1dd, 61f6214.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `internal/arch/m6502/banking.go` | Hunks | cc3f1dd |
+| `internal/arch/m6502/banking_ram_inputs.go` | Hunks | cc3f1dd |
+| `internal/arch/m6502/banking_stack.go` | Hunks | cc3f1dd |
+| `internal/arch/m6502/inline_call.go` | Hunks | 61f6214 |
+| `internal/arch/m6502/m6502.go` | Hunks | 61f6214 |
+| `internal/arch/m6502/parser.go` | Hunks | 61f6214 |
+| `internal/disasm/banks.go` | Hunks | cc3f1dd |
+| `internal/disasm/banks_entries.go` | Hunks | cc3f1dd |
+| `internal/disasm/banks_inline.go` | New file | cc3f1dd |
+| `internal/disasm/explored_operand.go` | Hunks (file added by another part) | 61f6214 |
+| `internal/disasm/parser.go` | Hunks | 61f6214 |
+| `internal/disasm/parser_entries.go` | Hunks (file added by another part) | 61f6214 |
+| `internal/mapper/trace.go` | Hunks | cc3f1dd |
+| `internal/arch/m6502/banking_word_precision_test.go`<br>`internal/arch/m6502/banking_word_speculation_test.go`<br>`internal/disasm/banks_inline_test.go`<br>`internal/disasm/inline_continuation_test.go` | New test files | 61f6214, cc3f1dd |
+| `internal/arch/m6502/banking_ram_inputs_test.go`<br>`internal/arch/m6502/inline_call_test.go` | Test hunks for this part | 61f6214, cc3f1dd |
+
+The static parser skips the inline operand bytes of a recognized helper and continues after them. Inline-call boundaries (`Stop.Inline`) stay across rounds.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/arch/m6502 -run '^(TestWordHelperKeepsMultipleCallerPointers|TestInlineReaderKeepsMultipleArithmeticReturns|TestGuessedWordHelperKeepsBoundedPointerTargets)$'
+go test -count=1 ./internal/disasm -run '^(TestMappingRoundKeepsInlineCallBoundary|TestRetainedInlineBoundaryUsesPhysicalBank|TestRetainedInlineBoundaryKeepsKnownContinuation|TestInlineReaderResumesAfterAdjustedReturn|TestUnknownCallHelperKeepsOrdinaryContinuation)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 38: Mapper 111: GTROM
+
+Stage: S4 (mapper files), S16 (m6502 files). Requires parts: 1, 2, 14, 19, 24, 36. Source commits: 594aae0.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `docs/mappers.md` | Hunks | 594aae0 |
+| `internal/arch/m6502/banking.go` | Hunks | 594aae0 |
+| `internal/arch/m6502/banking_control_access.go` | New file | 594aae0 |
+| `internal/arch/m6502/banking_mirrored_return.go` | Hunks (file added by another part) | 594aae0 |
+| `internal/arch/m6502/banking_operand.go` | New file | 594aae0 |
+| `internal/arch/m6502/banking_probe.go` | Hunks | 594aae0 |
+| `internal/arch/m6502/module_vectors.go` | Hunks (file added by another part) | 594aae0 |
+| `internal/mapper/control_read.go` | New file | 594aae0 |
+| `internal/mapper/expansion.go` | New file | 594aae0 |
+| `internal/mapper/gtrom.go` | New file | 594aae0 |
+| `internal/mapper/model.go` | Hunks | 594aae0 |
+| `internal/mapper/nina003.go` | Hunks (file added by another part) | 594aae0 |
+| `internal/quality/quality.go` | Hunks | 594aae0 |
+| `internal/arch/m6502/banking_control_access_test.go`<br>`internal/emulation/gtrom_test.go`<br>`internal/mapper/gtrom_test.go`<br>`internal/pipeline/gtrom_test.go`<br>`internal/quality/expansion_test.go` | New test files | 594aae0 |
+| `internal/arch/m6502/banking_pointer_probe_test.go` | Test hunks for this part | 594aae0 |
+
+Add the GTROM PRG model (mapper 111). A read of the control port makes the bank unknown. Control-port operands count as plausible code. The quality report accepts the `$4020-$5FFF` ports of mappers 79 and 111. Stage S4 takes the `internal/mapper` files. A probe showed that GTROM ROMs disassemble and reassemble on the `main` engine without `ReadBankLatch`. Stage S16 takes the `internal/arch/m6502` files.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/arch/m6502 -run '^(TestGTROMControlReadsChangeTheNextMapping|TestGTROMWritesAccountForDummyReads)$'
+go test -count=1 ./internal/emulation -run '^(TestRunRecordsGTROMBankChanges)$'
+go test -count=1 ./internal/mapper -run '^(TestGTROMRegisterDecoding|TestGTROMBankBits|TestGTROMRejectsUnsupportedLayout|TestGTROMLatchReads)$'
+go test -count=1 ./internal/pipeline -run '^(TestGTROMBankSwitchOutput)$'
+go test -count=1 ./internal/quality -run '^(TestExpansionRegisterWarnings)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 39: Mapper 232: Quattro
+
+Stage: S4 (mapper files), S16 (m6502 files). Requires parts: 4, 8, 36, 38. Source commits: ed87e02.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `internal/arch/m6502/banking_widen.go` | Hunks (file added by another part) | ed87e02 |
+| `internal/mapper/model.go` | Hunks | ed87e02 |
+| `internal/mapper/quattro.go` | New file | ed87e02 |
+| `internal/mapper/quattro_test.go`<br>`internal/pipeline/quattro_test.go` | New test files | ed87e02 |
+| `internal/arch/m6502/banking_widen_test.go` | Test hunks for this part | ed87e02 |
+
+Add the Quattro PRG model (mapper 232) with the block and page registers and the Aladdin submapper. Root keys cover all banks. The pinned emulator has no catalog entry for mapper 232, so it gives no hints. Stage S4 takes `internal/mapper/quattro.go`. Stage S16 takes the `banking_widen.go` hunks.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/mapper -run '^(TestQuattroBlockAndPageRegisters|TestQuattroUnknownAndPartialRegisters|TestQuattroRegisterDependencies|TestQuattroAladdinOuterBits|TestQuattroMirrorsSmallerROMs|TestQuattroRejectsUnsupportedBoards)$'
+go test -count=1 ./internal/pipeline -run '^(TestQuattroBlockSwitchOutput)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 40: Code copied to RAM
+
+Stage: S18. Requires parts: 35. Source commits: f5917e7, 164c707.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `internal/arch/m6502/banking.go` | Hunks | f5917e7, 164c707 |
+| `internal/arch/m6502/banking_ram_code.go` | New file | 164c707 |
+| `internal/arch/m6502/banking_ram_control.go` | New file | 164c707 |
+| `internal/arch/m6502/banking_ram_flow.go` | New file | 164c707 |
+| `internal/arch/m6502/banking_ram_prefix.go` | Hunks (file added by another part) | f5917e7 |
+| `internal/arch/m6502/banking_ram_retire.go` | Hunks | 164c707 |
+| `internal/arch/m6502/banking_ram_transfer.go` | New file | f5917e7, 164c707 |
+| `internal/arch/m6502/banking_ram_control_test.go`<br>`internal/arch/m6502/banking_ram_transfer_test.go`<br>`internal/pipeline/ram_control_test.go`<br>`internal/pipeline/ram_transfer_test.go` | New test files | 164c707, f5917e7 |
+
+Follow a bank trampoline that code copies to RAM. Code in RAM follows branches and PRG calls, and it resumes at the RAM return address.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/arch/m6502 -run '^(TestRAMProgramBranchesAndROMCalls|TestRAMProgramFollowsUnknownBranch|TestRAMProgramStopsWhenHelperChangesCode|TestRAMProgramJoinsLoopValues|TestRAMProgramKeepsConsecutiveBranchFlags|TestRAMProgramControlReadForgetsBank|TestRAMJumpFollowsCopiedBankSwitch|TestRAMJumpKeepsCallerRegisterValues|TestRAMJumpRequestsCallerCodeAndRegisters|TestRAMJumpRejectsIncompleteOrChangedCode|TestRAMJumpFollowsBranchAndCall)$'
+go test -count=1 ./internal/pipeline -run '^(TestRAMLoaderResumesAfterROMHelper|TestCopiedRAMBankTrampolineOutput)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 41: Bank output origin by instruction quality
+
+Stage: S6. Requires parts: 1, 9, 26. Source commits: 8233918.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `internal/disasm/merge.go` | Hunks | 8233918 |
+| `internal/disasm/merge_quality.go` | New file | 8233918 |
+| `internal/quality/bank_preservation.go` | New file | 8233918 |
+| `internal/quality/bank_score.go` | New file | 8233918 |
+| `internal/quality/compare.go` | Hunks | 8233918 |
+| `internal/quality/executed_views.go` | Hunks (file added by another part) | 8233918 |
+| `internal/quality/unmatched_views.go` | New file | 8233918 |
+| `internal/disasm/merge_quality_test.go`<br>`internal/quality/bank_preservation_test.go`<br>`internal/quality/bank_score_test.go`<br>`internal/quality/unmatched_views_test.go` | New test files | 8233918 |
+
+The merge can choose a cleaner output origin for a bank by its quality score. The quality report lists decoded origins that no sample matches. The quality files come in S2. If `merge_quality.go` needs the `internal/disasm` hunks of 3a84c43, move this part to S12.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/disasm -run '^(TestMergerUsesQualityWithoutLosingDecodedInstructions)$'
+go test -count=1 ./internal/quality -run '^(TestPreservesDecodedBankAcrossCPUOrigins|TestPreservesDecodedBankRejectsChangedOutput|TestPreservesDecodedBankDoesNotRequireRawStarts|TestCleanInstructionScoreUsesEvidenceSize|TestCleanInstructionScoreBounds|TestAnalyzeBankPreservesOffsetsAndInput|TestAnalyzeBankUsesMapperRegisters|TestCompareIdentifiesLossOfUnmatchedPhysicalDecode|TestUnmatchedDecodedRequiresSampleAndOutputEvidence|TestCompareKeepsMatchedLossSeparateFromUnmatchedLoss)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
+
+#### Part 42: Checkpoint 59827e1
+
+Stage: S19 (hold). Requires parts: 34, 35, 36, 37. Source commits: 59827e1.
+
+| File | Change | Source commits |
+|------|--------|----------------|
+| `internal/arch/m6502/banking.go` | Hunks | 59827e1 |
+| `internal/arch/m6502/banking_branch_paths.go` | Hunks | 59827e1 |
+| `internal/arch/m6502/banking_carry.go` | Hunks | 59827e1 |
+| `internal/arch/m6502/banking_cpu.go` | Hunks | 59827e1 |
+| `internal/arch/m6502/banking_cpu_equal.go` | Hunks | 59827e1 |
+| `internal/arch/m6502/banking_dispatch_entries.go` | New file | 59827e1 |
+| `internal/arch/m6502/banking_inline_probe.go` | New file | 59827e1 |
+| `internal/arch/m6502/banking_input_variants.go` | Hunks | 59827e1 |
+| `internal/arch/m6502/banking_loop.go` | Hunks | 59827e1 |
+| `internal/arch/m6502/banking_partial_adc.go` | Hunks (file added by another part) | 59827e1 |
+| `internal/arch/m6502/banking_precise_loop.go` | Hunks (file added by another part) | 59827e1 |
+| `internal/arch/m6502/banking_probe.go` | Hunks | 59827e1 |
+| `internal/arch/m6502/banking_probe_alignment.go` | New file | 59827e1 |
+| `internal/arch/m6502/banking_ram_inputs.go` | Hunks | 59827e1 |
+| `internal/arch/m6502/banking_ram_retire.go` | Hunks | 59827e1 |
+| `internal/arch/m6502/banking_ram_write_input.go` | New file | 59827e1 |
+| `internal/arch/m6502/banking_rom_input.go` | Hunks (file added by another part) | 59827e1 |
+| `internal/arch/m6502/banking_scalar_ram.go` | New file | 59827e1 |
+| `internal/arch/m6502/banking_split_interleaved.go` | Hunks (file added by another part) | 59827e1 |
+| `internal/arch/m6502/banking_stack_probe.go` | New file | 59827e1 |
+| `internal/arch/m6502/banking_unary_bit.go` | New file | 59827e1 |
+| `internal/arch/m6502/banking_unary_input.go` | New file | 59827e1 |
+| `internal/arch/m6502/banking_untaken_branch.go` | New file | 59827e1 |
+| `internal/arch/m6502/banking_value_source.go` | Hunks (file added by another part) | 59827e1 |
+| `internal/arch/m6502/call_bank_effect.go` | New file | 59827e1 |
+| `internal/arch/m6502/callback.go` | Hunks | 59827e1 |
+| `internal/arch/m6502/inferred_inline.go` | New file | 59827e1 |
+| `internal/arch/m6502/inferred_transfer.go` | New file | 59827e1 |
+| `internal/arch/m6502/parser.go` | Hunks | 59827e1 |
+| `internal/disasm/alias_entries.go` | New file | 59827e1 |
+| `internal/disasm/banks.go` | Hunks | 59827e1 |
+| `internal/disasm/disasm.go` | Hunks | 59827e1 |
+| `internal/disasm/parser.go` | Hunks | 59827e1 |
+| `internal/disasm/parser_entries.go` | Hunks (file added by another part) | 59827e1 |
+| `internal/mapper/view.go` | Hunks | 59827e1 |
+| `internal/mapper/view_write.go` | Hunks (file added by another part) | 59827e1 |
+| `internal/arch/m6502/banking_code_publication_test.go`<br>`internal/arch/m6502/banking_counter_input_test.go`<br>`internal/arch/m6502/banking_dispatch_entries_test.go`<br>`internal/arch/m6502/banking_input_join_test.go`<br>`internal/arch/m6502/banking_probe_alignment_test.go`<br>`internal/arch/m6502/banking_ram_bank_test.go`<br>`internal/arch/m6502/banking_ram_copy_test.go`<br>`internal/arch/m6502/banking_ram_join_input_test.go`<br>`internal/arch/m6502/banking_ram_write_input_test.go`<br>`internal/arch/m6502/banking_return_confidence_test.go`<br>`internal/arch/m6502/banking_scalar_ram_test.go`<br>`internal/arch/m6502/banking_shift_dependency_test.go`<br>`internal/arch/m6502/banking_shift_input_test.go`<br>`internal/arch/m6502/banking_stack_probe_test.go`<br>`internal/arch/m6502/banking_target_prefix_test.go`<br>`internal/arch/m6502/banking_unary_call_test.go`<br>`internal/arch/m6502/banking_unary_input_test.go`<br>`internal/arch/m6502/banking_untaken_branch_test.go`<br>`internal/arch/m6502/banking_write_origin_test.go`<br>`internal/arch/m6502/inferred_transfer_test.go`<br>`internal/arch/m6502/plausible_reader_test.go`<br>`internal/disasm/alias_entry_test.go`<br>`internal/disasm/bank_helper_call_test.go`<br>`internal/disasm/entry_flow_test.go`<br>`internal/disasm/entry_operand_test.go`<br>`internal/disasm/inferred_bank_test.go`<br>`internal/disasm/inferred_inline_test.go`<br>`internal/disasm/known_dispatch_entries_test.go`<br>`internal/disasm/mapping_continuation_test.go`<br>`internal/disasm/module_priority_test.go`<br>`internal/mapper/view_entry_test.go`<br>`internal/mapper/view_write_may_test.go`<br>`internal/pipeline/alias_test.go` | New test files | 59827e1 |
+| `internal/arch/m6502/banking_counter_loop_test.go`<br>`internal/arch/m6502/banking_input_variants_test.go`<br>`internal/arch/m6502/banking_loop_test.go`<br>`internal/arch/m6502/banking_obsolete_test.go`<br>`internal/arch/m6502/banking_partial_adc_test.go`<br>`internal/arch/m6502/banking_provenance_test.go`<br>`internal/arch/m6502/banking_ram_inputs_test.go`<br>`internal/arch/m6502/banking_ram_source_test.go`<br>`internal/arch/m6502/banking_ram_variants_test.go`<br>`internal/arch/m6502/banking_return_test.go`<br>`internal/arch/m6502/banking_rom_input_test.go`<br>`internal/disasm/banks_entries_test.go`<br>`internal/disasm/disasm_test.go`<br>`internal/disasm/operand_call_test.go` | Test hunks for this part | 59827e1 |
+
+This commit is a checkpoint of unfinished work. It adds scalar RAM and unary inputs, common-bit variant joins, entry-only markers, deferred uncertain bank calls, and alias fill. It also makes code that starts with JSR or JMP into unreadable I/O become data. `docs/bank-quality-resume.md` lists known ROM quality regressions at this commit. Do not merge it as one part. See deferred proposal 8.3.
+
+**Focused check.**
+
+```sh
+go build ./...
+go test -count=1 ./internal/arch/m6502 -run '^(TestExplorationDoesNotPublishStoppedUnofficialCode|TestSpeculativeSequentialUnofficialCodeIsAllowed|TestCounterStepRequestsIndexInput|TestKnownDispatchDoesNotExecuteOtherEntries|TestCPUInputFallbackKeepsCommonBits|TestPlausibleCodeRequiresConsistentAlignment|TestPlausibleCodeKeepsRecordedOverlappingCode|TestRAMInputsStayInTheirFunctionBank|TestRAMInputsKeepUnknownEntryBank|TestDeferredRAMCopy|TestRAMInputFallbackKeepsCommonBits|TestIndexedRAMStoreKeepsCallerPointer|TestRAMWriteIndexSourceUsesWritableRange|TestSpeculativeReturnKeepsTheCallerContinuation|TestSpeculativeSameBankReturnRequiresCodeEvidence|TestScalarRAMInputs|TestShiftMapperWriteRequestsCallerRAM|TestExploreShiftedROMIndexInput|TestShiftInputOnlyMarksUnknownResults|TestGuessedCodeRejectsUnreturnedStatusByte|TestCodePrefixStackKeepsMirroredFrameWrites|TestGuessedTransferChecksTargetPrefix|TestTransferPrefixKeepsCallDataAndControlReads|TestComputedMapperResultDoesNotRequireCalleeInputs|TestComputedComparisonRequestsInputsForReturnedFlags|TestComputedScalarReturnResolvesCaller|TestComputedCounterReturnResolvesCallerRAM|TestComputedInputKeepsOpaqueReads|TestComputedInputsComposeAcrossFrames|TestComputedMixedOperationsKeepDependency|TestComputedInputKeepsPartialCallerBits|TestComputedInputSimplifiesIdentityAndZero|TestComputedShiftReturnKeepsCarry|TestComputedBitExtractionResolvesCaller|TestUntakenBranchKeepsStaticCodeWithoutExecutingIt|TestUntakenBranchRequiresPlausibleForwardTarget|TestBankWriteKeepsGuessedCodeSpeculative|TestGuessedBankWriteRequiresPlausibleContinuation|TestInferredTransferRequiresExecutableMemory|TestCodeProbeStopsAtReturnAddressReader|TestCodeProbeRejectsUnprovenInlineReaders|TestGuessedReturnKeepsInlineReaderContinuation|TestInlineReaderChecksTheReturnPointer|TestPlausibleReaderAfterCallUsesFixedBank)$'
+go test -count=1 ./internal/disasm -run '^(TestSelectedOriginKeepsCalledCodeFromAnotherView|TestAliasEntriesKeepExistingRecords|TestBankHelperCallWaitsForTheOperandOwner|TestUnexploredCallRejectsIOInstructionTarget|TestRelativeBranchKeepsDistanceToRejectedEntry|TestMarkedEntryDoesNotProveJumpWasExplored|TestAnalyzedJumpKeepsItsMappingFlow|TestMarkedJumpKeepsPrimaryInstructionOperands|TestEntryMarkerCannotOverrideAnalyzedOperand|TestBankHelperCannotProveUnofficialCallInOldBank|TestInlineReaderKeepsDeferredReturnData|TestKnownRAMDispatchKeepsOtherCodeEntries|TestGuessedCallDefersStoppedContinuation|TestModuleExportsPrecedeSpeculativeOperandSeeds)$'
+go test -count=1 ./internal/mapper -run '^(TestViewEntryBoundaryWaitsForInstructionAnalysis|TestPartialWriteMaySelectAnotherBank)$'
+go test -count=1 ./internal/pipeline -run '^(TestBankAliasKeepsCalledFunctionAtOutputOrigin)$'
+```
+
+**Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
 
 ## 7. Mixed-file ownership
 
-A file in this table has hunks in more than one part. "Interleaved" means that the commit history alternates between parts. Interleaved files need the most care. Build the final text of such a file one part at a time, and use the commit order only as a guide.
+A file in this table has hunks in more than one part. "Interleaved" means that the commit history alternates between parts. The value comes from the review of 2026-10-24. A dash means that the file was not checked. A file that more than one stage changes needs the most care. Build its text one stage at a time, and use the commit order only as a guide.
 
-| Path | Parts | Interleaved | Note |
-|------|-------|-------------|------|
-| `docs/mappers.md` | 5, 6, 11, 12, 13, 14, 15, 16, 18 | yes | Each part adds the paragraphs for its behavior. The paragraph order in the final file is the guide. |
-| `docs/options.md` | 19, 20 | no | Part 19 takes the `-emulate` paragraph. Part 20 takes the quality paragraphs. |
-| `internal/arch/m6502/banking.go` | 8, 9, 10, 11, 12, 14, 15 | yes | The core of the flow model. 29 commits change it. Part 8 takes the view result and stops. Parts 9 to 12, 14, and 15 add their own functions and call sites. |
-| `internal/arch/m6502/banking_carry_test.go` | 11, 12 | no |  |
-| `internal/arch/m6502/banking_cpu.go` | 8, 11, 12, 16 | yes | The abstract CPU state. Parts 8, 11, 12, and 16 add fields and operations. |
-| `internal/arch/m6502/banking_cpu_test.go` | 8, 11, 12 | no |  |
-| `internal/arch/m6502/banking_inherit_test.go` | 11, 12 | no |  |
-| `internal/arch/m6502/banking_obsolete_test.go` | 10, 12 | no |  |
-| `internal/arch/m6502/banking_ram.go` | 11, 12 | no |  |
-| `internal/arch/m6502/banking_ram_test.go` | 11, 12 | no |  |
-| `internal/arch/m6502/banking_stack.go` | 11, 12, 15 | yes | Part 11 adds local stack saves. Part 12 adds RAM interplay. Part 15 adds stack-built RTS targets. |
-| `internal/arch/m6502/banking_stack_test.go` | 11, 15 | yes |  |
-| `internal/arch/m6502/banking_test.go` | 8, 9, 10 | no |  |
-| `internal/arch/m6502/jumpengine.go` | 13, 14, 15, 16, 17 | yes | Parts 13 to 17 each add one detection path. |
-| `internal/arch/m6502/m6502.go` | 3, 8, 10, 15, 16, 18 | yes | Part 3 takes the KIL condition. Part 8 takes the view analysis. Parts 10, 15, 16, and 18 take their fields and interface methods. |
-| `internal/arch/m6502/parser.go` | 8, 10, 12, 18 | yes | Part 8 takes the view analysis start. Parts 10, 12, and 18 take the code evidence checks. |
-| `internal/arch/m6502/plausible_test.go` | 10, 11 | no |  |
-| `internal/arch/m6502/returns_test.go` | 10, 11 | no |  |
-| `internal/arch/m6502/split_table.go` | 13, 16, 17 | no | Part 13 adds the file. Parts 16 and 17 extend it. |
-| `internal/disasm/banks.go` | 8, 9, 10, 12, 18 | yes | Part 8 takes the per-view analysis. Part 9 takes the origin choice. Part 19 takes the emulation hints (not listed in the Parts column). |
-| `internal/disasm/banks_provenance_test.go` | 12, 18 | yes |  |
-| `internal/disasm/banks_test.go` | 8, 10, 16, 18 | yes |  |
-| `internal/disasm/disasm.go` | 8, 10, 12, 16, 18 | yes | Part 8 takes the fields. Later parts add small hooks. |
-| `internal/disasm/disasm_test.go` | 8, 14 | no |  |
-| `internal/disasm/entries_test.go` | 9, 12 | no |  |
-| `internal/disasm/jumpengine_test.go` | 14, 16, 17 | no |  |
-| `internal/disasm/merge.go` | 8, 9, 18 | no | Part 8 takes the merge. Part 9 takes the origin merge. Part 18 takes the operand-label hunk. |
-| `internal/disasm/merge_test.go` | 8, 9, 18 | no |  |
-| `internal/disasm/parser.go` | 8, 10, 12, 16, 18 | yes | Part 8 takes the view-aware parser. Parts 10, 12, 16, and 18 take their checks. |
-| `internal/disasm/speculative_flow_test.go` | 10, 12, 18 | no |  |
-| `internal/mapper/layout.go` | 4, 5, 7, 8, 10, 11 | yes | Part 4 takes the state model. Part 8 takes `selectMapping`. Part 10 takes the guess helpers. Part 11 takes carry-related reads. |
-| `internal/mapper/mapper.go` | 4, 7 | no |  |
-| `internal/mapper/mmc1.go` | 4, 5, 7 | yes |  |
-| `internal/mapper/mmc3.go` | 4, 5, 7 | yes |  |
-| `internal/mapper/mmc_test.go` | 4, 8, 9 | no |  |
-| `internal/mapper/model.go` | 4, 5, 6, 7 | yes | Part 4 takes the interface. Part 5 takes the board layouts. Part 6 takes the MMC2 layout. Part 7 takes the RAM size. |
-| `internal/mapper/simple.go` | 4, 5 | yes |  |
-| `internal/mapper/trace.go` | 8, 10, 12 | no | Part 8 takes the view result types. Part 19 also takes the `Emulated` hint field. |
-| `internal/mapper/view.go` | 8, 9, 10, 12 | no | Part 8 adds the file. Parts 9, 10, and 12 add view fields and entry rules. |
-| `internal/options/options.go` | 19, 20 | no |  |
-| `internal/vars/vars.go` | 8, 10 | no |  |
-| `internal/vars/vars_test.go` | 8, 10 | no |  |
+| Path | Parts | Stages | Interleaved | Note |
+|------|-------|--------|-------------|------|
+| `docs/mappers.md` | 5, 6, 11, 12, 13, 14, 15, 16, 18, 21, 22, 23, 24, 27, 29, 30, 32, 33, 34, 35, 38 | S3, S4, S8, S9, S10, S11, S12, S13, S14, S15, S16, S20 | yes | Each part adds the paragraphs for its behavior. The paragraph order in the final file is the guide. |
+| `docs/options.md` | 19, 20, 21, 26, 27 | S2, S12, S20 | no | Part 19 takes the `-emulate` paragraph. Part 20 takes the quality paragraphs. |
+| `go.mod` | 2, 27 | S2, S12 | - |  |
+| `go.sum` | 2, 27 | S2, S12 | - |  |
+| `internal/arch/m6502/banking.go` | 8, 9, 10, 11, 12, 14, 15, 19, 30, 32, 33, 34, 35, 36, 37, 38, 40, 42 | S3, S4, S5, S6, S7, S8, S9, S10, S11, S12, S13, S14, S15, S16, S17, S18, S19 | yes | The core of the flow model. 29 commits change it. Part 8 takes the view result and stops. Parts 9 to 12, 14, and 15 add their own functions and call sites. |
+| `internal/arch/m6502/banking_branch_paths.go` | 12, 32, 42 | S9, S13, S19 | - |  |
+| `internal/arch/m6502/banking_callers.go` | 12, 36 | S9, S16 | - |  |
+| `internal/arch/m6502/banking_carry.go` | 11, 34, 42 | S8, S14, S19 | - |  |
+| `internal/arch/m6502/banking_carry_test.go` | 11, 12, 34 | S8, S9, S14 | no |  |
+| `internal/arch/m6502/banking_counter_loop_test.go` | 32, 42 | S13, S19 | - |  |
+| `internal/arch/m6502/banking_cpu.go` | 8, 11, 12, 16, 32, 34, 42 | S5, S8, S9, S10, S13, S14, S19 | yes | The abstract CPU state. Parts 8, 11, 12, and 16 add fields and operations. |
+| `internal/arch/m6502/banking_cpu_equal.go` | 12, 34, 42 | S9, S14, S19 | - |  |
+| `internal/arch/m6502/banking_cpu_test.go` | 8, 11, 12, 34 | S5, S8, S9, S14 | no |  |
+| `internal/arch/m6502/banking_indexed_mapper.go` | 12, 34 | S9, S14 | - |  |
+| `internal/arch/m6502/banking_indexed_ram_test.go` | 12, 34 | S9, S14 | - |  |
+| `internal/arch/m6502/banking_indirect_test.go` | 12, 34 | S9, S14 | - |  |
+| `internal/arch/m6502/banking_inherit_test.go` | 11, 12, 36 | S8, S9, S16 | no |  |
+| `internal/arch/m6502/banking_input_variants.go` | 12, 42 | S9, S19 | - |  |
+| `internal/arch/m6502/banking_input_variants_test.go` | 12, 42 | S9, S19 | - |  |
+| `internal/arch/m6502/banking_loop.go` | 12, 34, 35, 42 | S9, S14, S15, S19 | - |  |
+| `internal/arch/m6502/banking_loop_test.go` | 12, 34, 42 | S9, S14, S19 | - |  |
+| `internal/arch/m6502/banking_memory.go` | 12, 34 | S9, S14 | - |  |
+| `internal/arch/m6502/banking_mirrored_return.go` | 36, 38 | S4, S16 | - |  |
+| `internal/arch/m6502/banking_obsolete_test.go` | 10, 12, 42 | S7, S9, S19 | no |  |
+| `internal/arch/m6502/banking_partial_adc.go` | 34, 42 | S14, S19 | - |  |
+| `internal/arch/m6502/banking_partial_adc_test.go` | 34, 42 | S14, S19 | - |  |
+| `internal/arch/m6502/banking_pointer_probe_test.go` | 11, 38 | S4, S8, S16 | - |  |
+| `internal/arch/m6502/banking_precise_loop.go` | 32, 34, 42 | S13, S14, S19 | - |  |
+| `internal/arch/m6502/banking_probe.go` | 14, 38, 42 | S3, S4, S10, S16, S19 | - |  |
+| `internal/arch/m6502/banking_provenance_test.go` | 12, 42 | S9, S19 | - |  |
+| `internal/arch/m6502/banking_ram.go` | 11, 12, 34 | S8, S9, S14 | no |  |
+| `internal/arch/m6502/banking_ram_inherit_test.go` | 12, 34 | S9, S14 | - |  |
+| `internal/arch/m6502/banking_ram_inputs.go` | 12, 32, 34, 37, 42 | S9, S13, S14, S17, S19 | - |  |
+| `internal/arch/m6502/banking_ram_inputs_test.go` | 12, 32, 37, 42 | S9, S13, S17, S19 | - |  |
+| `internal/arch/m6502/banking_ram_prefix.go` | 35, 40 | S15, S18 | - |  |
+| `internal/arch/m6502/banking_ram_retire.go` | 12, 40, 42 | S9, S18, S19 | - |  |
+| `internal/arch/m6502/banking_ram_source_test.go` | 34, 42 | S14, S19 | - |  |
+| `internal/arch/m6502/banking_ram_test.go` | 11, 12, 34 | S8, S9, S14 | no |  |
+| `internal/arch/m6502/banking_ram_values.go` | 12, 31 | S9 | - |  |
+| `internal/arch/m6502/banking_ram_variants_test.go` | 34, 42 | S14, S19 | - |  |
+| `internal/arch/m6502/banking_return_test.go` | 10, 30, 42 | S7, S9, S19 | - |  |
+| `internal/arch/m6502/banking_rom_input.go` | 34, 42 | S14, S19 | - |  |
+| `internal/arch/m6502/banking_rom_input_test.go` | 34, 42 | S14, S19 | - |  |
+| `internal/arch/m6502/banking_split_interleaved.go` | 33, 42 | S11, S19 | - |  |
+| `internal/arch/m6502/banking_split_table.go` | 16, 33, 34 | S10, S11, S14 | - |  |
+| `internal/arch/m6502/banking_stack.go` | 11, 12, 15, 32, 34, 37 | S3, S8, S9, S10, S13, S14, S17 | yes | Part 11 adds local stack saves. Part 12 adds RAM interplay. Part 15 adds stack-built RTS targets. |
+| `internal/arch/m6502/banking_stack_inputs.go` | 32, 34 | S13, S14 | - |  |
+| `internal/arch/m6502/banking_stack_test.go` | 11, 15 | S3, S8, S10 | yes |  |
+| `internal/arch/m6502/banking_test.go` | 8, 9, 10 | S5, S6, S7 | no |  |
+| `internal/arch/m6502/banking_value_source.go` | 34, 42 | S14, S19 | - |  |
+| `internal/arch/m6502/banking_widen.go` | 36, 39 | S4, S16 | - |  |
+| `internal/arch/m6502/banking_widen_test.go` | 36, 39 | S4, S16 | - |  |
+| `internal/arch/m6502/banking_word_helper.go` | 32, 35 | S13, S15 | - |  |
+| `internal/arch/m6502/banking_word_helper_test.go` | 32, 35 | S13, S15 | - |  |
+| `internal/arch/m6502/callback.go` | 16, 29, 33, 35, 42 | S10, S11, S15, S19 | - |  |
+| `internal/arch/m6502/callback_test.go` | 16, 35 | S10, S15 | - |  |
+| `internal/arch/m6502/inline_call.go` | 14, 37 | S3, S10, S17 | - |  |
+| `internal/arch/m6502/inline_call_test.go` | 14, 37 | S3, S10, S17 | - |  |
+| `internal/arch/m6502/jumpengine.go` | 13, 14, 15, 16, 17 | S3, S10 | yes | Parts 13 to 17 each add one detection path. |
+| `internal/arch/m6502/jumpengine_context_test.go` | 17, 33 | S10, S11 | - |  |
+| `internal/arch/m6502/m6502.go` | 3, 8, 10, 15, 16, 18, 34, 35, 36, 37 | S1, S3, S5, S7, S10, S12, S14, S15, S16, S17 | yes | Part 3 takes the KIL condition. Part 8 takes the view analysis. Parts 10, 15, 16, and 18 take their fields and interface methods. |
+| `internal/arch/m6502/module_vectors.go` | 36, 38 | S4, S16 | - |  |
+| `internal/arch/m6502/parser.go` | 8, 10, 12, 18, 34, 37, 42 | S5, S7, S9, S12, S14, S17, S19 | yes | Part 8 takes the view analysis start. Parts 10, 12, and 18 take the code evidence checks. |
+| `internal/arch/m6502/plausible_test.go` | 10, 11 | S7, S8 | no |  |
+| `internal/arch/m6502/returns_test.go` | 10, 11 | S7, S8 | no |  |
+| `internal/arch/m6502/split_caller_state.go` | 16, 34 | S10, S14 | - |  |
+| `internal/arch/m6502/split_table.go` | 13, 16, 17, 33 | S3, S10, S11 | no | Part 13 adds the file. Parts 16 and 17 extend it. |
+| `internal/disasm/banks.go` | 8, 9, 10, 12, 18, 19, 26, 28, 30, 35, 37, 42 | S2, S5, S6, S7, S9, S12, S15, S17, S19 | yes | Part 8 takes the per-view analysis. Part 9 takes the origin choice. Part 19 takes the emulation hints (not listed in the Parts column). |
+| `internal/disasm/banks_entries.go` | 12, 30, 33, 35, 37 | S9, S11, S15, S17 | - |  |
+| `internal/disasm/banks_entries_test.go` | 12, 30, 33, 34, 42 | S9, S11, S14, S19 | - |  |
+| `internal/disasm/banks_provenance_test.go` | 12, 18 | S9, S12 | yes |  |
+| `internal/disasm/banks_test.go` | 8, 10, 16, 18 | S5, S7, S10, S12 | yes |  |
+| `internal/disasm/branch_reference_test.go` | 10, 28 | S5, S7 | - |  |
+| `internal/disasm/code.go` | 10, 28 | S5, S7 | - |  |
+| `internal/disasm/disasm.go` | 8, 10, 12, 16, 18, 42 | S5, S7, S9, S10, S12, S19 | yes | Part 8 takes the fields. Later parts add small hooks. |
+| `internal/disasm/disasm_test.go` | 8, 14, 42 | S3, S5, S10, S19 | no |  |
+| `internal/disasm/entries_test.go` | 9, 12 | S6, S9 | no |  |
+| `internal/disasm/executed.go` | 18, 26 | S2, S12 | - |  |
+| `internal/disasm/executed_test.go` | 18, 26 | S2, S12 | - |  |
+| `internal/disasm/explored_operand.go` | 34, 37 | S14, S17 | - |  |
+| `internal/disasm/jumpengine_test.go` | 14, 16, 17 | S3, S10 | no |  |
+| `internal/disasm/merge.go` | 8, 9, 18, 41 | S5, S6, S12 | no | Part 8 takes the merge. Part 9 takes the origin merge. Part 18 takes the operand-label hunk. |
+| `internal/disasm/merge_test.go` | 8, 9, 18, 28 | S5, S6, S7, S12 | no |  |
+| `internal/disasm/operand_call_test.go` | 34, 42 | S14, S19 | - |  |
+| `internal/disasm/parser.go` | 8, 10, 12, 16, 18, 29, 34, 35, 36, 37, 42 | S5, S7, S9, S10, S12, S14, S15, S16, S17, S19 | yes | Part 8 takes the view-aware parser. Parts 10, 12, 16, and 18 take their checks. |
+| `internal/disasm/parser_entries.go` | 34, 37, 42 | S14, S17, S19 | - |  |
+| `internal/disasm/speculative_flow_test.go` | 10, 12, 18 | S7, S9, S12 | no |  |
+| `internal/disasm/speculative_operand.go` | 10, 34 | S7, S14 | - |  |
+| `internal/disasm/speculative_operand_test.go` | 10, 34 | S7, S14 | - |  |
+| `internal/disasm/split_table_test.go` | 13, 33 | S3, S11 | - |  |
+| `internal/disasm/unexplored_call_test.go` | 10, 29 | S7, S10 | - |  |
+| `internal/emulation/emulation.go` | 2, 26 | S2, S12 | - |  |
+| `internal/emulation/emulation_test.go` | 2, 26 | S2, S12 | - |  |
+| `internal/jumpengine/jumpengine.go` | 14, 26 | S2, S3, S10, S12 | - |  |
+| `internal/mapper/layout.go` | 4, 5, 7, 8, 10, 11 | S4, S5, S7, S8, S9 | yes | Part 4 takes the state model. Part 8 takes `selectMapping`. Part 10 takes the guess helpers. Part 11 takes carry-related reads. |
+| `internal/mapper/mapper.go` | 4, 7 | S4, S9 | no |  |
+| `internal/mapper/mmc1.go` | 4, 5, 7 | S4, S9 | yes |  |
+| `internal/mapper/mmc3.go` | 4, 5, 7 | S4, S9 | yes |  |
+| `internal/mapper/mapper_test.go` | 4 | S4 | - | A file of `main`. Commit `099b6a9` adds only `newTestMapper`. Later mapper tests of S4 to S16 also call it. |
+| `internal/mapper/mmc_test.go` | 4, 8, 9 | S4, S5, S6 | no |  |
+| `internal/mapper/model.go` | 4, 5, 6, 7, 22, 23, 24, 38, 39 | S4, S9, S16 | yes | Part 4 takes the interface. Part 5 takes the board layouts. Part 6 takes the MMC2 layout. Part 7 takes the RAM size. |
+| `internal/mapper/nina003.go` | 24, 38 | S4, S16 | - |  |
+| `internal/mapper/processor.go` | 4, 28 | S4, S5, S7 | - |  |
+| `internal/mapper/simple.go` | 4, 5, 22, 25 | S4 | yes |  |
+| `internal/mapper/trace.go` | 8, 10, 12, 19, 35, 37 | S5, S7, S9, S12, S15, S17 | no | Part 8 takes the view result types. Part 19 also takes the `Emulated` hint field. |
+| `internal/mapper/view.go` | 8, 9, 10, 12, 19, 35, 42 | S5, S6, S7, S9, S12, S15, S19 | no | Part 8 adds the file. Parts 9, 10, and 12 add view fields and entry rules. |
+| `internal/mapper/view_write.go` | 34, 42 | S14, S19 | - |  |
+| `internal/options/options.go` | 19, 20 | S2, S12 | no |  |
+| `internal/pipeline/camerica_test.go` | 23, 27 | S4, S12 | - |  |
+| `internal/pipeline/quality.go` | 20, 26 | S2, S12 | - |  |
+| `internal/pipeline/quality_test.go` | 20, 26 | S2, S12 | - |  |
+| `internal/quality/compare.go` | 1, 26, 41 | S2, S6, S12 | - |  |
+| `internal/quality/executed_views.go` | 26, 41 | S2, S6, S12 | - |  |
+| `internal/quality/quality.go` | 1, 38 | S2, S4, S16 | - |  |
+| `internal/quality/sample.go` | 1, 26 | S2, S12 | - |  |
+| `internal/vars/vars.go` | 8, 10 | S5, S7 | no |  |
+| `internal/vars/vars_test.go` | 8, 10 | S5, S7 | no |  |
 
-Files that have no owner: none. The generator checked that each of the 176 changed files has an owner part.
+Files that have no owner: none. A script checked that each of the 368 changed files of `main..099b6a9` has an owner part or is excluded, and that each path in the part tables exists in `099b6a9`.
 
 ## 8. Deferred proposals
 
 ### 8.1 Split Part 12 by behavior
 
-**Scope.** Part 12 has 42 owned files and the largest hunks in `banking.go`. If review shows that it is too big, split it into four parts:
+**Scope.** Part 12 has 42 owned files and the largest hunks in `banking.go`. Stage S9 also takes Parts 7, 30, and 31. If review shows that S9 is too big, split Part 12 into four parts:
 
 1. Zero-page and pointer RAM: a455ea7, cc36663, fa79960, b073b1b, 8afd2be.
-2. Caller RAM through helpers, polling, and cartridge RAM: 3e8383e, 0bfc790, 8cbae76, 3566dcf, 26ce8ba.
+2. Caller RAM through helpers, polling, and cartridge RAM: 3e8383e, 0bfc790, 8cbae76, 3566dcf, 26ce8ba. Part 7 joins this sub-part.
 3. Loops and pointer selection: e70aa75, fcb557f, 2ecfc6b.
 4. Retirement and modification of RAM values: a99f7b5, bfff5ec, the RAM part of 8ea317f, and 78a941e.
 
-**Required shared contracts.** The `registers` struct in `banking_cpu.go` and the `ramInputs` type in `banking_ram_set.go`. These files reference each other (the file graph shows a cycle between `banking_cpu.go` and the `banking_ram*.go` files), so sub-part 1 must add the type definitions that the other sub-parts use.
+**Required shared contracts.** The `registers` struct in `banking_cpu.go` and the `ramInputs` type in `banking_ram_set.go`. These files reference each other, so sub-part 1 must add the type definitions that the other sub-parts use.
 
-**Exit conditions.** Each sub-part builds and passes its focused tests. No sub-part leaves unused code. `golangci-lint run` passes for each.
+**Exit conditions.** Each sub-part builds, passes its focused tests, and is a working improvement in the stage measurement. No sub-part leaves unused code. `golangci-lint run` passes for each.
 
-### 8.2 Emulator hints for mappers 9, 10, and 11
+### 8.2 Emulator hints for mappers 9, 10, 11, and 232
 
-**Scope.** The pinned `nesgoemu` catalog (`pkg/mapper/mapperdb`) has directories for `axrom`, `bnrom`, `cnrom`, `gtrom`, `gxrom`, `mmc1`, `mmc3`, `mxm`, `nrom`, `rainbow`, `unrom512`, and `uxrom`. It has none for MMC2, MMC4, or Color Dreams.
+**Scope.** The pinned `nesgoemu` catalog (`pkg/mapper/mapperdb` at `v0.0.0-20261027004052-fd5bc4174b48`) has directories for `axrom`, `bnrom`, `camerica`, `cnrom`, `gtrom`, `gxrom`, `mmc1`, `mmc3`, `mxm`, `nina003`, `nrom`, `rainbow`, `unrom512`, and `uxrom`. It has none for MMC2, MMC4, Color Dreams, or Quattro. `docs/bank-quality-resume.md` records that the quality measurements of mapper 232 used a private emulator source.
 
 **Required shared contracts.** New mappers in `nesgoemu`, a new pinned version, and a recorder test for each mapper in `internal/emulation`.
 
-**Exit conditions.** The pinned catalog lists the mappers. `emulation_test.go` covers each one. `docs/options.md` and `docs/mappers.md` name them.
+**Exit conditions.** The pinned catalog lists the mappers. `internal/emulation` tests cover each one. `docs/options.md` and `docs/mappers.md` name them.
+
+### 8.3 Split checkpoint 59827e1
+
+**Scope.** Commit 59827e1 changes 83 Go files and has known ROM quality regressions (see `docs/bank-quality-resume.md`). Split it into working parts after the regressions are fixed on the branch:
+
+1. Inferred transfer and bank-effect guards (`call_bank_effect.go`, `inferred_transfer.go`, `inferred_inline.go`).
+2. Entry-only markers and parse order.
+3. Alias fill (`internal/disasm/alias_entries.go`).
+4. Scalar RAM, unary inputs, and input joins.
+
+The guard that turns code which starts with JSR or JMP into unreadable I/O into data also helps unbanked ROMs. It can go to an earlier stage if it builds alone.
+
+**Required shared contracts.** The RAM input types of Part 34 and the parse order of Part 30.
+
+**Exit conditions.** Each sub-part is a working improvement in the stage measurement. No ROM of the resume plan regresses against the previous target.
+
+### 8.4 Split Part 34 by behavior
+
+**Scope.** Part 34 owns 55 files. Commit 064a89d alone has 9 new source files and 12 new test files. If review shows that S14 is too big, split it into: (1) operand protection by known boundaries and deferred calls after literal bank writes; (2) bank registers and RAM reads as function inputs, with two RAM value sets; (3) bounded writes and known bits (2f4316c, 52436fc, a68aa35, 36d9ea0, 4e87fa6, a8d8777).
+
+**Required shared contracts.** `banking_value_source.go` and `banking_ram_inputs.go`.
+
+**Exit conditions.** Each sub-part builds, passes its focused tests, and shows no regression in the stage measurement.
+
+### 8.5 Stage S4 option A
+
+**Scope.** If review of Part 4 blocks S4, add the latch boards to the `main` mapper model instead. The S4 option A probe did this for mappers 11, 30, 34, 66, 71, 79, 111, 180, and 232. It changed `simple.go`, `model.go`, `layout.go`, `mmc1.go`, and `mmc3.go`, and added a `latch.go` file and a replacement `latch_test.go`. It removed `WritePartial` and `ReadBankLatch`, and it rewrote `quattro.go` without unknown registers.
+
+**Required shared contracts.** None. Stage S5 then replaces the adapted code with Parts 4, 5, and 6.
+
+**Exit conditions.** Real ROMs of each new mapper reassemble. The mapper tests pass. MMC2 and MMC4 stay in S5.
 
 ## 9. Progress record
 
-No part has merged. The checks in the right column are the checks that Part 21 and the extractions must run. Fill in each subsection when the part merges.
+No stage has merged. Fill in each part when its stage merges. The review refactor of 2026-10-27 is recorded first, because it changes the fixed source.
+
+### Review refactor on the source branch (2026-10-27)
+
+- Status: committed on the source branch as `099b6a9` ("all: remove duplicated code and group struct fields"). Not pushed.
+- Base commit: `b9f18ac`
+- Included files: 225 files changed, 4606 insertions, 4120 deletions. One file is deleted: `internal/emulation/operand_views.go` (its code moved to `internal/emulation/emulation.go`).
+- Changes:
+  - Shared helpers replace repeated code in `internal/arch/m6502` (for example `branchTarget`, `samePageNext`, `samePagePrevious`, `knownCode`, `allocateLoopPaths`, `originLoopPaths`, `precedingInstructions`, `previousInstructions`, `readSplitTableEntry`, `retireObsolete`), `internal/disasm` (`sortedUnique`, `viewKey`, `requeueEntry`), `internal/quality` (`sortedSet`, `setDifference`, `measureStarts`), `internal/mapper` (`checkPRGSize`, `checkSubmapper`, Snapshot register helpers, `registerMask` and `registerBase` in `simpleModel`), and `internal/emulation` (the `executed` type, `withoutCode`).
+  - Struct fields are grouped by responsibility, with blank lines between groups: `mappingExplorer`, `callSummary`, `Arch6502`, `splitDispatch`, `Disasm`, `programMerger`, `Report`, `Coverage`, `Comparison`, `Mapper`, `simpleModel`, `recorder`, and others. Their constructors use the same groups.
+  - Composite literals in branch code have one field on each line. Named constants replace repeated opcodes, masks, and register addresses.
+  - Test helpers replace repeated setup in the mapper, disasm, quality, emulation, and pipeline tests.
+  - Behavior changes: none. Only the wrapped text of two quality report write errors changed.
+- Checks that ran (each with a memory cap, `GOWORK=off`):
+  - `make lint`: `golangci-lint run` reported 0 issues; `retrogolint` printed nothing.
+  - `make test`: all 21 packages passed with `-race`.
+  - Output comparison: binaries of `b9f18ac` and of the refactored tree disassembled 29 ROMs of mappers 1, 2, 3, 4, 7, 9, 11, 30, 34, 66, 71, 79, 111, 180, and 232 (two ROMs for each mapper, one ROM for mapper 180) to ca65 output.
+- Results: all checks passed. The output of all 29 ROMs was byte-identical, with the same exit status.
+- Commit check: before the commit, a review read the full diff. The staged diff had the same 225 files and line counts as the tested tree. `git diff --cached --check` printed nothing. The committed tree is the tested tree.
 
 ### Part 1: Quality measurement library
 
@@ -954,6 +1915,174 @@ No part has merged. The checks in the right column are the checks that Part 21 a
 - Checks that ran: -
 - Results: -
 
+### Part 22: Mapper 180: inverted UNROM
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 23: Mapper 71: Camerica and Fire Hawk
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 24: Mapper 79: NINA-003 and NINA-006
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 25: Single PRG bank boards map at power-on
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 26: Execution evidence at CPU addresses and quality report extensions
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 27: Emulator hints for mappers 71 and 79
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 28: Output record fixes
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 29: Evidence for inferred entries
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 30: Bank-view parse order and speculative return checks
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 31: RAM join performance
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 32: Inline readers, branch conditions, and computed RTS targets
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 33: Table dispatch extensions and ROM-table callbacks
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 34: Caller RAM sources and value precision
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 35: RAM interrupt handlers
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 36: Module vectors and copied return code
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 37: Inline-call continuation
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 38: Mapper 111: GTROM
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 39: Mapper 232: Quattro
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 40: Code copied to RAM
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 41: Bank output origin by instruction quality
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
+### Part 42: Checkpoint 59827e1
+
+- Status: planned
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
+
 ## Appendix: commit index
 
 | Commit | Title | Parts with hunks |
@@ -1022,4 +2151,61 @@ No part has merged. The checks in the right column are the checks that Part 21 a
 | 3d250fc | m6502: find jump tables before function entries | 17 |
 | 78a941e | update | 10, 12, 14, 16 |
 | 7a69872 | fixes | formatting of all parts |
-
+| 6e7f614 | fixes | 21 |
+| 00bee78 | m6502: accept direct transfer evidence for inferred entries | 29 |
+| 74740f3 | mapper: support inverted unrom bank switching | 22 |
+| 4163b6e | m6502: reject inferred entries into erased rom tails | 29 |
+| 30a607a | disasm: reject guessed table entries into erased rom | 29 |
+| 344eff0 | mapper: support camerica bank switching | 23 |
+| 97afbdc | quality: review changes to sampled raw overlaps | 26 |
+| 1aa203f | update | 32 |
+| 9c27c55 | disasm: ignore stale branch references in raw records | 28a |
+| 8ce02c6 | disasm: preserve overlapping records when splitting labels | 28b |
+| a12be1b | disasm: retain known instruction evidence across rounds | 30 |
+| ed00410 | disasm: protect instruction operands from late call targets | 30 |
+| d079d31 | m6502: read split pointer tables from decoded instruction bytes | 33 |
+| 412c571 | m6502: keep adjacent branch conditions on known paths | 32 |
+| 9bc307a | m6502: request register inputs for computed rts targets | 32 |
+| 4063934 | m6502: follow banked interleaved jump tables | 33 |
+| c232b72 | m6502: follow ram interrupt trampolines | 35 |
+| 46c689c | m6502: infer interrupt callbacks from rom tables | 33 |
+| 3a84c43 | quality: measure executed cpu address coverage | 26 |
+| 556d969 | disasm: keep execution evidence at its cpu address | 26 |
+| eb1af37 | emulation: enable camerica hints with published emulator support | 27 |
+| e7bb76e | jumpengine: stop inferred tables at executed opcodes | 26 |
+| 321fb0a | m6502: record interrupt targets copied by loops | 35 |
+| b082c34 | quality: explain output at lost sample locations | 26 |
+| f6c33eb | m6502: retain interrupt entries at exploration limit | 35 |
+| a1cf042 | m6502: validate bank returns from speculative paths | 30 |
+| 064a89d | m6502: track caller ram sources across banked calls | 34, 35 |
+| b3f6753 | m6502: follow indirect ram interrupt callbacks | 35 |
+| 5867f89 | m6502: retain ram interrupt origins through inferred entries | 35 |
+| c3035b9 | quality: measure operand conflicts at executed cpu addresses | 26 |
+| 2f4316c | m6502: preserve common ram bits after uncertain stores | 34 |
+| 52436fc | banking: bound ram writes and distinguish branch cpu addresses | 34 |
+| a68aa35 | m6502: preserve saved stack values across bounded ram writes | 34 |
+| 2d3311e | mapper: support nina-003 and nina-006 prg banking | 24 |
+| 3b88474 | m6502: recover stepped pointer-table dispatches | 33 |
+| 5bf86d9 | m6502: follow high-byte-first pointer tables | 33 |
+| 36d9ea0 | m6502: preserve known bits through counter changes | 34 |
+| 709bd06 | m6502: follow ram interrupt prologues and parallel assignments | 35 |
+| 4e87fa6 | m6502: retain known bits through adc and sbc | 34 |
+| 72873f0 | mapper: map single prg banks at power-on | 25 |
+| 43071a1 | m6502: follow bounded rom data pointer tables | 33 |
+| a8d8777 | m6502: bound partial zero-page indexed stores | 34 |
+| dc51353 | m6502: recover module vectors and copied return code | 36 |
+| cc3f1dd | banking: preserve inline reader pointers and boundaries | 37 |
+| 8233918 | quality: score bank views and identify unmatched decoded origins | 41 |
+| 4cf735b | banking: discover module vectors and preserve mapped roots | 36 |
+| a1fa012 | disasm: parse module exports after jump tables | 36 |
+| 88ba32e | deps: update nesgoemu and verify mapper 79 tracing | 27 |
+| 594aae0 | mapper: support gtrom banking and control reads | 38 |
+| c27a34b | m6502: reuse shared ram pages during flow joins | 31 |
+| ed87e02 | mapper: add quattro block banking and preserve banked roots | 39 |
+| f5917e7 | m6502: follow copied ram bank trampolines | 40 |
+| 164c707 | m6502: follow ram branches and resume rom calls | 40 |
+| 61f6214 | m6502: resume after inline call operands | 37 |
+| 319b2b0 | m6502: reuse unchanged ram joins | 31 |
+| 59827e1 | m6502: checkpoint scalar ram and bank entry analysis | 42 |
+| b9f18ac | update | excluded (planning documents) |
+| 099b6a9 | all: remove duplicated code and group struct fields | review refactor; its hunks go with the parts that own each file (section 5) |
