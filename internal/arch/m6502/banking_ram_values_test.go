@@ -34,6 +34,8 @@ func TestRAMValuesJoinAcrossPages(t *testing.T) {
 	}
 	assert.Equal(t, ramValues{}, joined.join(ramValues{}))
 	assert.Equal(t, left, left.join(left))
+	assert.Equal(t, joined, joined.join(left))
+	assert.Equal(t, joined, left.join(joined))
 	joined.write(0x2000, fullyKnown(0xff))
 	assert.Equal(t, originalLeft, left)
 	assert.Equal(t, originalRight, right)
@@ -46,6 +48,7 @@ func BenchmarkRAMValuesJoin(b *testing.B) {
 		left.write(address, fullyKnown(0x41))
 		right.write(address, fullyKnown(0x40))
 	}
+	subset := left.join(right)
 	b.Run("equal", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
@@ -56,6 +59,18 @@ func BenchmarkRAMValuesJoin(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			_ = left.join(right)
+		}
+	})
+	b.Run("left_subset", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = subset.join(left)
+		}
+	})
+	b.Run("right_subset", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			_ = left.join(subset)
 		}
 	})
 }

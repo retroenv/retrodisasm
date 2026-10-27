@@ -96,13 +96,19 @@ func (values *ramValues) join(other ramValues) ramValues {
 	if values.more == (unique.Handle[ramPages]{}) || other.more == (unique.Handle[ramPages]{}) {
 		return result
 	}
-	pages := values.more.Value()
+	original := values.more.Value()
+	pages := original
 	second := other.more.Value()
 	for index, left := range pages {
 		pages[index] = joinRAMPage(left, second[index])
 	}
 
-	if pages != (ramPages{}) {
+	switch {
+	case pages == original:
+		result.more = values.more
+	case pages == second:
+		result.more = other.more
+	case pages != (ramPages{}):
 		result.more = unique.Make(pages)
 	}
 
@@ -225,12 +231,19 @@ func joinRAMPage(left, right unique.Handle[ramPage]) unique.Handle[ramPage] {
 	if left == (unique.Handle[ramPage]{}) || right == (unique.Handle[ramPage]{}) {
 		return unique.Handle[ramPage]{}
 	}
-	page := left.Value()
+	original := left.Value()
+	page := original
 	second := right.Value()
 	for index, block := range page {
 		page[index] = joinRAMBlock(block, second[index])
 	}
 
+	if page == original {
+		return left
+	}
+	if page == second {
+		return right
+	}
 	if page == (ramPage{}) {
 		return unique.Handle[ramPage]{}
 	}
@@ -244,10 +257,19 @@ func joinRAMBlock(left, right unique.Handle[ramBlock]) unique.Handle[ramBlock] {
 	if left == (unique.Handle[ramBlock]{}) || right == (unique.Handle[ramBlock]{}) {
 		return unique.Handle[ramBlock]{}
 	}
-	block := left.Value()
+	original := left.Value()
+	block := original
 	second := right.Value()
 	for offset, value := range block {
 		block[offset] = joinKnown(value, second[offset])
+	}
+
+	// Reuse an input handle to avoid hashing the same block again.
+	if block == original {
+		return left
+	}
+	if block == second {
+		return right
 	}
 
 	return shareRAMBlock(block)
