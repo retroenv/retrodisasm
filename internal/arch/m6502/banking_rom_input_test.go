@@ -87,14 +87,14 @@ func TestExploreROMTableRAMIndex(t *testing.T) {
 			mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 			assert.False(t, ex.limited)
 			assert.Equal(t, !test.unknown, markedEntry(mem, ex, lowerBank(0x4000), 0x8000))
-			inputs := ex.ramNeeds[0xe100]
+			inputs := requestedRAMInputs(ex, 0xe100)
 			assert.True(t, inputs.contains(0x210))
 		})
 	}
 }
 
 func TestROMIndexDependenciesDoNotEstablishEquality(t *testing.T) {
-	value := knownByte{from: indexedROMInput | entryX}
+	value := knownByte{from: derivedInput | entryX}
 	exit := registers{
 		a: value,
 		y: value,
@@ -103,7 +103,7 @@ func TestROMIndexDependenciesDoNotEstablishEquality(t *testing.T) {
 	returned := composeRegisters(caller, exit)
 	assert.Equal(t, registerEqualities(0), returned.equal)
 	assert.Equal(t, knownByte{}, returned.a)
-	inputs := exit.romReturnInputs()
+	inputs := exit.derivedReturnInputs()
 	assert.Equal(t, cpuDependency(entryX), inputs.cpu)
 	assert.Equal(t, ramInputs{}, inputs.ram)
 }

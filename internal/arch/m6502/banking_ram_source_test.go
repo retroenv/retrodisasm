@@ -51,7 +51,12 @@ func TestRAMValueSourceCopiesAndWrites(t *testing.T) {
 	assert.Equal(t, knownByte{}, regs.ram.readInput(0x11))
 	assert.Equal(t, want, joinKnown(want, want))
 	assert.Equal(t, knownByte{}, joinKnown(want, knownByte{from: entryRAM + 0x11}))
-	assert.Equal(t, knownByte{}, want.add(1))
+	computed := want.add(1)
+	assert.Equal(t, want.from, computed.from.inputSource())
+	caller := registers{}
+	caller.ram.write(0x10, fullyKnown(5))
+	assert.Equal(t, fullyKnown(6), caller.resolve(computed))
+	assert.False(t, registerEqualities(0).sameEntry(computed.from, want.from))
 	assert.False(t, registerEqualities(0).sameEntry(entryRAM, entryX))
 	assert.True(t, registerEqualities(0).sameEntry(entryRAM, entryRAM))
 }
@@ -116,7 +121,7 @@ func TestExploreRAMCallbackSources(t *testing.T) {
 			cart := ramCallbackCartridge(test.base, test.overwrite, test.returned)
 			mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 			assert.True(t, markedEntry(mem, ex, lowerBank(0x4000), 0x8000))
-			inputs := ex.ramNeeds[0xe100]
+			inputs := requestedRAMInputs(ex, 0xe100)
 			for _, address := range []uint16{test.base, test.base + 0x11, test.base + 0x21} {
 				offset, valid := ramAddress(address)
 				assert.True(t, valid)
@@ -144,7 +149,7 @@ func TestExploreRAMSourcesForLocalRTSTarget(t *testing.T) {
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 	assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool { return true }, 0xe280))
-	inputs := ex.ramNeeds[0xe100]
+	inputs := requestedRAMInputs(ex, 0xe100)
 	assert.True(t, inputs.contains(0x210))
 	assert.True(t, inputs.contains(0x211))
 }

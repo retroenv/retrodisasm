@@ -40,11 +40,14 @@ func (ex *mappingExplorer) retireAnalyses() {
 		if ex.currentInputs(loc.context) {
 			continue
 		}
-		ex.retiredCode.Add(callEntry{
-			state:       loc.state,
-			pc:          loc.pc,
-			speculative: loc.speculative,
-		})
+		if ex.publishCode(loc) {
+			ex.retiredCode.Add(callEntry{
+				state:       loc.state,
+				pc:          loc.pc,
+				speculative: loc.speculative,
+			})
+		}
+
 		delete(ex.seen, loc)
 	}
 
@@ -132,14 +135,16 @@ func (ex *mappingExplorer) retireCaches() {
 
 	for key := range ex.ramVariants {
 		entry := key.entry.pc
-		if key.inputs != ex.needs[entry] || key.registers.ram.supplied != ex.ramNeeds[entry] {
+		ram := ex.ramNeeds[ex.functionRAMKey(key.entry.state, entry)]
+		if key.inputs != ex.needs[entry] || key.registers.ram.supplied != ram {
 			delete(ex.ramVariants, key)
 		}
 	}
 
 	for key := range ex.cpuVariants {
 		entry := key.entry.pc
-		if key.inputs != ex.needs[entry] || key.registers.ram.supplied != ex.ramNeeds[entry] {
+		ram := ex.ramNeeds[ex.functionRAMKey(key.entry.state, entry)]
+		if key.inputs != ex.needs[entry] || key.registers.ram.supplied != ram {
 			delete(ex.cpuVariants, key)
 		}
 	}
@@ -189,6 +194,9 @@ func (ex *mappingExplorer) exploredCode() set.Set[callEntry] {
 	}
 
 	for loc := range ex.seen {
+		if !ex.publishCode(loc) {
+			continue
+		}
 		code.Add(callEntry{
 			state:       loc.state,
 			pc:          loc.pc,
@@ -197,4 +205,21 @@ func (ex *mappingExplorer) exploredCode() set.Set[callEntry] {
 	}
 
 	return code
+}
+
+// publishCode excludes queue locations where instruction decoding must stop.
+func (ex *mappingExplorer) publishCode(loc flowLocation) bool {
+	ins, ok := readFlowInstruction(ex.mem, loc.state, loc.pc)
+	if !ok {
+		return false
+	}
+	return ex.allowedInstruction(loc, ins)
+}
+
+// allowedInstruction applies the same code checks to execution and output.
+func (ex *mappingExplorer) allowedInstruction(loc flowLocation, ins flowInstruction) bool {
+	if loc.branch && !ex.allowedTransferTarget(loc.state, loc.pc, ex.speculativeCode(loc)) {
+		return false
+	}
+	return !ex.stopAtUnofficial || !stopAtUnofficialInstruction(ins.op.Instruction, loc.branch, ex.codeHint(loc.pc))
 }

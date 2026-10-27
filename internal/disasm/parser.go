@@ -150,7 +150,7 @@ func (dis *Disasm) followsExploredFlow(address, from uint16, current instruction
 	if !dis.explorationComplete || current == nil || !branch {
 		return true
 	}
-	if !dis.isExplored(from) {
+	if !dis.hasExploredFlow(from) {
 		info := dis.mapper.OffsetInfo(address)
 		if !current.IsCall() || dis.isExplored(address) || dis.IsExecutedOpcode(address) ||
 			info.CodeHint == program.CodeOffset {
@@ -207,7 +207,7 @@ func (dis *Disasm) addExplorationEntry(address, from uint16, table bool) {
 	if dis.historicalFlow || dis.explored == nil || address < dis.codeBaseAddress || address >= dis.arch.LastCodeAddress() {
 		return
 	}
-	if dis.isExplored(address) || !table && dis.isExplored(from) {
+	if dis.isExplored(address) || !table && dis.hasExploredFlow(from) {
 		return
 	}
 	dis.explorationEntries.Add(explorationEntry{
@@ -216,6 +216,13 @@ func (dis *Disasm) addExplorationEntry(address, from uint16, table bool) {
 		table:       table,
 		speculative: dis.speculativeFlow || !table && !dis.isExplored(from) && dis.needsInferredTarget(address, from),
 	})
+}
+
+// hasExploredFlow excludes entry markers from completed instruction analysis.
+// A marker still supplies a boundary for operand protection.
+func (dis *Disasm) hasExploredFlow(address uint16) bool {
+	physical, mapped := dis.mapper.Resolve(address)
+	return mapped && dis.isExplored(address) && !dis.entryOnly.Contains(codeKey(physical, address))
 }
 
 // isExplored reports whether the mapping exploration decoded an instruction
@@ -487,7 +494,7 @@ func (dis *Disasm) addressToDisassemble() (int, error) {
 }
 
 func (dis *Disasm) queuePendingCodeEntries() bool {
-	if dis.deferInferred {
+	if dis.deferPendingCode || dis.deferInferred && dis.speculativeFlow {
 		return false
 	}
 	pending, ok := dis.arch.(pendingCodeEntries)

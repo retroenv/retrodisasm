@@ -133,10 +133,16 @@ func TestRAMInputCallEffects(t *testing.T) {
 	caller.ram.write(0x10, fullyKnown(2))
 	caller.ram.supplied.zero[1] = 1
 	inputs := ramInputs{zero: [4]uint64{1 << 0x10}}
-	ex := &mappingExplorer{
-		ramNeeds: map[uint16]ramInputs{0xe100: inputs},
+	function := mapper.InstructionLocation{
+		ROMOffset: -1,
+		Address:   0xe100,
 	}
-	callee, ready := ex.callRegisters(0xe100, returnSite{
+	ex := &mappingExplorer{
+		ramNeeds: map[mapper.InstructionLocation]ramInputs{function: inputs},
+	}
+	callee, ready := ex.callRegisters(callEntry{
+		pc: 0xe100,
+	}, returnSite{
 		context:   rootContext,
 		registers: caller,
 	})
@@ -177,12 +183,14 @@ func TestRAMInputVariants(t *testing.T) {
 	}
 	assert.Equal(t, keys[0], ex.widenRAMInputs(keys[0]))
 	assert.Equal(t, keys[1], ex.widenRAMInputs(keys[1]))
-	assert.Equal(t, keys[2], keys[4])
+	assert.Equal(t, keys[2], keys[3])
+	assert.Equal(t, knownByte{mask: 0xfc}, keys[2].registers.ram.read(0x10))
+	assert.Equal(t, knownByte{mask: 0xf8}, keys[4].registers.ram.read(0x10))
 }
 
 func TestRAMInputsKeepFullZeroPage(t *testing.T) {
 	ex := &mappingExplorer{
-		ramNeeds:  make(map[uint16]ramInputs),
+		ramNeeds:  make(map[mapper.InstructionLocation]ramInputs),
 		summaries: []*callSummary{{entry: 0xe100}},
 	}
 	caller := registers{}
@@ -194,8 +202,10 @@ func TestRAMInputsKeepFullZeroPage(t *testing.T) {
 		inputs.zero[address/64] |= input.zero[address/64]
 		caller.ram.write(uint16(address), fullyKnown(byte(address)))
 	}
-	assert.Equal(t, inputs, ex.ramNeeds[0xe100])
-	callee, ready := ex.callRegisters(0xe100, returnSite{
+	assert.Equal(t, inputs, requestedRAMInputs(ex, 0xe100))
+	callee, ready := ex.callRegisters(callEntry{
+		pc: 0xe100,
+	}, returnSite{
 		context:   rootContext,
 		registers: caller,
 	})
@@ -274,4 +284,14 @@ func TestRAMBankHelperBounds(t *testing.T) {
 			}) != 0)
 		})
 	}
+}
+
+func requestedRAMInputs(ex *mappingExplorer, entry uint16) ramInputs {
+	var inputs ramInputs
+	for key, needs := range ex.ramNeeds {
+		if key.Address == entry {
+			inputs = inputs.union(needs)
+		}
+	}
+	return inputs
 }

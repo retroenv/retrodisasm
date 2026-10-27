@@ -106,6 +106,7 @@ type Disasm struct {
 	functionReturnsToParseAdded set.Set[uint16]
 	inferredEntries             []inferredEntry
 	inferredEntriesAdded        set.Set[inferredEntry]
+	deferPendingCode            bool // finish primary entries before module exports
 	deferInferred               bool // finish current seeds before inferred callees claim operands
 
 	// Mapping state, used to analyze each explored bank mapping independently.
@@ -116,6 +117,7 @@ type Disasm struct {
 	// explored holds the instructions that the mapping exploration decoded,
 	// by ROM offset and CPU address. It is nil if no exploration ran.
 	explored            set.Set[uint64]
+	entryOnly           set.Set[uint64]
 	explorationComplete bool
 	// explorationEntries are branch destinations that the mapping explorer
 	// did not reach, for example through jump tables. The explorer explores

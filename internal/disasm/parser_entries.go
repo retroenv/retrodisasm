@@ -10,6 +10,10 @@ func (dis *Disasm) canQueueAddress(address, from uint16, current instruction.Ins
 		return false
 	}
 	if current != nil && !branch && !dis.followsMappingFlow(address, from) {
+		if current.IsCall() && !dis.IsKnownExploredOpcode(from) {
+			dis.AddInferredAddressToParse(address, from)
+		}
+
 		return false
 	}
 	if branch {
@@ -30,6 +34,10 @@ func (dis *Disasm) deferOperandCall(address, from uint16, current instruction.In
 	if info := dis.mapper.OffsetInfo(address); info != nil && info.CodeHint == program.CodeOffset {
 		return false
 	}
+	if dis.callMaySelectOtherBank(from, address) {
+		dis.AddInferredAddressToParse(address, from)
+		return true
+	}
 	selection, modeled := dis.arch.(callMappingChecker)
 	if dis.isAnyExplored(address) && (!modeled || !selection.CallSelectsOtherBank(from, address)) {
 		return false
@@ -43,11 +51,21 @@ func (dis *Disasm) deferOperandCall(address, from uint16, current instruction.In
 	return true
 }
 
+func (dis *Disasm) callMaySelectOtherBank(from, target uint16) bool {
+	checker, ok := dis.arch.(callBankEffectChecker)
+	return ok && !dis.IsKnownExploredOpcode(from) && checker.CallMaySelectOtherBank(from, target)
+}
+
 func (dis *Disasm) isAnyExplored(address uint16) bool {
 	physical, ok := dis.mapper.Resolve(address)
-	return ok && !dis.unreachableAddresses.Contains(address) && dis.explored.Contains(codeKey(physical, address))
+	key := codeKey(physical, address)
+	return ok && !dis.unreachableAddresses.Contains(address) && dis.explored.Contains(key) && !dis.entryOnly.Contains(key)
 }
 
 type callMappingChecker interface {
 	CallSelectsOtherBank(from, target uint16) bool
+}
+
+type callBankEffectChecker interface {
+	CallMaySelectOtherBank(from, target uint16) bool
 }

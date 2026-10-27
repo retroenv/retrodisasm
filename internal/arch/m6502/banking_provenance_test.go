@@ -25,7 +25,7 @@ func TestGuessedCallerKeepsFixedBankEntrySpeculative(t *testing.T) {
 				PRG:    make([]byte, 0x10000),
 			}
 			copy(cart.PRG[0xe000:], []byte{0x20, 0, 0xe1, 0x20, 0, 0x80, 0x40})
-			copy(cart.PRG[0xe100:], []byte{0xa9, 7, 0x8d, 1, 0x20, 0x60})
+			copy(cart.PRG[0xe100:], []byte{0xa9, 7, 0x8d, 1, 0x60, 0x60})
 			copy(cart.PRG[0xc200:], test.helper)
 			copy(cart.PRG[0x4000:], test.bank)
 			copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
@@ -73,7 +73,16 @@ func TestKnownCallerUpgradesGuessedFixedBankEntry(t *testing.T) {
 }
 
 func TestFunctionReturnsKeepPathOrigins(t *testing.T) {
-	ex := obsoleteRAMExplorer(t)
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	for _, address := range []int{0xe210, 0xe300} {
+		cart.PRG[address] = 0x60
+	}
+	mem, err := mapper.New(&Arch6502{}, cart)
+	assert.NoError(t, err)
+	ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
 	state := ex.mem.PowerOn()
 	ex.callFrom(0xe300, returnSite{
 		context: rootContext,
@@ -111,7 +120,14 @@ func TestBankRequestsKeepPathOrigins(t *testing.T) {
 }
 
 func TestSeedEntriesKeepPathOrigins(t *testing.T) {
-	ex := obsoleteRAMExplorer(t)
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	cart.PRG[0xe200] = 0x60
+	mem, err := mapper.New(&Arch6502{}, cart)
+	assert.NoError(t, err)
+	ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
 	entry := mapper.Entry{
 		State:       ex.mem.PowerOn(),
 		Address:     0xe200,

@@ -27,6 +27,7 @@ type View struct {
 	Retained      []uint16              // known entries from earlier exploration rounds
 	Code          []uint16              // addresses of all explored instructions
 	KnownCode     []uint16              // instructions reached without a guessed path
+	EntryOnly     []uint16              // marked boundaries without instruction analysis
 	// Speculative entries come from guessed paths. They do not split code
 	// that the static analysis reaches from other entries.
 	Speculative []uint16
@@ -91,6 +92,7 @@ type viewData struct {
 	calls            set.Set[uint16]
 	hints            set.Set[uint16]
 	code             set.Set[uint16]
+	instructions     set.Set[uint16]
 	known            set.Set[uint16]   // code in states that select the bank without a guess
 	modes            set.Set[Snapshot] // known and not guessed mode values of the states
 	speculative      set.Set[uint16]
@@ -160,6 +162,7 @@ func (b *ViewBuilder) Views() []View {
 		view.Calls = slices.Sorted(maps.Keys(calls))
 		view.Hints = slices.Sorted(maps.Keys(data.hints))
 		view.Code = slices.Sorted(maps.Keys(data.code))
+		view.EntryOnly = slices.DeleteFunc(slices.Clone(view.Code), data.instructions.Contains)
 		view.KnownCode = slices.Sorted(maps.Keys(data.known))
 		view.Speculative = slices.Sorted(maps.Keys(data.speculative))
 		view.Speculative = slices.DeleteFunc(view.Speculative, func(address uint16) bool {
@@ -355,6 +358,7 @@ func (b *ViewBuilder) add(state Snapshot, address uint16, kind LocationKind) {
 			calls:            set.New[uint16](),
 			hints:            set.New[uint16](),
 			code:             set.New[uint16](),
+			instructions:     set.New[uint16](),
 			known:            set.New[uint16](),
 			modes:            set.New[Snapshot](),
 			speculative:      set.New[uint16](),
@@ -378,6 +382,9 @@ func (b *ViewBuilder) add(state Snapshot, address uint16, kind LocationKind) {
 
 	data.addLocation(address, kind, known)
 	data.code.Add(address)
+	if kind == CodeLocation || kind == SpeculativeCodeLocation {
+		data.instructions.Add(address)
+	}
 }
 
 // viewKey returns the view of an address in a state and the mapping of the

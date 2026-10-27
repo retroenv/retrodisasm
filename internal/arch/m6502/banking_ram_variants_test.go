@@ -41,6 +41,8 @@ func TestUnknownRAMInputKeepsKnownVariantBudget(t *testing.T) {
 				want := knownByte{}
 				if i > 0 && i <= widenLimit {
 					want = fullyKnown(byte(i))
+				} else if i > widenLimit {
+					want = knownByte{mask: 0xfc}
 				}
 				assert.Equal(t, want, returned.a)
 			}

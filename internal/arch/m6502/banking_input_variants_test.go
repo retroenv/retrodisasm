@@ -25,7 +25,7 @@ func TestCallInputVariantsAreBounded(t *testing.T) {
 			registers: registers{a: fullyKnown(value)},
 		})
 	}
-	assert.Len(t, ex.functions[0xe100], cpuInputVariantLimit+1)
+	assert.Len(t, ex.functions[0xe100], cpuInputVariantLimit+2)
 	callers := 0
 	for _, id := range ex.functions[0xe100] {
 		callers += len(ex.summaries[id].callers)
@@ -49,7 +49,7 @@ func TestCPUInputVariantsKeepRAMAndEntryReferences(t *testing.T) {
 		result := ex.widenCPUInputs(key)
 		want := key
 		if value == cpuInputVariantLimit {
-			want.registers.a = knownByte{}
+			want.registers.a = knownByte{mask: 0xf0}
 		}
 		assert.Equal(t, want, result)
 	}

@@ -2,7 +2,8 @@ package m6502
 
 import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 
-// branchPath identifies a pointer selection. Zero is an unsplit path.
+// branchPath identifies a pointer selection or an interrupt seed.
+// Zero is an unsplit path.
 // The low bit identifies a selected pointer instead of the default pointer.
 type branchPath uint32
 

@@ -6,9 +6,15 @@ const cpuInputVariantLimit = 8
 
 type cpuInputs [3]knownByte
 
+type cpuInputVariants struct {
+	values set.Set[cpuInputs]
+	joined cpuInputs
+}
+
 // widenCPUInputs bounds combinations of requested CPU input values. The first
-// combinations keep separate analyses. Later combinations use unknown values
-// for the requested registers. RAM inputs and unrequested registers stay intact.
+// combinations keep separate analyses. Later combinations keep only the bits
+// that all inputs share. The joined values can only lose known bits.
+// RAM inputs and unrequested registers stay intact.
 func (ex *mappingExplorer) widenCPUInputs(key callKey) callKey {
 	base := key
 	base.registers.ram.values = ramValues{}
@@ -17,34 +23,42 @@ func (ex *mappingExplorer) widenCPUInputs(key callKey) callKey {
 	base.registers.x = knownByte{}
 	base.registers.y = knownByte{}
 	variants := ex.cpuVariants[base]
-	if variants.Contains(values) {
-		return key
-	}
-	if len(variants) >= cpuInputVariantLimit {
-		if key.inputs&cpuDependency(entryA) != 0 {
-			key.registers.a = knownByte{}
-		}
-
-		if key.inputs&cpuDependency(entryX) != 0 {
-			key.registers.x = knownByte{}
-		}
-
-		if key.inputs&cpuDependency(entryY) != 0 {
-			key.registers.y = knownByte{}
-		}
-
-		return key
-	}
 	if variants == nil {
-		variants = set.New[cpuInputs]()
+		variants = &cpuInputVariants{
+			values: set.New[cpuInputs](),
+			joined: values,
+		}
 		if ex.cpuVariants == nil {
-			ex.cpuVariants = make(map[callKey]set.Set[cpuInputs])
+			ex.cpuVariants = make(map[callKey]*cpuInputVariants)
 		}
 
 		ex.cpuVariants[base] = variants
 	}
 
-	variants.Add(values)
+	if variants.values.Contains(values) {
+		return key
+	}
+	for index, value := range values {
+		variants.joined[index] = joinKnown(variants.joined[index], value)
+	}
+
+	if len(variants.values) >= cpuInputVariantLimit {
+		if key.inputs&cpuDependency(entryA) != 0 {
+			key.registers.a = variants.joined[0]
+		}
+
+		if key.inputs&cpuDependency(entryX) != 0 {
+			key.registers.x = variants.joined[1]
+		}
+
+		if key.inputs&cpuDependency(entryY) != 0 {
+			key.registers.y = variants.joined[2]
+		}
+
+		return key
+	}
+
+	variants.values.Add(values)
 
 	return key
 }

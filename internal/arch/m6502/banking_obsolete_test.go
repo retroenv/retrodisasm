@@ -318,32 +318,32 @@ func TestRetiredAnalysisReleasesDemandSnapshots(t *testing.T) {
 func TestRetiredAnalysisReleasesOldInputVariants(t *testing.T) {
 	ex := obsoleteRAMExplorer(t)
 	ex.needs[0xe200] = cpuDependency(entryX)
-	ex.ramNeeds[0xe200] = ramInputs{zero: [4]uint64{1, 0, 0, 1 << 63}}
+	ex.ramNeeds[ex.functionRAMKey(mapper.Snapshot{}, 0xe200)] = ramInputs{zero: [4]uint64{1, 0, 0, 1 << 63}}
 	current := callKey{
 		inputs: ex.needs[0xe200],
 		entry:  callEntry{pc: 0xe200},
 		registers: registers{
-			ram: ramConstants{supplied: ex.ramNeeds[0xe200]},
+			ram: ramConstants{supplied: ex.ramNeeds[ex.functionRAMKey(mapper.Snapshot{}, 0xe200)]},
 		},
 	}
 	oldCPU := current
 	oldRAM := current
 	oldCPU.inputs = 0
 	oldRAM.registers.ram.supplied = ramInputs{zero: [4]uint64{1}}
-	ex.ramVariants[current] = 2
-	ex.ramVariants[oldCPU] = 1
-	ex.ramVariants[oldRAM] = 1
-	ex.cpuVariants = make(map[callKey]set.Set[cpuInputs])
+	ex.ramVariants[current] = &ramInputVariants{count: 2}
+	ex.ramVariants[oldCPU] = &ramInputVariants{count: 1}
+	ex.ramVariants[oldRAM] = &ramInputVariants{count: 1}
+	ex.cpuVariants = make(map[callKey]*cpuInputVariants)
 	for _, key := range []callKey{current, oldCPU, oldRAM} {
-		ex.cpuVariants[key] = set.New[cpuInputs]()
-		ex.cpuVariants[key].Add(cpuInputs{fullyKnown(3)})
+		ex.cpuVariants[key] = &cpuInputVariants{values: set.New[cpuInputs]()}
+		ex.cpuVariants[key].values.Add(cpuInputs{fullyKnown(3)})
 	}
 	for range 2 {
 		ex.retireAnalyses()
 		assert.Len(t, ex.ramVariants, 1)
-		assert.Equal(t, 2, ex.ramVariants[current])
+		assert.Equal(t, 2, ex.ramVariants[current].count)
 		assert.Len(t, ex.cpuVariants, 1)
-		assert.True(t, ex.cpuVariants[current].Contains(cpuInputs{fullyKnown(3)}))
+		assert.True(t, ex.cpuVariants[current].values.Contains(cpuInputs{fullyKnown(3)}))
 	}
 }
 
@@ -357,7 +357,7 @@ func obsoleteRAMExplorer(t *testing.T) *mappingExplorer {
 	assert.NoError(t, err)
 	ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
 	ex.summaries = []*callSummary{{entry: 0xe100, obsolete: true}, {entry: 0xe200}}
-	ex.ramNeeds[0xe100] = ramInputs{zero: [4]uint64{1}}
+	ex.ramNeeds[ex.functionRAMKey(mapper.Snapshot{}, 0xe100)] = ramInputs{zero: [4]uint64{1}}
 	for _, summary := range ex.summaries {
 		summary.demandSet = set.New[demandID]()
 	}

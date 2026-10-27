@@ -5,6 +5,11 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
+type ramInputVariants struct {
+	count  int
+	joined ramValues
+}
+
 // currentInputs excludes analyses that a new input set has replaced.
 func (ex *mappingExplorer) currentInputs(context int) bool {
 	if context == rootContext {
@@ -21,25 +26,33 @@ func (ex *mappingExplorer) invalidateInputs(entry uint16) {
 }
 
 func (ex *mappingExplorer) requireInputs(work flowWork, ins flowInstruction) bool {
+	return ex.requireValueInputs(work.location, ex.instructionInputs(work, ins))
+}
+
+func (ex *mappingExplorer) instructionInputs(work flowWork, ins flowInstruction) valueInputs {
+	needs := ex.instructionValueInputs(work, ins)
+	if work.location.context != rootContext {
+		needs.ram = needs.ram.union(ex.functionRAMInputs(work.location, ins, work.registers))
+	}
+
+	return needs
+}
+
+func (ex *mappingExplorer) instructionValueInputs(work flowWork, ins flowInstruction) valueInputs {
 	loc := work.location
 	regs := work.registers
 	needs := ins.indirectInputs(ex.mem, loc.state, regs)
 	needs.add(ins.mapperIndexSource(ex.mem, regs))
+	needs.add(ins.ramWriteIndexSource(ex.mem, loc.state, regs))
 	needs.add(ins.indexedReadSource(ex.mem, loc.state, regs))
 	needs.cpu |= mapperDependency(ex.stackBankInputs(work, ins))
 	needs.cpu |= ex.returnStackInputs(work, ins)
 	needs.add(ex.helperValueSource(work, ins))
-	if ex.requireValueInputs(loc, needs) {
-		return true
-	}
-	if work.location.context != rootContext {
-		if needs := ex.functionRAMInputs(work.location, ins, work.registers); needs != (ramInputs{}) {
-			ex.dependRAM(work.location.context, needs)
-			return true
-		}
-	}
+	scalar := ins.scalarRAMInputs(ex.mem, loc.state, regs)
+	needs.cpu |= scalar.cpu
+	needs.ram = needs.ram.union(scalar.ram)
 
-	return false
+	return needs
 }
 
 // stackBankInputs keeps literal stack saves from different code banks in
@@ -71,6 +84,9 @@ func (ex *mappingExplorer) functionRAMInputs(loc flowLocation, ins flowInstructi
 	if needs == (ramInputs{}) {
 		return needs
 	}
+	if ex.defersCopiedRAMInput(loc, ins, regs) {
+		return ramInputs{}
+	}
 	switch ins.op.Addressing {
 	case cpu6502.IndirectAddressing, cpu6502.IndirectXAddressing, cpu6502.IndirectYAddressing:
 		return needs
@@ -80,6 +96,42 @@ func (ex *mappingExplorer) functionRAMInputs(loc flowLocation, ins flowInstructi
 		return needs
 	}
 	return ramInputs{}
+}
+
+// defersCopiedRAMInput keeps a copied byte as an entry reference.
+// A later address or scalar use can request its value from the caller.
+func (ex *mappingExplorer) defersCopiedRAMInput(loc flowLocation, ins flowInstruction, regs registers) bool {
+	var store string
+	switch ins.op.Instruction.Name {
+	case cpu6502.LdaName:
+		store = cpu6502.StaName
+	case cpu6502.LdxName:
+		store = cpu6502.StxName
+	case cpu6502.LdyName:
+		store = cpu6502.StyName
+	default:
+		return false
+	}
+
+	address, known := ins.address(regs)
+	if !known || ex.mem.IsRegister(address) {
+		return false
+	}
+	if _, access := ex.mem.RAM(loc.state, address); access&mapper.RAMRead == 0 {
+		return false
+	}
+	next, valid := readFlowInstruction(ex.mem, loc.state, loc.pc+uint16(ins.size))
+	if !valid || next.op.Instruction.Name != store {
+		return false
+	}
+	after := ins.applyRegisters(regs, knownByte{})
+	target, _, known := next.store(after)
+	if !known || ex.mem.IsRegister(target) {
+		return false
+	}
+	_, access := ex.mem.RAM(loc.state, target)
+
+	return access&mapper.RAMWrite != 0
 }
 
 func (ex *mappingExplorer) ramInputHelper(loc flowLocation) ramHelperKind {
@@ -168,8 +220,8 @@ func (ex *mappingExplorer) helperValueSource(work flowWork, ins flowInstruction)
 
 // callRegisters supplies only the inputs that the function has requested.
 // An input that refers to a caller's entry register first needs that register.
-func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (registers, bool) {
-	needs := ex.needs[target]
+func (ex *mappingExplorer) callRegisters(entry callEntry, site returnSite) (registers, bool) {
+	needs := ex.needs[entry.pc]
 	regs, missing := inheritRegisters(site.registers, needs)
 	inputs := valueInputs{cpu: missing | mapperDependency(site.state.Inherited()&uint8(needs))}
 	for i, value := range []knownByte{regs.a, regs.x, regs.y} {
@@ -186,7 +238,7 @@ func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (regist
 		}
 	}
 
-	ram := ex.ramNeeds[target]
+	ram := ex.ramNeeds[ex.functionRAMKey(entry.state, entry.pc)]
 	for address := range ram.addresses() {
 		if site.context != rootContext && site.registers.ram.missing(address) {
 			inputs.ram.add(address)
@@ -205,24 +257,55 @@ func (ex *mappingExplorer) callRegisters(target uint16, site returnSite) (regist
 	return regs, ready
 }
 
+// functionRAMKey separates code at the same CPU address in different banks.
+// An unknown entry bank keeps a shared fallback for that CPU address.
+func (ex *mappingExplorer) functionRAMKey(state mapper.Snapshot, entry uint16) mapper.InstructionLocation {
+	physical := -1
+	if ex.mem != nil {
+		if offset, mapped := ex.mem.Mapping(state).Physical(entry); mapped {
+			physical = offset
+		}
+	}
+
+	return mapper.InstructionLocation{
+		ROMOffset: physical,
+		Address:   entry,
+	}
+}
+
+func (ex *mappingExplorer) invalidateRAMInputs(function mapper.InstructionLocation) {
+	for _, id := range ex.functions[function.Address] {
+		summary := ex.summaries[id]
+		if ex.functionRAMKey(summary.entryState, summary.entry) == function {
+			summary.obsolete = true
+		}
+	}
+}
+
 func (ex *mappingExplorer) dependRAM(context int, needs ramInputs) {
-	entry := ex.summaries[context].entry
-	previous := ex.ramNeeds[entry]
+	summary := ex.summaries[context]
+	entry := summary.entry
+	function := ex.functionRAMKey(summary.entryState, entry)
+	previous := ex.ramNeeds[function]
 	needs = needs.union(previous)
 	if needs == previous {
 		return
 	}
-	ex.ramNeeds[entry] = needs
-	ex.invalidateInputs(entry)
+
+	ex.ramNeeds[function] = needs
+	ex.invalidateRAMInputs(function)
 	for _, site := range ex.functionCallers(entry) {
+		state := ex.mem.Inherit(site.state, uint8(ex.needs[entry]))
+		if ex.functionRAMKey(state, entry) != function {
+			continue
+		}
 		ex.callFrom(entry, site)
 	}
 }
 
-// widenRAMInputs bounds the function variants caused by RAM values. After
-// two different inputs, another input uses unknown values. The supplied bits
-// prevent that unknown input from requesting the same bytes again.
-// An all-unknown input is the fallback and does not use a slot.
+// widenRAMInputs keeps two exact RAM inputs for each function state. Later
+// inputs keep only the bits that all nonempty inputs share. Supplied bits
+// prevent repeated requests. An all-unknown input does not use a slot.
 func (ex *mappingExplorer) widenRAMInputs(key callKey) callKey {
 	// Short word helpers need each pointer value to compute its result.
 	// Their code has no calls or backward branches.
@@ -237,10 +320,21 @@ func (ex *mappingExplorer) widenRAMInputs(key callKey) callKey {
 	if key == base {
 		return key
 	}
-	if ex.ramVariants[base] >= widenLimit {
-		return base
+	variants := ex.ramVariants[base]
+	if variants == nil {
+		variants = &ramInputVariants{joined: key.registers.ram.values}
+		ex.ramVariants[base] = variants
+	} else {
+		variants.joined = variants.joined.join(key.registers.ram.values)
 	}
-	ex.ramVariants[base]++
+
+	if variants.count >= widenLimit {
+		key.registers.ram.values = variants.joined
+
+		return key
+	}
+
+	variants.count++
 
 	return key
 }

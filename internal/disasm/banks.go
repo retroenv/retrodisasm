@@ -274,6 +274,10 @@ func (dis *Disasm) mergeViews(ctx context.Context, exploration mapper.Exploratio
 		merger.add(app, view.Key(), view.Known, len(view.Hints))
 	}
 
+	if err := dis.fillAliasViews(ctx, exploration, index, merger); err != nil {
+		return nil, err
+	}
+
 	app := merger.result(dis.cart.PRG)
 	if err := validateConfiguredSymbols(app); err != nil {
 		return nil, err
@@ -318,12 +322,15 @@ func (dis *Disasm) newViewAnalysis(ctx context.Context, view mapper.View, index 
 	}
 
 	next.explored = index.code
+	next.entryOnly = index.entryOnly
 	next.knownExplored = index.knownCode
 	next.exploredPhysical = index.physicalCode
 	next.knownPhysical = index.knownPhysicalCode
 	next.explorationComplete = index.complete
 	next.mappingStops = set.NewFromSlice(stops)
 	next.executed = dis.executed
+	next.deferInferred = true
+	next.deferPendingCode = true
 	next.speculativeCalls = set.NewFromSlice(view.Calls)
 	if recorder, ok := next.arch.(ramInterruptRecorder); ok {
 		recorder.SetRAMInterrupts(view.RAMInterrupts)
@@ -366,9 +373,9 @@ func (dis *Disasm) discover(ctx context.Context) error {
 	return dis.traceConfiguredCode(ctx)
 }
 
-// followCode parses current entries, emulation hints, retained entries, and
-// speculative entries, in that order. The order keeps the function contexts
-// used to find jump engines and protects earlier instructions from overlaps.
+// followCode parses primary paths, hints, retained paths, and module exports.
+// Current speculative paths, inferred calls, and historical paths follow.
+// This order keeps jump engine contexts and protects instruction operands.
 func (dis *Disasm) followCode(ctx context.Context) error {
 	if err := dis.followExecutionFlow(ctx); err != nil {
 		return err
@@ -380,7 +387,15 @@ func (dis *Disasm) followCode(ctx context.Context) error {
 	if err := dis.followRetainedCode(ctx); err != nil {
 		return err
 	}
+	dis.deferPendingCode = false
+	if err := dis.followExecutionFlow(ctx); err != nil {
+		return err
+	}
 	if err := dis.followSpeculativeCode(ctx, dis.speculative); err != nil {
+		return err
+	}
+	dis.deferInferred = false
+	if err := dis.followExecutionFlow(ctx); err != nil {
 		return err
 	}
 	dis.historicalFlow = true
@@ -525,6 +540,7 @@ type explorationKey struct {
 // ROM offset and CPU address, and the bank changes that stop static flow.
 type explorationIndex struct {
 	code      set.Set[uint64]
+	entryOnly set.Set[uint64]
 	knownCode set.Set[uint64]
 	stops     []mapper.Stop
 	complete  bool
@@ -538,17 +554,26 @@ type explorationIndex struct {
 func newExplorationIndex(exploration mapper.Exploration) *explorationIndex {
 	index := &explorationIndex{
 		code:              set.New[uint64](),
+		entryOnly:         set.New[uint64](),
 		knownCode:         set.New[uint64](),
 		stops:             exploration.Stops,
 		complete:          !exploration.Limited,
 		physicalCode:      set.New[int](),
 		knownPhysicalCode: set.New[int](),
 	}
+	analyzed := set.New[uint64]()
 	for _, view := range exploration.Views {
+		entryOnly := set.NewFromSlice(view.EntryOnly)
 		for _, address := range view.Code {
 			if physical, ok := view.Mapping.Physical(address); ok {
-				index.code.Add(codeKey(physical, address))
+				key := codeKey(physical, address)
+				index.code.Add(key)
 				index.physicalCode.Add(physical)
+				if entryOnly.Contains(address) {
+					index.entryOnly.Add(key)
+				} else {
+					analyzed.Add(key)
+				}
 			}
 		}
 
@@ -558,6 +583,10 @@ func newExplorationIndex(exploration mapper.Exploration) *explorationIndex {
 				index.knownPhysicalCode.Add(physical)
 			}
 		}
+	}
+
+	for key := range analyzed {
+		index.entryOnly.Remove(key)
 	}
 
 	index.physicalCodeList = set.Sorted(index.physicalCode)
@@ -575,6 +604,7 @@ func (vd viewDiscovery) matches(view mapper.View, stops []uint16) bool {
 		slices.Equal(vd.view.Entries, view.Entries) && slices.Equal(vd.view.Calls, view.Calls) &&
 		slices.Equal(vd.view.Hints, view.Hints) && slices.Equal(vd.view.Speculative, view.Speculative) &&
 		slices.Equal(vd.view.KnownCode, view.KnownCode) &&
+		slices.Equal(vd.view.EntryOnly, view.EntryOnly) &&
 		slices.Equal(vd.view.Retained, view.Retained) &&
 		slices.Equal(vd.view.RetainedSpeculative, view.RetainedSpeculative) &&
 		slices.Equal(vd.stops, stops)

@@ -5,7 +5,7 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-// valueSource identifies an entry value or an indexed read of entry RAM.
+// valueSource identifies an entry value, an indexed RAM read, or a computed input.
 type valueSource uint32
 
 const entryRAM valueSource = entryY + 1

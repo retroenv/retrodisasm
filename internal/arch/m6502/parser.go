@@ -51,7 +51,7 @@ func (ar *Arch6502) initializeOffsetInfo(offsetInfo *offset.DisasmOffset) (bool,
 	}
 
 	opcode := cpu6502.Opcodes[b]
-	if opcode.Instruction == nil || ar.branchesIntoProtectedCode(pc, opcode) {
+	if opcode.Instruction == nil || ar.branchesIntoProtectedCode(pc, opcode) || ar.invalidControlTarget(pc) {
 		// consider an unknown instruction as start of data
 		offsetInfo.SetType(program.DataOffset)
 		return false, nil
@@ -143,9 +143,10 @@ func (ar *Arch6502) processParamInstruction(address uint16, offsetInfo *offset.D
 			ar.dis.AddAddressToParse(uint16(addr), offsetInfo.Context, pc, opcode.Instruction(), true)
 			checker, hasEvidence := ar.dis.(codeEvidence)
 			if ar.options.Assembler != assembler.Retroasm && opcode.Addressing() == int(cpu6502.RelativeAddressing) &&
-				hasEvidence && checker.IsProtectedOperand(uint16(addr)) {
+				(!ar.dis.IsBranchDestination(uint16(addr)) ||
+					hasEvidence && checker.IsProtectedOperand(uint16(addr))) {
 
-				// A protected operand has no label. Use the encoded distance
+				// An unlabelled target or protected operand uses the encoded distance
 				// so that a relocatable bank does not need an absolute target.
 				current := "*"
 				if ar.options.Assembler == assembler.Asm6 {

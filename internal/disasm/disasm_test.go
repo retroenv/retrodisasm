@@ -450,7 +450,7 @@ func TestDisasmBranchToUnofficialInstruction(t *testing.T) {
 
         Reset:
         bpl _label_8003
-        .byte $10                        ; bpl $7F87
+        .byte $10                        ; bpl *-123
 
         _label_8003:
         .byte $83, $00                   ; branch into instruction detected

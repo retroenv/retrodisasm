@@ -15,7 +15,7 @@ import (
 // excludes pointer bytes also used for indirect data access. A shared scratch
 // pointer does not connect assignments in separate contexts.
 func (ar *Arch6502) AllowInferredEntry(address, from uint16) bool {
-	if !ar.allowInferredOpcode(address, from) {
+	if !ar.allowInferredOpcode(address, from) || !ar.plausibleInferredTransfer(address) || ar.inferredInlineData(address, from) {
 		return false
 	}
 	pointers, found := ar.callbackSources[callbackTarget{
@@ -48,7 +48,7 @@ func (ar *Arch6502) allowInferredOpcode(address, from uint16) bool {
 		return true
 	}
 	source := ar.mapper.OffsetInfo(from)
-	if !directTransferTarget(source, from, address) {
+	if !ar.directTransferInMappedBank(source, from, address) {
 		return false
 	}
 	if value != 0xff || !ar.looksErasedTail(address) {
@@ -57,6 +57,11 @@ func (ar *Arch6502) allowInferredOpcode(address, from uint16) bool {
 
 	return source.CodeHint == program.CodeOffset ||
 		known && (checker.IsExecutedOpcode(from) || checker.IsExploredOpcode(from))
+}
+
+// directTransferInMappedBank excludes proof across a possible bank change.
+func (ar *Arch6502) directTransferInMappedBank(source *offset.DisasmOffset, from, target uint16) bool {
+	return directTransferTarget(source, from, target) && !ar.CallMaySelectOtherBank(from, target)
 }
 
 func (ar *Arch6502) recordCallbackDataUse(info *offset.DisasmOffset) {

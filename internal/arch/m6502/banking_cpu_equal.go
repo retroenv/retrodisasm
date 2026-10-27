@@ -114,7 +114,7 @@ func (regs registers) returnEqualities(caller registers) registerEqualities {
 }
 
 func (equal registerEqualities) sameEntry(left, right valueSource) bool {
-	if left&indexedROMInput != 0 || right&indexedROMInput != 0 {
+	if left&derivedInput != 0 || right&derivedInput != 0 || left.isUnary() || right.isUnary() {
 		return false
 	}
 	if left == noEntry || right == noEntry {

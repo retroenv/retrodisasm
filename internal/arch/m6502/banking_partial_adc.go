@@ -14,9 +14,27 @@ func addPartialKnown(left, right, carry knownByte, subtract bool) (knownByte, kn
 		value: byte(minimum) & mask,
 		mask:  mask,
 	}
+	input := arithmeticValueInput(left, right, carry)
+	if !result.known() {
+		result.from = input
+	}
+
 	if minimum>>8 != maximum>>8 {
-		return result, knownByte{}
+		return result, knownByte{from: input}
 	}
 
 	return result, fullyKnown(byte(minimum >> 8))
+}
+
+// arithmeticValueInput keeps one input for a request. A new analysis can
+// request the next input after the caller supplies this input.
+func arithmeticValueInput(values ...knownByte) valueSource {
+	for _, value := range values {
+		source := value.from.inputSource()
+		if !value.known() && source >= entryA && source < entryRAM+ramAddressCount {
+			return derivedInput | source
+		}
+	}
+
+	return noEntry
 }

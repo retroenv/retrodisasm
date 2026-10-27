@@ -1,6 +1,10 @@
 package m6502
 
-import "github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+import (
+	"iter"
+
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+)
 
 // followInterleavedDispatch scans aligned words until an invalid entry or
 // a target bounds the table. An eight-bit index can read at most 128 words.
@@ -12,36 +16,48 @@ func (ex *mappingExplorer) followInterleavedDispatch(loc, next flowLocation, reg
 	}
 	loc.speculative = true
 	next.speculative = true
-	base := int(min(table.table.low, table.table.high))
-	limit := min(base+256, int(cpu6502.InterruptVectorStartAddress))
-	if table.indexStep != 0 {
-		limit = ex.steppedDispatchLimit(loc, base, limit)
-	}
-
-	for offset := uint16(0); !ex.limited && int(max(table.table.low, table.table.high))+int(offset) < limit; offset += 2 {
-		low, lowOK := ex.mem.ReadSnapshot(loc.state, table.table.low+offset)
-		high, highOK := ex.mem.ReadSnapshot(loc.state, table.table.high+offset)
-		target := uint16(low) | uint16(high)<<8
-		if !lowOK || !highOK || !ex.isExecutable(target) {
-			return
+	for offset, entry := range ex.interleavedDispatchEntries(loc, table) {
+		if offset&index.mask != index.value || !ex.plausibleCode(loc.state, entry.target) {
+			continue
 		}
-		if int(target) >= base {
-			limit = min(limit, int(target))
-			if int(max(table.table.low, table.table.high))+int(offset) >= limit {
+		values := table.registers(regs, offset, entry)
+		ex.followJumpTarget(loc, next, values, jump, entry.target)
+	}
+}
+
+func (ex *mappingExplorer) interleavedDispatchEntries(loc flowLocation,
+	table splitDispatch) iter.Seq2[byte, splitDispatchEntry] {
+
+	return func(yield func(byte, splitDispatchEntry) bool) {
+		base := int(min(table.table.low, table.table.high))
+		limit := min(base+256, int(cpu6502.InterruptVectorStartAddress))
+		if table.indexStep != 0 {
+			limit = ex.steppedDispatchLimit(loc, base, limit)
+		}
+
+		for offset := uint16(0); !ex.limited && int(max(table.table.low, table.table.high))+int(offset) < limit; offset += 2 {
+			low, lowOK := ex.mem.ReadSnapshot(loc.state, table.table.low+offset)
+			high, highOK := ex.mem.ReadSnapshot(loc.state, table.table.high+offset)
+			target := uint16(low) | uint16(high)<<8
+			if !lowOK || !highOK || !ex.isExecutable(target) {
+				return
+			}
+			if int(target) >= base {
+				limit = min(limit, int(target))
+				if int(max(table.table.low, table.table.high))+int(offset) >= limit {
+					return
+				}
+			}
+
+			entry := splitDispatchEntry{
+				target: target,
+				low:    low,
+				high:   high,
+			}
+			if !yield(byte(offset), entry) {
 				return
 			}
 		}
-
-		if byte(offset)&index.mask != index.value || !ex.plausibleCode(loc.state, target) {
-			continue
-		}
-		entry := splitDispatchEntry{
-			target: target,
-			low:    low,
-			high:   high,
-		}
-		values := table.registers(regs, byte(offset), entry)
-		ex.followJumpTarget(loc, next, values, jump, target)
 	}
 }
 

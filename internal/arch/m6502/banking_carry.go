@@ -37,18 +37,12 @@ func (ins flowInstruction) carryValue(before registers, value knownByte) knownBy
 
 // shiftCarry reads the bit that a shift or rotation moves into carry.
 func shiftCarry(value knownByte, left bool) knownByte {
-	bit := byte(1)
+	index := byte(0)
 	if left {
-		bit = 0x80
+		index = 7
 	}
 
-	if value.mask&bit == 0 {
-		return knownByte{}
-	}
-	if value.value&bit != 0 {
-		return fullyKnown(1)
-	}
-	return fullyKnown(0)
+	return value.bit(index)
 }
 
 // rotateKnown moves carry into the free bit. The result keeps each known bit
@@ -83,7 +77,9 @@ func addKnown(left, right, carry knownByte, subtract bool) (knownByte, knownByte
 
 func compareCarry(left, right knownByte) knownByte {
 	if !left.known() || !right.known() {
-		return knownByte{}
+		return knownByte{
+			from: comparisonDependency(left, right),
+		}
 	}
 	if left.value >= right.value {
 		return fullyKnown(1)

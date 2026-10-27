@@ -24,37 +24,55 @@ func (ex *mappingExplorer) followCopyLoop(loc, next flowLocation, regs registers
 	if len(body) == 0 {
 		return false
 	}
+
+	return ex.finishCopyLoop(loc, next, regs, branch, body)
+}
+
+func (ex *mappingExplorer) finishCopyLoop(loc, next flowLocation, regs registers, branch flowInstruction,
+	body []flowInstruction) bool {
+
+	start := next.pc + uint16(int16(int8(branch.operand)))
+	var inputs valueInputs
 	for range copyLoopMaxIterations {
 		at := loc
 		at.pc = start
 		for _, ins := range body {
-			if !ex.copyLoopStep(at, ins, regs) {
-				return false
-			}
 			work := flowWork{
 				location:  at,
 				registers: regs,
 			}
+			// RAM bytes keep their entry references. Request values only when
+			// an address or a scalar operation needs them.
+			needs := ex.instructionValueInputs(work, ins)
+			inputs.cpu |= needs.cpu
+			inputs.ram = inputs.ram.union(needs.ram)
+			if !ex.copyLoopStep(at, ins, regs) {
+				return ex.requireValueInputs(loc, inputs)
+			}
 
 			after := ins.apply(ex.mem, loc.state, regs)
-			if ex.observeRAMInterrupt(work, ins, after) {
+			if inputs == (valueInputs{}) && ex.observeRAMInterrupt(work, ins, after) {
 				return true
 			}
 			regs = after
 			at.pc += uint16(ins.size)
 		}
 
-		taken, known = branchTaken(branch.op.Instruction.Name, regs.nz, regs.carry)
+		taken, known := branchTaken(branch.op.Instruction.Name, regs.nz, regs.carry)
 		if !known {
-			return false
+			return ex.requireValueInputs(loc, inputs)
 		}
 		if !taken {
+			if ex.requireValueInputs(loc, inputs) {
+				return true
+			}
+
 			ex.enqueueFrom(loc, next, regs)
 			return true
 		}
 	}
 
-	return false
+	return ex.requireValueInputs(loc, inputs)
 }
 
 func (ex *mappingExplorer) copyLoopBody(loc flowLocation, start uint16) []flowInstruction {
@@ -83,9 +101,6 @@ func (ex *mappingExplorer) copyLoopBody(loc flowLocation, start uint16) []flowIn
 
 func (ex *mappingExplorer) copyLoopStep(loc flowLocation, ins flowInstruction, regs registers) bool {
 	if ins.indirectInputs(ex.mem, loc.state, regs) != (valueInputs{}) || ex.readDepends(loc.state, ins, regs) != 0 {
-		return false
-	}
-	if loc.context != rootContext && ex.functionRAMInputs(loc, ins, regs) != (ramInputs{}) {
 		return false
 	}
 	if !ins.writesRAM() {

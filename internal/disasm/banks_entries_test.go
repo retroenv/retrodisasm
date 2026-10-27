@@ -257,6 +257,7 @@ func TestNestedCallWaitsForPossibleOperandOwner(t *testing.T) {
 	index := newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
 	next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
 	assert.NoError(t, err)
+	assert.NoError(t, next.discover(t.Context()))
 	selection := next.arch.(callMappingChecker)
 	assert.True(t, selection.CallSelectsOtherBank(0xe105, 0x8007))
 	next.branchDestinations.Add(0xe102)

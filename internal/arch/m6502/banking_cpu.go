@@ -22,7 +22,7 @@ const (
 
 // knownByte is a register or memory value. Only the bits that are set in mask
 // have a known value, the other bits of value are clear. An unknown value with
-// from set refers to an entry value or the inputs of an indexed read.
+// from set refers to an entry value or an input of a computed value.
 // The callers supply the required input values.
 type knownByte struct {
 	value byte
@@ -58,7 +58,10 @@ func (b knownByte) known() bool {
 // is not equal to an entry value.
 func (b knownByte) add(delta byte) knownByte {
 	if !b.known() {
-		return b.addKnownBits(delta)
+		result := b.addKnownBits(delta)
+		result.from = b.from.computed(unaryAdd, delta)
+
+		return result
 	}
 	b.value += delta
 	return b
@@ -254,22 +257,19 @@ func (ins flowInstruction) shiftAccumulator(value knownByte) knownByte {
 		return value
 	}
 
-	// The shift moves a known zero into the free bit.
 	if ins.op.Instruction.Name == cpu6502.LsrName {
-		return knownByte{
-			value: value.value >> 1,
-			mask:  value.mask>>1 | 0x80,
-		}
+		return value.shift(unaryRight, 1)
 	}
-	return knownByte{
-		value: value.value << 1,
-		mask:  value.mask<<1 | 1,
-	}
+
+	return value.shift(unaryLeft, 1)
 }
 
 // resolve replaces a reference to an entry value with the caller's value.
 func (regs registers) resolve(value knownByte) knownByte {
-	if value.from&indexedROMInput != 0 {
+	if value.from.isUnary() {
+		return regs.resolveUnary(value.from)
+	}
+	if value.from&derivedInput != 0 {
 		return knownByte{}
 	}
 	if value.from&indexedRAMSource != 0 {
@@ -294,7 +294,9 @@ func (regs registers) resolve(value knownByte) knownByte {
 // the difference are the flags of the comparison.
 func compareKnown(register, value knownByte) knownByte {
 	if !register.known() || !value.known() {
-		return knownByte{}
+		return knownByte{
+			from: comparisonDependency(register, value),
+		}
 	}
 	return fullyKnown(register.value - value.value)
 }
@@ -406,8 +408,8 @@ func inheritRegisters(caller registers, needs dependency) (registers, dependency
 	}, missing
 }
 
-// composeRegisters returns the registers after a return to the caller. Values
-// that are equal to an entry register get the value of the caller.
+// composeRegisters resolves function results in the caller. Entry references
+// and scalar expressions use the values at the call.
 func composeRegisters(caller, exit registers) registers {
 	returnedRAM := exit.ram
 	for address, value := range exit.ram.values.entries() {
@@ -423,7 +425,7 @@ func composeRegisters(caller, exit registers) registers {
 		x:     caller.resolve(exit.x),
 		y:     caller.resolve(exit.y),
 		nz:    caller.resolve(exit.nz),
-		carry: exit.carry,
+		carry: caller.resolve(exit.carry),
 		equal: exit.returnEqualities(caller),
 		ram:   caller.ram.afterCall(returnedRAM),
 		stack: caller.stack.afterCall(exit.stack),

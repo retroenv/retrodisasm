@@ -116,6 +116,7 @@ type functionExit struct {
 // discovery, so that the exploration order does not depend on map order.
 type callSummary struct {
 	entry         uint16
+	entryState    mapper.Snapshot
 	returnPC      uint16
 	obsolete      bool
 	callers       []returnSite
@@ -218,17 +219,18 @@ type mappingExplorer struct {
 	hints            mapper.ExplorationHints
 	stopAtUnofficial bool
 
-	seen            map[flowLocation]registers
-	retiredCode     set.Set[callEntry]
-	traces          map[mapper.Mapping]*mappingTrace
-	pending         []flowWork
-	ramSeen         map[ramLocation]registers
-	ramPending      []ramWork
-	probes          map[callEntry]codeProbe // ROM and mapper state do not change during a probe
-	loopPaths       map[loopOrigin]*loopPaths
-	loopCursorPaths map[loopCursor]branchPath
-	localLoopPaths  map[branchPath]int
-	nextLoopPath    branchPath
+	seen             map[flowLocation]registers
+	retiredCode      set.Set[callEntry]
+	traces           map[mapper.Mapping]*mappingTrace
+	pending          []flowWork
+	ramSeen          map[ramLocation]registers
+	ramPending       []ramWork
+	markedDispatches set.Set[callEntry]
+	probes           map[callEntry]codeProbe // ROM and mapper state do not change during a probe
+	loopPaths        map[loopOrigin]*loopPaths
+	loopCursorPaths  map[loopCursor]branchPath
+	localLoopPaths   map[branchPath]int
+	nextLoopPath     branchPath
 
 	views *mapper.ViewBuilder
 	marks map[callEntry]mapper.LocationKind // entries and calls of the static analysis
@@ -265,9 +267,9 @@ type mappingExplorer struct {
 	ramDeferred        []flowWork
 	functions          map[uint16][]int // contexts of each function entry
 	needs              map[uint16]dependency
-	ramNeeds           map[uint16]ramInputs
-	ramVariants        map[callKey]int
-	cpuVariants        map[callKey]set.Set[cpuInputs]
+	ramNeeds           map[mapper.InstructionLocation]ramInputs
+	ramVariants        map[callKey]*ramInputVariants
+	cpuVariants        map[callKey]*cpuInputVariants
 	ramHelpers         map[callEntry]ramHelperKind
 	retiredCallers     map[uint16][]returnSite
 	ramInterrupts      []ramInterruptTarget
@@ -301,8 +303,8 @@ func newMappingExplorer(mem *mapper.Mapper, hints mapper.ExplorationHints, stopA
 		stateCounts:      make(map[widenKey]int),
 		functions:        make(map[uint16][]int),
 		needs:            make(map[uint16]dependency),
-		ramNeeds:         make(map[uint16]ramInputs),
-		ramVariants:      make(map[callKey]int),
+		ramNeeds:         make(map[mapper.InstructionLocation]ramInputs),
+		ramVariants:      make(map[callKey]*ramInputVariants),
 		ramHelpers:       make(map[callEntry]ramHelperKind),
 		retiredCallers:   make(map[uint16][]returnSite),
 	}
@@ -403,7 +405,7 @@ func (ex *mappingExplorer) step(work flowWork) {
 func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction) {
 	work.registers = normalizeRegisters(work.registers)
 	loc := work.location
-	if ex.stopAtUnofficial && stopAtUnofficialInstruction(ins.op.Instruction, loc.branch, ex.codeHint(loc.pc)) {
+	if !ex.allowedInstruction(loc, ins) {
 		return
 	}
 	if ex.isCallEntry(loc) {
@@ -569,7 +571,9 @@ func (ex *mappingExplorer) plausibleCode(state mapper.Snapshot, pc uint16) bool 
 	if plausible, ok := ex.probes[key]; ok {
 		return bool(plausible)
 	}
-	plausible := ex.plausiblePath(state, pc, set.New[uint16]())
+	physical := physicalOffset(ex.views.Mapping(state), pc)
+	prefix := ex.isCodeCandidate(ex.codeHint(pc), physical) || ex.plausibleTransferPrefix(state, pc)
+	plausible := prefix && ex.plausiblePath(state, pc, set.New[uint16]())
 	if len(ex.probes) < mappingLocationLimit {
 		ex.probes[key] = codeProbe(plausible)
 	}
@@ -589,7 +593,7 @@ func (ex *mappingExplorer) plausiblePath(state mapper.Snapshot, pc uint16, seen 
 			return true // The next window has an unknown bank.
 		}
 		ins, ok := readFlowInstruction(ex.mem, state, pc)
-		if !ok || !plausibleMappedInstruction(ex.mem, ins) {
+		if !ok || !ex.plausibleProbeInstruction(state, pc, ins, seen, followJumps) {
 			return false
 		}
 		if ex.endsInlineCall(state, ins, followJumps) {
@@ -656,6 +660,7 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 		ex.followReturn(loc, regs)
 
 	case cpu6502.JmpName:
+		ex.markKnownDispatchEntries(loc, regs, ins)
 		target, known := ins.jumpTarget(ex.mem, loc.state, regs)
 		if !known {
 			ex.followAdjacentJumpVectors(loc, next, regs, ins)
@@ -706,6 +711,10 @@ func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, 
 	// A branch with known flags has one successor. The other successor
 	// can be code on another path, which the static analysis finds.
 	taken, known := ins.branchOutcome(regs)
+	if known && !taken {
+		ex.markUntakenBranch(loc, next, ins)
+	}
+
 	continuation := regs
 	continuation.condition = ex.successorCondition(loc, next.pc, ins.op.Instruction.Name, false)
 	exitFirst := !known && ex.forwardLoopExit(loc, next, ins)
@@ -809,18 +818,19 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 	}
 	needs := ex.needs[target]
 	state := ex.mem.Inherit(site.state, uint8(needs))
-	regs, ready := ex.callRegisters(target, site)
+	entry := callEntry{
+		state:       state,
+		pc:          target,
+		speculative: site.speculative,
+	}
+	regs, ready := ex.callRegisters(entry, site)
 	if !ready {
 		return
 	}
 
 	key := callKey{
-		inputs: needs,
-		entry: callEntry{
-			state:       state,
-			pc:          target,
-			speculative: site.speculative,
-		},
+		inputs:    needs,
+		entry:     entry,
 		registers: regs,
 	}
 	key = ex.callStack(key, site)
@@ -834,6 +844,7 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 		ex.functions[target] = append(ex.functions[target], id)
 		ex.summaries = append(ex.summaries, &callSummary{
 			entry:         target,
+			entryState:    entry.state,
 			returnPC:      key.returnPC,
 			callerSet:     set.New[returnSite](),
 			bankCallerSet: set.New[bankCaller](),
@@ -986,7 +997,7 @@ func (ex *mappingExplorer) recordReturn(loc flowLocation, regs registers, contin
 	if loc.context == rootContext {
 		return
 	}
-	if ex.requireValueInputs(loc, regs.romReturnInputs()) {
+	if ex.requireValueInputs(loc, regs.derivedReturnInputs()) {
 		return
 	}
 	summary := ex.summaries[loc.context]
@@ -1059,13 +1070,13 @@ func (ex *mappingExplorer) returnToROM(site returnSite, exit functionExit, regs 
 		}
 	}
 
+	site.speculative = site.speculative || exit.speculative
 	if pc != site.pc {
 		ex.stopInlineCall(site)
 	} else {
 		ex.addReturnStop(site, state)
 	}
 
-	site.speculative = site.speculative || exit.speculative
 	kind := ex.returnKind(site, state, pc)
 	physical := physicalOffset(ex.views.Mapping(state), pc)
 	if kind == mapper.SpeculativeLocation && !ex.isCodeCandidate(ex.codeHint(pc), physical) &&
@@ -1078,6 +1089,7 @@ func (ex *mappingExplorer) returnToROM(site returnSite, exit functionExit, regs 
 		path:        cmp.Or(exit.path, site.path),
 		state:       state,
 		pc:          pc,
+		branch:      site.speculative,
 		speculative: site.speculative,
 	}
 	ex.markFlow(loc, pc, kind)
@@ -1087,6 +1099,9 @@ func (ex *mappingExplorer) returnToROM(site returnSite, exit functionExit, regs 
 // returnKind marks a new return bank as speculative when the caller's bank
 // or the path was a guess. The code probe did not check this continuation.
 func (ex *mappingExplorer) returnKind(site returnSite, state mapper.Snapshot, pc uint16) mapper.LocationKind {
+	if site.speculative {
+		return mapper.SpeculativeLocation
+	}
 	before := ex.views.Mapping(site.state)
 	after := ex.views.Mapping(state)
 	window := pc / windowSize
@@ -1094,14 +1109,14 @@ func (ex *mappingExplorer) returnKind(site returnSite, state mapper.Snapshot, pc
 		return mapper.EntryLocation
 	}
 	address := site.pc - 3 - site.inlineSize
-	if _, known := ex.mem.ReadSnapshot(site.state.WithoutGuesses(), address); known && !site.speculative {
+	if _, known := ex.mem.ReadSnapshot(site.state.WithoutGuesses(), address); known {
 		return mapper.EntryLocation
 	}
 	return mapper.SpeculativeLocation
 }
 
 // addReturnStop records a call that returns into another physical bank.
-// An unknown return bank or a return to the old bank keeps the continuation.
+// An unknown or speculative return, or a return to the old bank, keeps the continuation.
 func (ex *mappingExplorer) addReturnStop(site returnSite, state mapper.Snapshot) {
 	before := ex.views.Mapping(site.state)
 	address := site.pc - 3 - site.inlineSize
@@ -1116,7 +1131,7 @@ func (ex *mappingExplorer) addReturnStop(site returnSite, state mapper.Snapshot)
 	window := site.pc / windowSize
 	after := ex.views.Mapping(state)
 	var changed uint8
-	if before[window] >= 0 && after[window] >= 0 && before[window] != after[window] {
+	if !site.speculative && before[window] >= 0 && after[window] >= 0 && before[window] != after[window] {
 		changed = 1 << window
 	}
 
@@ -1155,11 +1170,22 @@ func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, a
 		}
 
 		next.state = state
+		next.branch = before.Changed(ex.views.Mapping(state))&(1<<(next.pc/windowSize)) != 0
+		if next.branch && next.speculative && !ex.plausibleWriteContinuation(next) {
+			continue
+		}
 		ex.markFlow(next, next.pc, mapper.EntryLocation)
 		ex.enqueue(next, regs)
 	}
 
 	ex.addStop(loc, changed)
+}
+
+// plausibleWriteContinuation checks a new bank selected by guessed code.
+// A bank write does not prove that the new bytes are executable code.
+func (ex *mappingExplorer) plausibleWriteContinuation(next flowLocation) bool {
+	physical := physicalOffset(ex.views.Mapping(next.state), next.pc)
+	return ex.isCodeCandidate(ex.codeHint(next.pc), physical) || ex.plausibleCode(next.state, next.pc)
 }
 
 // addStop records the CPU windows that a mapper write changes.

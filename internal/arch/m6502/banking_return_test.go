@@ -63,7 +63,7 @@ func TestExploreReturnFromGuessedBank(t *testing.T) {
 					assert.True(t, test.want)
 				}
 			}
-			assert.Equal(t, test.changed, slices.Contains(ex.results().Stops, mapper.Stop{
+			assert.Equal(t, test.changed && test.known && !test.guessed, slices.Contains(ex.results().Stops, mapper.Stop{
 				Physical: 0x2000,
 				Address:  0x8000,
 				Windows:  0x10,

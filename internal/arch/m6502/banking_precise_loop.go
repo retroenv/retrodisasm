@@ -80,7 +80,7 @@ func (ex *mappingExplorer) counterIndexPath(origin loopOrigin, value byte, fallb
 		ex.loopPaths[origin] = paths
 	}
 
-	path := paths.base + branchPath(paths.indexKey(fullyKnown(value)))*2
+	path := paths.base + (branchPath(value)+1)*2
 
 	return ex.localLoopPath(path, origin.context)
 }
@@ -95,14 +95,14 @@ func (ex *mappingExplorer) localLoopPath(path branchPath, context int) branchPat
 	return path
 }
 
-// counterLoopPath keeps known indexes separate when a loop writes indexed RAM.
+// counterLoopPath keeps known counters separate for RAM writes at variable addresses.
 // Calls in the loop can preserve an index that the direct copy check cannot use.
 func (ex *mappingExplorer) counterLoopPath(loc, next flowLocation, regs registers) branchPath {
 	if next.pc >= loc.pc {
 		return next.path
 	}
-	step, ok := readFlowInstruction(ex.mem, loc.state, loc.pc-1)
-	if !ok || step.size != 1 {
+	step, ok := ex.counterLoopStep(loc)
+	if !ok {
 		return next.path
 	}
 	var value knownByte
@@ -120,31 +120,49 @@ func (ex *mappingExplorer) counterLoopPath(loc, next flowLocation, regs register
 		return next.path
 	}
 
-	if !value.known() || !ex.indexedRAMLoop(loc, next.pc, register) {
+	if !value.known() || !ex.counterRAMLoop(loc, next.pc) {
 		return next.path
 	}
 
 	return ex.cursorLoopPath(loc, int(value.value), register, next.path)
 }
 
-func (ex *mappingExplorer) indexedRAMLoop(loc flowLocation, pc uint16, register valueSource) bool {
+func (ex *mappingExplorer) counterLoopStep(loc flowLocation) (flowInstruction, bool) {
+	if loc.pc >= 3 {
+		compare, known := readFlowInstruction(ex.mem, loc.state, loc.pc-2)
+		if known && compare.op.Addressing == cpu6502.ImmediateAddressing {
+			step, ok := readFlowInstruction(ex.mem, loc.state, loc.pc-3)
+			if ok && counterMatchesCompare(step, compare) {
+				return step, true
+			}
+		}
+	}
+
+	if loc.pc == 0 {
+		return flowInstruction{}, false
+	}
+	step, ok := readFlowInstruction(ex.mem, loc.state, loc.pc-1)
+
+	return step, ok && step.size == 1
+}
+
+func (ex *mappingExplorer) counterRAMLoop(loc flowLocation, pc uint16) bool {
 	for count := 0; count < plausibleInstructions && pc < loc.pc; count++ {
 		ins, ok := readFlowInstruction(ex.mem, loc.state, pc)
-		if !ok {
+		if !ok || ins.op.Instruction.Unofficial {
 			return false
 		}
-		indexed := false
-		switch ins.op.Addressing {
-		case cpu6502.ZeroPageXAddressing, cpu6502.AbsoluteXAddressing:
-			indexed = register == entryX
-		case cpu6502.ZeroPageYAddressing, cpu6502.AbsoluteYAddressing:
-			indexed = register == entryY
-		}
-
-		if indexed && ins.writesRAM() {
-			_, access := ex.mem.RAM(loc.state, ins.operand)
-			if access&mapper.RAMWrite != 0 {
+		if ins.writesRAM() {
+			switch ins.op.Addressing {
+			case cpu6502.IndirectXAddressing, cpu6502.IndirectYAddressing:
 				return true
+
+			case cpu6502.AbsoluteXAddressing, cpu6502.AbsoluteYAddressing,
+				cpu6502.ZeroPageXAddressing, cpu6502.ZeroPageYAddressing:
+
+				if _, access := ex.mem.RAM(loc.state, ins.operand); access&mapper.RAMWrite != 0 {
+					return true
+				}
 			}
 		}
 
@@ -179,4 +197,18 @@ func (ex *mappingExplorer) inlineROMCursor(state mapper.Snapshot, pc uint16, reg
 	}
 
 	return 0, false
+}
+
+func counterMatchesCompare(step, compare flowInstruction) bool {
+	if step.size != 1 {
+		return false
+	}
+	switch compare.op.Instruction.Name {
+	case cpu6502.CpxName:
+		return step.op.Instruction.Name == cpu6502.InxName || step.op.Instruction.Name == cpu6502.DexName
+	case cpu6502.CpyName:
+		return step.op.Instruction.Name == cpu6502.InyName || step.op.Instruction.Name == cpu6502.DeyName
+	default:
+		return false
+	}
 }

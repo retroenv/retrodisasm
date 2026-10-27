@@ -5,9 +5,9 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-// allowedTransferTarget prevents a guessed transfer from establishing an
-// unofficial instruction start. Known transfers and explicit code evidence
-// can establish such an entry. Unmapped targets use the normal bank probe.
+// allowedTransferTarget checks the code prefix of a guessed transfer.
+// Known transfers and explicit code evidence can enter unofficial code.
+// Unmapped targets use the normal bank probe.
 func (ex *mappingExplorer) allowedTransferTarget(state mapper.Snapshot, address uint16, speculative bool) bool {
 	if !speculative {
 		return true
@@ -22,10 +22,10 @@ func (ex *mappingExplorer) allowedTransferTarget(state mapper.Snapshot, address 
 	}
 	ins := cpu6502.Opcodes[value].Instruction
 
-	return ins != nil && !ins.Unofficial && ins.Name != cpu6502.KilName
+	return ins != nil && !ins.Unofficial && ins.Name != cpu6502.KilName && ex.plausibleTransferPrefix(state, address)
 }
 
-// endsInlineCall stops the code check before a dispatcher's inline table.
+// endsInlineCall stops the code check before inline table or reader data.
 // After a call or bank write, only a fixed bank can supply the helper.
 func (ex *mappingExplorer) endsInlineCall(state mapper.Snapshot, ins flowInstruction, unchanged bool) bool {
 	if ins.op.Instruction.Name != cpu6502.JsrName {
@@ -35,7 +35,7 @@ func (ex *mappingExplorer) endsInlineCall(state mapper.Snapshot, ins flowInstruc
 		state = ex.mem.Inherit(state, 0)
 	}
 
-	return ex.inlineJumpDispatcher(state, ins.operand)
+	return ex.inlineJumpDispatcher(state, ins.operand) || ex.readsReturnAddressData(state, ins.operand)
 }
 
 // inlineJumpDispatcher checks a short linear helper that removes the return
@@ -74,4 +74,36 @@ func (ex *mappingExplorer) inlineJumpDispatcher(state mapper.Snapshot, start uin
 	}
 
 	return false
+}
+
+// plausibleTransferPrefix checks a straight code prefix before its first
+// control transfer or bank write. A call can have inline data after it.
+func (ex *mappingExplorer) plausibleTransferPrefix(state mapper.Snapshot, pc uint16) bool {
+	stack := codePrefixStack{}
+	for range plausibleInstructions {
+		if _, mapped := ex.mem.ReadSnapshot(state, pc); !mapped {
+			return true
+		}
+		ins, valid := readFlowInstruction(ex.mem, state, pc)
+		if !valid || !plausibleMappedInstruction(ex.mem, ins) || !stack.accept(ins) {
+			return false
+		}
+		if ins.op.Addressing == cpu6502.RelativeAddressing || ex.changesJumpMapping(ins) ||
+			cpu6502.NotExecutingFollowingOpcodeInstructions.Contains(ins.op.Instruction.Name) {
+
+			return true
+		}
+		if ex.mem.HasLatchReads() {
+			reads := ins.latchReads(registers{})
+			for _, read := range reads.addresses[:reads.count] {
+				if next, _ := ex.mem.ReadBankLatch(state, read.address, read.mask); next != state {
+					return true
+				}
+			}
+		}
+
+		pc += uint16(ins.size)
+	}
+
+	return true
 }
