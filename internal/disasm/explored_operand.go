@@ -5,7 +5,7 @@ import "github.com/retroenv/retrodisasm/internal/program"
 // IsKnownExploredOpcode reports a start reached without a bank guess.
 func (dis *Disasm) IsKnownExploredOpcode(address uint16) bool {
 	physical, ok := dis.mapper.Resolve(address)
-	return ok && dis.knownExplored.Contains(codeKey(physical, address))
+	return ok && !dis.unreachableAddresses.Contains(address) && dis.knownExplored.Contains(codeKey(physical, address))
 }
 
 // isKnownExploredOperand checks known boundaries before parsing reaches them.

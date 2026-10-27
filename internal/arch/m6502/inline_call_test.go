@@ -130,3 +130,69 @@ func TestExploreInlineOperandInCallerBank(t *testing.T) {
 		}, 0x8000))
 	}
 }
+
+func TestRegisterReturnAddressAdvance(t *testing.T) {
+	for _, highX := range []bool{false, true} {
+		for _, size := range []byte{1, 2, 3, 7, 0xff} {
+			for _, pointer := range []byte{4, 0x16, 0xfe, 0xff} {
+				code := registerReturnTestCode(pointer, size, highX)
+				assert.Equal(t, uint16(size), returnAddressAdvance(code))
+				assert.Equal(t, uint16(0), returnAddressAdvance(code[:len(code)-1]))
+			}
+		}
+	}
+}
+
+func TestRegisterReturnAddressAdvanceRejectsOtherStackCode(t *testing.T) {
+	code := registerReturnTestCode(0x16, 2, false)
+	for _, index := range []int{0, 5, 6, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19} {
+		invalid := bytes.Clone(code)
+		invalid[index] = 0xff
+		assert.Equal(t, uint16(0), returnAddressAdvance(invalid), "byte %d", index)
+	}
+	code[11] = 0
+	assert.Equal(t, uint16(0), returnAddressAdvance(code))
+}
+
+func TestExploreRegisterAdjustedInlineReturn(t *testing.T) {
+	for _, highX := range []bool{false, true} {
+		cart := &cartridge.Cartridge{
+			Mapper: 4,
+			PRG:    make([]byte, 0x10000),
+		}
+		copy(cart.PRG[0xe000:], []byte{0x20, 0, 0xe1, 0x02, 0x02,
+			0xa9, 7, 0x8d, 0, 0x80, 0xa9, 3, 0x8d, 1, 0x80, 0x4c, 0, 0xa0})
+		helper := append(registerReturnTestCode(0x16, 2, highX), 0x60)
+		copy(cart.PRG[0xe100:], helper)
+		cart.PRG[0x6000] = 0x60
+		copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+		assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
+		for loc := range ex.seen {
+			assert.False(t, loc.pc >= 0xe003 && loc.pc < 0xe005)
+		}
+	}
+}
+
+func registerReturnTestCode(pointer, size byte, highX bool) []byte {
+	code := []byte{0x68, 0x85, pointer, 0x68, 0x85, pointer + 1,
+		0xa8, 0xa5, pointer, 0x18, 0x69, size, 0xaa, 0x90, 1, 0xc8, 0x98, 0x48, 0x8a, 0x48}
+	if highX {
+		code[6] = 0xaa
+		code[12] = 0xa8
+		code[15] = 0xe8
+		code[16] = 0x8a
+		code[18] = 0x98
+	}
+
+	return code
+}
+
+func TestInlineCallTargetNeedsTwoOperandBytes(t *testing.T) {
+	ar := &Arch6502{
+		dis: &mockDisasm{
+			rom: registerReturnTestCode(0x16, 1, false),
+		},
+	}
+	assert.Equal(t, uint16(0), ar.inlineCallDataSize(0x8000))
+}

@@ -108,6 +108,7 @@ type Arch6502 struct {
 	callbackStores       map[callbackPointer][]callbackTarget
 	callbackData         set.Set[callbackPointer]
 	callbackSources      map[callbackTarget][]callbackPointer
+	inlineOperands       set.Set[uint16]
 	moduleSources        set.Set[uint16]
 	pendingModuleVectors []moduleVector
 }
@@ -203,8 +204,7 @@ func (ar *Arch6502) ProcessOffset(address uint16, offsetInfo *offset.DisasmOffse
 		}
 	} else if !isSecondComplementaryBranch {
 		// Only add following address if this is not a second complementary branch
-		opcodeLength := uint16(len(offsetInfo.Data))
-		followingOpcodeAddress := pc + opcodeLength
+		followingOpcodeAddress := ar.inlineCallContinuation(pc, offsetInfo)
 		ar.dis.AddAddressToParse(followingOpcodeAddress, offsetInfo.Context, address, instruction, false)
 		if err := ar.checkForJumpEngineCall(pc, offsetInfo); err != nil {
 			return false, err

@@ -221,6 +221,9 @@ func (dis *Disasm) addExplorationEntry(address, from uint16, table bool) {
 // isExplored reports whether the mapping exploration decoded an instruction
 // at the address in the mapped bank.
 func (dis *Disasm) isExplored(address uint16) bool {
+	if dis.unreachableAddresses.Contains(address) {
+		return false
+	}
 	physical, ok := dis.mapper.Resolve(address)
 	code := dis.explored
 	if !dis.speculativeFlow && dis.knownExplored != nil {

@@ -18,6 +18,9 @@ var errInstructionOverlapsIRQHandlers = errors.New("instruction overlaps IRQ han
 // initializeOffsetInfo initializes the offset info and returns
 // whether the offset should process inspection for code parameters.
 func (ar *Arch6502) initializeOffsetInfo(offsetInfo *offset.DisasmOffset) (bool, error) {
+	if ar.inlineOperands.Contains(ar.dis.ProgramCounter()) {
+		return false, nil
+	}
 	if offsetInfo.IsType(program.CodeOffset) {
 		return false, nil // was set by CDL
 	}

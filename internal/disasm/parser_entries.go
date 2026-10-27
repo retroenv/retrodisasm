@@ -45,7 +45,7 @@ func (dis *Disasm) deferOperandCall(address, from uint16, current instruction.In
 
 func (dis *Disasm) isAnyExplored(address uint16) bool {
 	physical, ok := dis.mapper.Resolve(address)
-	return ok && dis.explored.Contains(codeKey(physical, address))
+	return ok && !dis.unreachableAddresses.Contains(address) && dis.explored.Contains(codeKey(physical, address))
 }
 
 type callMappingChecker interface {
