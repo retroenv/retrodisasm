@@ -12,9 +12,12 @@ const (
 	wordInputHelper
 )
 
+// helperStoreEvidence collects the stores of a short RAM helper.
+// Stores to adjacent bytes and arithmetic identify word helpers.
 type helperStoreEvidence struct {
+	bank bool
+
 	written    ramInputs
-	bank       bool
 	word       bool
 	arithmetic bool
 }
@@ -47,8 +50,8 @@ func (evidence *helperStoreEvidence) observe(mem *mapper.Mapper, state mapper.Sn
 		return
 	}
 
-	previous := address&0xff00 | uint16(byte(address-1))
-	next := address&0xff00 | uint16(byte(address+1))
+	previous := samePagePrevious(address)
+	next := samePageNext(address)
 	evidence.word = evidence.word || evidence.written.contains(previous) || evidence.written.contains(next)
 	if address > 0 {
 		evidence.word = evidence.word || evidence.written.contains(address-1)

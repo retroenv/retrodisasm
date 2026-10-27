@@ -8,7 +8,7 @@ import (
 )
 
 func TestGTROMRegisterDecoding(t *testing.T) {
-	mem := latchMapper(t, 111, 0x80000)
+	mem := newTestMapper(t, 111, 0x80000)
 	for address := range 1 << 16 {
 		state, handled := mem.Write(mem.PowerOn(), uint16(address), 3)
 		want := address >= 0x5000 && address < 0x6000 || address >= 0x7000 && address < 0x8000
@@ -22,7 +22,7 @@ func TestGTROMRegisterDecoding(t *testing.T) {
 
 func TestGTROMBankBits(t *testing.T) {
 	for _, size := range []int{0x8000, 0x10000, 0x20000, 0x40000, 0x80000} {
-		mem := latchMapper(t, 111, size)
+		mem := newTestMapper(t, 111, size)
 		for value := range 256 {
 			state, handled := mem.Write(mem.PowerOn(), 0x7fff, byte(value))
 			assert.True(t, handled)
@@ -73,7 +73,7 @@ func TestGTROMRejectsUnsupportedLayout(t *testing.T) {
 }
 
 func TestGTROMLatchReads(t *testing.T) {
-	mem := latchMapper(t, 111, 0x80000)
+	mem := newTestMapper(t, 111, 0x80000)
 	assert.True(t, mem.HasLatchReads())
 	state, handled := mem.Write(mem.PowerOn(), 0x5000, 3)
 	assert.True(t, handled)
@@ -92,11 +92,11 @@ func TestGTROMLatchReads(t *testing.T) {
 	assert.True(t, possible)
 	_, possible = mem.ReadBankLatch(state, 0x8000, 0x8000)
 	assert.False(t, possible)
-	fixed := latchMapper(t, 111, 0x8000)
+	fixed := newTestMapper(t, 111, 0x8000)
 	next, read := fixed.ReadBankLatch(fixed.PowerOn(), 0x5000, 0xffff)
 	assert.True(t, read)
 	assert.Equal(t, 0, fixed.Mapping(next)[4])
-	other := latchMapper(t, 7, 0x10000)
+	other := newTestMapper(t, 7, 0x10000)
 	assert.False(t, other.HasLatchReads())
 	next, read = other.ReadBankLatch(other.PowerOn(), 0x5000, 0xffff)
 	assert.False(t, read)

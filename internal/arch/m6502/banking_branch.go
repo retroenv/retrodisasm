@@ -5,10 +5,16 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
+// branchTarget returns the target of a relative branch. The offset is
+// relative to the address of the next instruction.
+func (ins flowInstruction) branchTarget(next uint16) uint16 {
+	return next + uint16(int16(int8(ins.operand)))
+}
+
 // forwardLoopExit checks for a pointer copy after a forward loop exit.
 // The copy needs the index from before the next loop iteration.
 func (ex *mappingExplorer) forwardLoopExit(loc, next flowLocation, branch flowInstruction) bool {
-	target := next.pc + uint16(int16(int8(branch.operand)))
+	target := branch.branchTarget(next.pc)
 	if target <= next.pc || target-next.pc > copyLoopMaxBytes || target/windowSize != loc.pc/windowSize {
 		return false
 	}
@@ -17,15 +23,12 @@ func (ex *mappingExplorer) forwardLoopExit(loc, next flowLocation, branch flowIn
 	}
 	for pc := next.pc; pc < target; {
 		ins, ok := readFlowInstruction(ex.mem, loc.state, pc)
-		if !ok || ins.op.Instruction.Unofficial || ins.op.Instruction.Name == cpu6502.JsrName ||
-			cpu6502.NotExecutingFollowingOpcodeInstructions.Contains(ins.op.Instruction.Name) {
-
+		if !ok || ins.op.Instruction.Unofficial || leavesLinearCode(ins) {
 			return false
 		}
 		nextPC := pc + uint16(ins.size)
 		if ins.op.Addressing == cpu6502.RelativeAddressing {
-			back := nextPC + uint16(int16(int8(ins.operand)))
-			return back <= loc.pc
+			return ins.branchTarget(nextPC) <= loc.pc
 		}
 		pc = nextPC
 	}
@@ -56,7 +59,7 @@ func (ex *mappingExplorer) loopPointerExit(state mapper.Snapshot, pc uint16) boo
 		return false
 	}
 	other, _, ok := ex.pointerStore(state, next+uint16(high.size))
-	wrapped := address&0xff00 | uint16(byte(address+1))
+	wrapped := samePageNext(address)
 
 	return ok && (other == address+1 || other == wrapped)
 }

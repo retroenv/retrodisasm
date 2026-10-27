@@ -8,7 +8,7 @@ import (
 )
 
 func TestColorDreamsPRGRegister(t *testing.T) {
-	mem := latchMapper(t, 11, 0x20000)
+	mem := newTestMapper(t, 11, 0x20000)
 	assert.Equal(t, 4, mem.StateCount())
 	assert.Equal(t, -1, mem.Mapping(mem.PowerOn())[7])
 	assert.Len(t, mem.ResolveState(mem.PowerOn(), 0xfffc), 4)
@@ -40,9 +40,18 @@ func TestColorDreamsBusConflicts(t *testing.T) {
 		banks    []int
 	}{
 		{banks: []int{3, 1}},
-		{metadata: &cartridge.NES2Metadata{}, banks: []int{3, 1}},
-		{metadata: &cartridge.NES2Metadata{Submapper: 1}, banks: []int{3}},
-		{metadata: &cartridge.NES2Metadata{Submapper: 2}, banks: []int{1}},
+		{
+			metadata: &cartridge.NES2Metadata{},
+			banks:    []int{3, 1},
+		},
+		{
+			metadata: &cartridge.NES2Metadata{Submapper: 1},
+			banks:    []int{3},
+		},
+		{
+			metadata: &cartridge.NES2Metadata{Submapper: 2},
+			banks:    []int{1},
+		},
 	} {
 		cart := &cartridge.Cartridge{
 			Mapper: 11,
@@ -95,7 +104,7 @@ func TestColorDreamsSizes(t *testing.T) {
 		assert.Error(t, err)
 	}
 	for _, size := range []int{0x8000, 0x10000, 0x20000} {
-		mem := latchMapper(t, 11, size)
+		mem := newTestMapper(t, 11, size)
 		state, handled := mem.WritePartial(mem.PowerOn(), 0x8000, 3, byte(size/0x8000-1))
 		assert.True(t, handled)
 		assert.Equal(t, size-0x8000, mem.Mapping(state)[4])

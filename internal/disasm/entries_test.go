@@ -60,8 +60,12 @@ func TestStaticEntryDoesNotKeepUnrelatedCallerBank(t *testing.T) {
 	}
 	index := newExplorationIndex(mapper.Exploration{})
 	entries := index.newEntries(mem, view, []explorationDestination{
-		{address: 0x8100},
-		{address: 0xc100},
+		{
+			address: 0x8100,
+		},
+		{
+			address: 0xc100,
+		},
 	}, set.New[explorationKey]())
 	assert.Len(t, entries, 2)
 
@@ -98,7 +102,9 @@ func TestUnmappedStaticEntryKeepsWindowsForCodeProbe(t *testing.T) {
 	}
 	index := newExplorationIndex(mapper.Exploration{})
 	entries := index.newEntries(mem, view, []explorationDestination{
-		{address: 0xa000},
+		{
+			address: 0xa000,
+		},
 	}, set.New[explorationKey]())
 	assert.Len(t, entries, 1)
 	assert.Equal(t, state, entries[0].State)

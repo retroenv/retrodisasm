@@ -2,7 +2,6 @@ package pipeline
 
 import (
 	"fmt"
-	"strconv"
 	"testing"
 
 	"github.com/retroenv/retrodisasm/internal/program"
@@ -49,23 +48,19 @@ func TestInterleavedJumpTableRequiresAlignedIndex(t *testing.T) {
 }
 
 func TestInterleavedJumpTableOutput(t *testing.T) {
-	for _, format := range []string{"ca65", "asm6", "nesasm", "retroasm"} {
-		for _, split := range []bool{false, true} {
-			t.Run(format+"/"+strconv.FormatBool(split), func(t *testing.T) {
-				cart := interleavedTableCart(interleavedTableTest{
-					load:      0xbd,
-					highFirst: true,
-					bigEndian: true,
-					aligned:   true,
-				})
-				app, opts, _ := disassembleBanked(t, cart, format, split)
-				assert.True(t, app.PRG[0].Offsets[0x200].IsType(program.CodeOffset))
-				assert.True(t, app.PRG[0].Offsets[0x210].IsType(program.CodeOffset))
-				t.Run("reassembly", func(t *testing.T) {
-					verifyBankedOutput(t, format, opts, cart, app)
-				})
+	for format, split := range bankedOutputs() {
+		t.Run(outputName(format, split), func(t *testing.T) {
+			cart := interleavedTableCart(interleavedTableTest{
+				load:      0xbd,
+				highFirst: true,
+				bigEndian: true,
+				aligned:   true,
 			})
-		}
+			app, opts, _ := disassembleBanked(t, cart, format, split)
+			assert.True(t, app.PRG[0].Offsets[0x200].IsType(program.CodeOffset))
+			assert.True(t, app.PRG[0].Offsets[0x210].IsType(program.CodeOffset))
+			verifyReassembly(t, format, opts, cart, app)
+		})
 	}
 }
 

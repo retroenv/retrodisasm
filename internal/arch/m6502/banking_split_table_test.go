@@ -9,21 +9,16 @@ import (
 	"github.com/retroenv/retrogolib/assert"
 )
 
+type splitDispatchRAMCase struct {
+	load     byte
+	store    byte
+	transfer byte
+	pointer  uint16
+	reverse  bool
+}
+
 func TestExploreSplitDispatchKeepsRAMInputs(t *testing.T) {
-	for _, test := range []struct {
-		load     byte
-		store    byte
-		transfer byte
-		pointer  uint16
-		reverse  bool
-	}{
-		{load: 0xbd, store: 0x85, transfer: 0xaa, pointer: 0x20},
-		{load: 0xb9, store: 0x85, transfer: 0xa8, pointer: 0x20},
-		{load: 0xbe, store: 0x86, transfer: 0xa8, pointer: 0x20},
-		{load: 0xbc, store: 0x84, transfer: 0xaa, pointer: 0x20},
-		{load: 0xbd, store: 0x85, transfer: 0xaa, pointer: 0xff, reverse: true},
-		{load: 0xbe, store: 0x86, transfer: 0xa8, pointer: 0x60ff, reverse: true},
-	} {
+	for _, test := range splitDispatchRAMCases() {
 		t.Run(fmt.Sprintf("%02x-%04x", test.load, test.pointer), func(t *testing.T) {
 			low := test.pointer
 			high := test.pointer&0xff00 | uint16(byte(test.pointer+1))
@@ -48,6 +43,49 @@ func TestExploreSplitDispatchKeepsRAMInputs(t *testing.T) {
 	}
 }
 
+func splitDispatchRAMCases() []splitDispatchRAMCase {
+	return []splitDispatchRAMCase{
+		{
+			load:     0xbd,
+			store:    0x85,
+			transfer: 0xaa,
+			pointer:  0x20,
+		},
+		{
+			load:     0xb9,
+			store:    0x85,
+			transfer: 0xa8,
+			pointer:  0x20,
+		},
+		{
+			load:     0xbe,
+			store:    0x86,
+			transfer: 0xa8,
+			pointer:  0x20,
+		},
+		{
+			load:     0xbc,
+			store:    0x84,
+			transfer: 0xaa,
+			pointer:  0x20,
+		},
+		{
+			load:     0xbd,
+			store:    0x85,
+			transfer: 0xaa,
+			pointer:  0xff,
+			reverse:  true,
+		},
+		{
+			load:     0xbe,
+			store:    0x86,
+			transfer: 0xa8,
+			pointer:  0x60ff,
+			reverse:  true,
+		},
+	}
+}
+
 func TestSplitDispatchRequiresExecutedPointerStores(t *testing.T) {
 	cart := splitDispatchTestCart([]byte{0x6c, 0x20, 0})
 	copy(cart.PRG[0xdff6:], []byte{0xbd, 0x80, 0xe0, 0x85, 0x20, 0xbd, 0x82, 0xe0, 0x85, 0x21})
@@ -58,8 +96,11 @@ func TestSplitDispatchRequiresExecutedPointerStores(t *testing.T) {
 }
 
 func TestSplitDispatchIndexBounds(t *testing.T) {
-	assert.True(t, splitDispatchIndexBounded(knownByte{mask: 0xfe}, 2))
-	assert.False(t, splitDispatchIndexBounded(knownByte{mask: 0xfe}, 1))
+	evenIndex := knownByte{
+		mask: 0xfe,
+	}
+	assert.True(t, splitDispatchIndexBounded(evenIndex, 2))
+	assert.False(t, splitDispatchIndexBounded(evenIndex, 1))
 	assert.True(t, splitDispatchIndexBounded(fullyKnown(5), 6))
 	assert.False(t, splitDispatchIndexBounded(fullyKnown(5), 5))
 	assert.True(t, splitDispatchIndexBounded(knownByte{}, 256))

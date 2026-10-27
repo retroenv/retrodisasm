@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/retroenv/retrodisasm/internal/assembler"
-	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
@@ -31,7 +29,7 @@ func TestDisasmStopsAtKIL(t *testing.T) {
 						// A separate branch can reach the bytes after KIL.
 						copy(cart.PRG[base:], []byte{0xd0, 1})
 					}
-					dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+					dis := newNESTestProgram(t, cart)
 					app, err := dis.analyzeMappings(t.Context())
 					assert.NoError(t, err)
 					bank := app.PRG[bankIndex]

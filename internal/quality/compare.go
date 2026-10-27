@@ -21,14 +21,16 @@ type Comparison struct {
 	AddedRawOverlaps   []int
 	RemovedRawOverlaps []int
 
-	// These changes need review. They do not prove an error.
-	AddedUnobserved   []int
-	RemovedUnobserved []int
-	AddedWarnings     []Warning
-	RemovedWarnings   []Warning
-
+	// Changes to traced starts outside the sample need review. They do not
+	// prove an error.
+	AddedUnobserved         []int
+	RemovedUnobserved       []int
 	GainedUnobservedDecoded []int
 	LostUnobservedDecoded   []int
+
+	// Warning changes need review. They do not prove an error.
+	AddedWarnings           []Warning
+	RemovedWarnings         []Warning
 	AddedObservedWarnings   []Warning
 	AddedUnobservedWarnings []Warning
 
@@ -95,31 +97,33 @@ func Compare(before, after Coverage) (Comparison, error) {
 		return Comparison{}, errors.New("quality comparison requires the same execution sample")
 	}
 	change := Comparison{
-		Gained:             difference(after.Decoded, before.Decoded),
-		Lost:               difference(before.Decoded, after.Decoded),
-		AddedMissing:       difference(after.Missing, before.Missing),
-		AddedConflicts:     difference(after.Conflicts, before.Conflicts),
-		RemovedConflicts:   difference(before.Conflicts, after.Conflicts),
+		Gained:           difference(after.Decoded, before.Decoded),
+		Lost:             difference(before.Decoded, after.Decoded),
+		AddedMissing:     difference(after.Missing, before.Missing),
+		AddedConflicts:   difference(after.Conflicts, before.Conflicts),
+		RemovedConflicts: difference(before.Conflicts, after.Conflicts),
+
 		AddedRawOverlaps:   difference(after.RawOverlaps, before.RawOverlaps),
 		RemovedRawOverlaps: difference(before.RawOverlaps, after.RawOverlaps),
-		AddedUnobserved:    difference(after.UnobservedLocations, before.UnobservedLocations),
-		RemovedUnobserved:  difference(before.UnobservedLocations, after.UnobservedLocations),
-		AddedWarnings:      warningDifference(after.Warnings, before.Warnings),
-		RemovedWarnings:    warningDifference(before.Warnings, after.Warnings),
 
+		AddedUnobserved:         difference(after.UnobservedLocations, before.UnobservedLocations),
+		RemovedUnobserved:       difference(before.UnobservedLocations, after.UnobservedLocations),
 		GainedUnobservedDecoded: difference(after.UnobservedDecoded, before.UnobservedDecoded),
 		LostUnobservedDecoded:   difference(before.UnobservedDecoded, after.UnobservedDecoded),
+
+		AddedWarnings:           warningDifference(after.Warnings, before.Warnings),
+		RemovedWarnings:         warningDifference(before.Warnings, after.Warnings),
 		AddedObservedWarnings:   warningDifference(after.ObservedWarnings, before.ObservedWarnings),
 		AddedUnobservedWarnings: warningDifference(after.UnobservedWarnings, before.UnobservedWarnings),
+
+		AddedCodeViews:   codeViewDifference(after.CodeViews, before.CodeViews),
+		RemovedCodeViews: codeViewDifference(before.CodeViews, after.CodeViews),
 
 		GainedDecodedViews:   instructionLocationDifference(after.DecodedViews, before.DecodedViews),
 		LostDecodedViews:     instructionLocationDifference(before.DecodedViews, after.DecodedViews),
 		AddedMissingViews:    instructionLocationDifference(after.MissingViews, before.MissingViews),
 		AddedConflictViews:   instructionLocationDifference(after.ConflictViews, before.ConflictViews),
 		RemovedConflictViews: instructionLocationDifference(before.ConflictViews, after.ConflictViews),
-
-		AddedCodeViews:   codeViewDifference(after.CodeViews, before.CodeViews),
-		RemovedCodeViews: codeViewDifference(before.CodeViews, after.CodeViews),
 	}
 	change.GainedUnmatchedDecoded = unmatchedDecoded(after, change.Gained)
 	change.LostUnmatchedDecoded = unmatchedDecoded(before, change.Lost)
@@ -129,21 +133,11 @@ func Compare(before, after Coverage) (Comparison, error) {
 }
 
 func warningDifference(first, second []Warning) []Warning {
-	second = sortedWarnings(second)
-	var result []Warning
-	for _, warning := range sortedWarnings(first) {
-		if _, found := slices.BinarySearchFunc(second, warning, compareWarnings); !found {
-			result = append(result, warning)
-		}
-	}
-
-	return result
+	return setDifference(first, second, compareWarnings)
 }
 
 func sortedWarnings(warnings []Warning) []Warning {
-	warnings = slices.Clone(warnings)
-	slices.SortFunc(warnings, compareWarnings)
-	return slices.Compact(warnings)
+	return sortedSet(warnings, compareWarnings)
 }
 
 func compareWarnings(first, second Warning) int {
@@ -151,13 +145,39 @@ func compareWarnings(first, second Warning) int {
 }
 
 func difference(first, second []int) []int {
-	second = sortedUnique(second)
-	var result []int
-	for _, value := range sortedUnique(first) {
-		if _, found := slices.BinarySearch(second, value); !found {
+	return setDifference(first, second, cmp.Compare[int])
+}
+
+// sortedSet returns a sorted copy of values with no duplicates. The compare
+// function must return zero only for equal values. The input does not change.
+func sortedSet[T comparable](values []T, compare func(T, T) int) []T {
+	values = slices.Clone(values)
+	slices.SortFunc(values, compare)
+	return slices.Compact(values)
+}
+
+// setDifference returns the sorted values of first that are not in second,
+// with no duplicates. The inputs do not change.
+func setDifference[T comparable](first, second []T, compare func(T, T) int) []T {
+	second = sortedSet(second, compare)
+	var result []T
+	for _, value := range sortedSet(first, compare) {
+		if _, found := slices.BinarySearchFunc(second, value, compare); !found {
 			result = append(result, value)
 		}
 	}
 
 	return result
+}
+
+// compareBool orders false before true.
+func compareBool(first, second bool) int {
+	switch {
+	case first == second:
+		return 0
+	case first:
+		return 1
+	default:
+		return -1
+	}
 }

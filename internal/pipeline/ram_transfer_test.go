@@ -8,7 +8,7 @@ import (
 )
 
 func TestCopiedRAMBankTrampolineOutput(t *testing.T) {
-	for _, format := range []string{"ca65", "asm6", "nesasm", "retroasm"} {
+	for _, format := range bankedFormats {
 		t.Run(format, func(t *testing.T) {
 			cart := &cartridge.Cartridge{
 				Mapper: 2,

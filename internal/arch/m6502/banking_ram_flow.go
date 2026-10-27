@@ -130,7 +130,7 @@ func (ex *mappingExplorer) ramBranch(work ramWork, ins flowInstruction) {
 	next := loc.pc + uint16(ins.size)
 	taken, known := ins.branchOutcome(work.registers)
 	if !known || taken {
-		target := next + uint16(int16(int8(ins.operand)))
+		target := ins.branchTarget(next)
 		branch := work
 		branch.registers.condition = ex.ramBranchCondition(work, target, ins.op.Instruction.Name, true)
 		ex.ramJump(branch, target)

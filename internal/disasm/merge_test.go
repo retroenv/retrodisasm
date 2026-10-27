@@ -3,7 +3,6 @@ package disasm
 import (
 	"testing"
 
-	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/assert"
 )
@@ -44,8 +43,16 @@ func TestSplitLabelsKeepsOverlappingRecords(t *testing.T) {
 		data  []byte
 		owned int
 	}{
-		{name: "word pointers", data: []byte{0x25, 0x81, 0x90}, owned: 2},
-		{name: "long raw record", data: []byte{0x25, 0x81, 0x90, 0xaa, 0xbb}, owned: 5},
+		{
+			name:  "word pointers",
+			data:  []byte{0x25, 0x81, 0x90},
+			owned: 2,
+		},
+		{
+			name:  "long raw record",
+			data:  []byte{0x25, 0x81, 0x90, 0xaa, 0xbb},
+			owned: 5,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			bank := mergeBank(0, 0x8000, 0, test.data)
@@ -117,7 +124,10 @@ func TestMergerKeepsImportedDataLabels(t *testing.T) {
 	bank.Offsets[0].Data = []byte{1, 2, 3}
 	bank.Offsets[1].Data = nil
 	bank.Offsets[2].Data = nil
-	applyLabels(bank, []bankLabel{{index: 1, names: []string{"DataByte"}}})
+	applyLabels(bank, []bankLabel{{
+		index: 1,
+		names: []string{"DataByte"},
+	}})
 	splitLabeledRecords(bank)
 	assert.Equal(t, "DataByte", bank.Offsets[1].Label)
 	assert.Equal(t, []byte{2}, bank.Offsets[1].Data)
@@ -227,13 +237,6 @@ func TestMergerFillsBankWithoutView(t *testing.T) {
 	assert.Len(t, result.PRG, 2)
 	assert.Equal(t, []byte{0x42}, result.PRG[1].Offsets[0].Data)
 	assert.True(t, result.PRG[1].Offsets[0].IsType(program.DataOffset))
-}
-
-func viewKey(bank int, origin uint16) mapper.ViewKey {
-	return mapper.ViewKey{
-		Bank:   bank,
-		Origin: origin,
-	}
 }
 
 func mergeProgram(banks ...*program.PRGBank) *program.Program {

@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"strconv"
 	"testing"
 
 	"github.com/retroenv/retrodisasm/internal/program"
@@ -10,20 +9,16 @@ import (
 )
 
 func TestSteppedJumpTableOutput(t *testing.T) {
-	for _, format := range []string{"ca65", "asm6", "nesasm", "retroasm"} {
-		for _, split := range []bool{false, true} {
-			t.Run(format+"/"+strconv.FormatBool(split), func(t *testing.T) {
-				cart := steppedTableCartridge(true)
-				app, opts, _ := disassembleBanked(t, cart, format, split)
-				for _, target := range []int{0x200, 0x210} {
-					assert.True(t, app.PRG[0].Offsets[target].IsType(program.CodeOffset))
-				}
-				assert.False(t, app.PRG[0].Offsets[0x220].IsType(program.CodeOffset))
-				t.Run("reassembly", func(t *testing.T) {
-					verifyBankedOutput(t, format, opts, cart, app)
-				})
-			})
-		}
+	for format, split := range bankedOutputs() {
+		t.Run(outputName(format, split), func(t *testing.T) {
+			cart := steppedTableCartridge(true)
+			app, opts, _ := disassembleBanked(t, cart, format, split)
+			for _, target := range []int{0x200, 0x210} {
+				assert.True(t, app.PRG[0].Offsets[target].IsType(program.CodeOffset))
+			}
+			assert.False(t, app.PRG[0].Offsets[0x220].IsType(program.CodeOffset))
+			verifyReassembly(t, format, opts, cart, app)
+		})
 	}
 }
 

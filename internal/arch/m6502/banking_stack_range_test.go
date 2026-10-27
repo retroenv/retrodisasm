@@ -14,8 +14,12 @@ func TestPartialStoreKeepsLocalStack(t *testing.T) {
 		for _, mirror := range []uint16{0, 0x800, 0x1000, 0x1800} {
 			regs := registers{
 				a: fullyKnown(0),
-				x: knownByte{mask: 0xf0},
-				y: knownByte{mask: 0xf0},
+				x: knownByte{
+					mask: 0xf0,
+				},
+				y: knownByte{
+					mask: 0xf0,
+				},
 			}
 			regs.stack = regs.stack.push(fullyKnown(2))
 			ins := flowInstruction{

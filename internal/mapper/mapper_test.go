@@ -270,3 +270,14 @@ func TestLog2(t *testing.T) {
 		assert.Equal(t, tt.expected, result)
 	}
 }
+
+// newTestMapper returns a mapper for a cartridge with an empty PRG ROM.
+func newTestMapper(t *testing.T, mapperID uint16, size int) *Mapper {
+	t.Helper()
+	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
+		Mapper: mapperID,
+		PRG:    make([]byte, size),
+	})
+	assert.NoError(t, err)
+	return mem
+}

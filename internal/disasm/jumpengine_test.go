@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/retroenv/retrodisasm/internal/assembler"
-	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
@@ -20,16 +18,34 @@ func TestJumpTableBeforeFunctionEntry(t *testing.T) {
 			pointer byte
 			keep    bool
 		}{
-			{name: "little endian", low: 0x80, high: 0x81, pointer: 0x20, keep: true},
-			{name: "other pointer", low: 0x80, high: 0x81, pointer: 0x30},
-			{name: "reversed bytes", low: 0x81, high: 0x80, pointer: 0x20},
-			{name: "same byte", low: 0x80, high: 0x80, pointer: 0x20},
+			{
+				name:    "little endian",
+				low:     0x80,
+				high:    0x81,
+				pointer: 0x20,
+				keep:    true,
+			},
+			{
+				name:    "other pointer",
+				low:     0x80,
+				high:    0x81,
+				pointer: 0x30,
+			},
+			{
+				name:    "reversed bytes",
+				low:     0x81,
+				high:    0x80,
+				pointer: 0x20,
+			},
+			{
+				name:    "same byte",
+				low:     0x80,
+				high:    0x80,
+				pointer: 0x20,
+			},
 		} {
 			t.Run(fmt.Sprintf("load=%02x/%s", load, test.name), func(t *testing.T) {
-				cart := &cartridge.Cartridge{
-					Mapper: 9,
-					PRG:    make([]byte, 0x10000),
-				}
+				cart := newBankedCartridge(mmc2Mapper)
 				copy(cart.PRG[0xe100:], []byte{0x4c, 0, 0xe0})
 				copy(cart.PRG[0xe000:], []byte{
 					0xa5, 0x10, 0x0a, 0xaa, 0xa8,
@@ -40,7 +56,7 @@ func TestJumpTableBeforeFunctionEntry(t *testing.T) {
 				copy(cart.PRG[0xe200:], []byte{0xa9, 1, 0x60})
 				copy(cart.PRG[0xe210:], []byte{0xa9, 2, 0x60})
 				copy(cart.PRG[0xfffc:], []byte{0, 0xe1})
-				dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+				dis := newNESTestProgram(t, cart)
 				app, err := dis.analyzeMappings(t.Context())
 				assert.NoError(t, err)
 				assert.Equal(t, test.keep, physicalProgramOffset(app, 0xe200).Code == "lda #$01")
@@ -86,7 +102,7 @@ func TestIndirectCallKeepsContinuation(t *testing.T) {
 				copy(cart.PRG[base+0x120:], []byte{0x30, 0xe1, 0, 0})
 				cart.PRG[base+0x130] = 0x60
 				copy(cart.PRG[len(cart.PRG)-4:], []byte{0, 0xe0})
-				dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+				dis := newNESTestProgram(t, cart)
 				// testProgram uses $8000 as the NROM reset address.
 				if !banked {
 					copy(cart.PRG, []byte{0x4c, 0, 0xe0})
@@ -119,11 +135,27 @@ func TestStackedIndirectCallKeepsContinuation(t *testing.T) {
 			code []byte
 			keep bool
 		}{
-			{name: "return after jump", code: []byte{0xa9, 0xe0, 0x48, 0xa9, 8, 0x48}, keep: true},
-			{name: "other address", code: []byte{0xa9, 0xe0, 0x48, 0xa9, 9, 0x48}},
-			{name: "status push", code: []byte{0xa9, 0xe0, 0x08, 0xa9, 8, 0x48}},
-			{name: "register load", code: []byte{0xa2, 0xe0, 0x48, 0xa9, 8, 0x48}},
-			{name: "low byte first", code: []byte{0xa9, 8, 0x48, 0xa9, 0xe0, 0x48}},
+			{
+				name: "return after jump",
+				code: []byte{0xa9, 0xe0, 0x48, 0xa9, 8, 0x48},
+				keep: true,
+			},
+			{
+				name: "other address",
+				code: []byte{0xa9, 0xe0, 0x48, 0xa9, 9, 0x48},
+			},
+			{
+				name: "status push",
+				code: []byte{0xa9, 0xe0, 0x08, 0xa9, 8, 0x48},
+			},
+			{
+				name: "register load",
+				code: []byte{0xa2, 0xe0, 0x48, 0xa9, 8, 0x48},
+			},
+			{
+				name: "low byte first",
+				code: []byte{0xa9, 8, 0x48, 0xa9, 0xe0, 0x48},
+			},
 		} {
 			t.Run(fmt.Sprintf("%s/banked=%t", test.name, banked), func(t *testing.T) {
 				cart := cartridge.New()
@@ -135,7 +167,7 @@ func TestStackedIndirectCallKeepsContinuation(t *testing.T) {
 				copy(cart.PRG[base:], test.code)
 				copy(cart.PRG[base+6:], []byte{0x6c, 0x19, 0, 0xa9, 0x42, 0x40})
 				copy(cart.PRG[len(cart.PRG)-4:], []byte{0, 0xe0})
-				dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+				dis := newNESTestProgram(t, cart)
 				if !banked {
 					copy(cart.PRG, []byte{0x4c, 0, 0xe0})
 				}
@@ -159,10 +191,7 @@ func TestStackedIndirectCallKeepsContinuation(t *testing.T) {
 func TestInlineCallResumesAfterOperands(t *testing.T) {
 	for _, size := range []byte{2, 3} {
 		t.Run(fmt.Sprintf("size=%d", size), func(t *testing.T) {
-			cart := &cartridge.Cartridge{
-				Mapper: 9,
-				PRG:    make([]byte, 0x10000),
-			}
+			cart := newBankedCartridge(mmc2Mapper)
 			var code []byte
 			for range 2 {
 				code = append(code, 0x20, 0, 0xe1, 0, 0xe2)
@@ -181,7 +210,7 @@ func TestInlineCallResumesAfterOperands(t *testing.T) {
 			})
 			cart.PRG[0xe200] = 0x60
 			copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+			dis := newNESTestProgram(t, cart)
 			app, err := dis.analyzeMappings(t.Context())
 			assert.NoError(t, err)
 			bank := app.PRG[7]

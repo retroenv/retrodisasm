@@ -3,23 +3,17 @@ package disasm
 import (
 	"testing"
 
-	"github.com/retroenv/retrodisasm/internal/assembler"
 	"github.com/retroenv/retrodisasm/internal/mapper"
-	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
-	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
 
 func TestGuessedCallDefersStoppedContinuation(t *testing.T) {
 	for _, protected := range []bool{false, true} {
-		cart := &cartridge.Cartridge{
-			Mapper: 9,
-			PRG:    make([]byte, 0x10000),
-		}
+		cart := newBankedCartridge(mmc2Mapper)
 		copy(cart.PRG[0xe100:], []byte{0x20, 0, 0xa9, 0x8d, 0x5f, 4, 0x60})
 		cart.PRG[0x2900] = 0x60
-		dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+		dis := newNESTestProgram(t, cart)
 		state := dis.mapper.PowerOn()
 		view := mapper.View{
 			Bank:        7,

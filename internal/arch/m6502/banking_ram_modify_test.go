@@ -74,8 +74,18 @@ func TestRAMModifyPartialInputs(t *testing.T) {
 	}{
 		{opcode: 0xe6},
 		{opcode: 0xc6},
-		{opcode: 0x06, want: knownByte{mask: 1}},
-		{opcode: 0x46, want: knownByte{mask: 0x80}},
+		{
+			opcode: 0x06,
+			want: knownByte{
+				mask: 1,
+			},
+		},
+		{
+			opcode: 0x46,
+			want: knownByte{
+				mask: 0x80,
+			},
+		},
 		{
 			opcode: 0x26,
 			value:  fullyKnown(0x40),

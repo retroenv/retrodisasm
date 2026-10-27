@@ -40,19 +40,19 @@ func (source valueSource) computed(operation unaryOperation, argument byte) valu
 		source &= sourceFieldMask
 	}
 
-	if source < entryA || source >= entryRAM+ramAddressCount {
+	if !source.isInput() {
 		return source.computedDependency()
 	}
 	if argument == 0 {
 		return source
 	}
 
-	return unarySource | source | valueSource(argument)<<unaryArgumentShift | valueSource(operation)<<unaryOperationShift
+	return unaryValue(source, operation, argument)
 }
 
 func (source valueSource) computedDependency() valueSource {
 	input := source.inputSource()
-	if input < entryA || input >= entryRAM+ramAddressCount {
+	if !input.isInput() {
 		return noEntry
 	}
 
@@ -94,6 +94,11 @@ func (regs registers) resolveUnary(source valueSource) knownByte {
 	default:
 		return knownByte{}
 	}
+}
+
+// unaryValue encodes an operation and its argument on an input source.
+func unaryValue(source valueSource, operation unaryOperation, argument byte) valueSource {
+	return unarySource | source | valueSource(argument)<<unaryArgumentShift | valueSource(operation)<<unaryOperationShift
 }
 
 func combineUnaryArgument(operation unaryOperation, first, second byte) byte {

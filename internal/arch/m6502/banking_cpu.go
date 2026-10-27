@@ -1,6 +1,8 @@
 package m6502
 
 import (
+	"iter"
+
 	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
@@ -65,6 +67,17 @@ func (b knownByte) add(delta byte) knownByte {
 	}
 	b.value += delta
 	return b
+}
+
+// possibleValues yields each byte value that matches the known bits.
+func (b knownByte) possibleValues() iter.Seq[byte] {
+	return func(yield func(byte) bool) {
+		for value := range 256 {
+			if byte(value)&b.mask == b.value && !yield(byte(value)) {
+				return
+			}
+		}
+	}
 }
 
 func (ins flowInstruction) store(regs registers) (uint16, knownByte, bool) {
@@ -246,7 +259,9 @@ func (ins flowInstruction) value(mem *mapper.Mapper, state mapper.Snapshot, regs
 
 	address, known := ins.address(regs)
 	if !known {
-		return knownByte{from: ins.indexedValueSource(mem, state, regs)}
+		return knownByte{
+			from: ins.indexedValueSource(mem, state, regs),
+		}
 	}
 
 	return regs.readMemory(mem, state, address)
@@ -391,7 +406,9 @@ func inheritRegisters(caller registers, needs dependency) (registers, dependency
 	var missing dependency
 	inherit := func(value knownByte, register valueSource) knownByte {
 		if needs&cpuDependency(register) == 0 {
-			return knownByte{from: register}
+			return knownByte{
+				from: register,
+			}
 		}
 		if value.from != noEntry {
 			missing |= cpuDependency(value.from)

@@ -3,8 +3,6 @@ package disasm
 import (
 	"testing"
 
-	"github.com/retroenv/retrodisasm/internal/assembler"
-	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
@@ -22,14 +20,32 @@ type speculativeSeedTest struct {
 	alias      bool
 }
 
+//nolint:funlen // The test table has one field on each line.
 func TestSequentialCodeReplacesUnreferencedSpeculativeSeed(t *testing.T) {
 	for _, test := range []speculativeSeedTest{
-		{name: "call continuation"},
-		{name: "explicit code", annotation: true},
-		{name: "direct branch", referenced: true},
-		{name: "standalone seed", standalone: true},
-		{name: "outgoing branch", outgoing: true},
-		{name: "named location", label: true},
+		{
+			name: "call continuation",
+		},
+		{
+			name:       "explicit code",
+			annotation: true,
+		},
+		{
+			name:       "direct branch",
+			referenced: true,
+		},
+		{
+			name:       "standalone seed",
+			standalone: true,
+		},
+		{
+			name:     "outgoing branch",
+			outgoing: true,
+		},
+		{
+			name:  "named location",
+			label: true,
+		},
 		{
 			name:  "old table reference",
 			table: true,
@@ -41,7 +57,7 @@ func TestSequentialCodeReplacesUnreferencedSpeculativeSeed(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			cart := speculativeSeedCartridge(test)
-			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+			dis := newNESTestProgram(t, cart)
 			dis.speculative = []uint16{0xe0f4}
 			if test.annotation {
 				dis.mapper.OffsetInfo(0xe0f4).CodeHint = program.CodeOffset
@@ -80,10 +96,7 @@ func TestSequentialCodeReplacesUnreferencedSpeculativeSeed(t *testing.T) {
 }
 
 func speculativeSeedCartridge(test speculativeSeedTest) *cartridge.Cartridge {
-	cart := &cartridge.Cartridge{
-		Mapper: 9,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(mmc2Mapper)
 	if test.alias {
 		cart.Mapper = 71
 		copy(cart.PRG[0xc0f4:], []byte{0x20, 0x60, 0xe1})
@@ -104,17 +117,16 @@ func speculativeSeedCartridge(test speculativeSeedTest) *cartridge.Cartridge {
 }
 
 func TestExecutedSpeculativeSeedKeepsOverlap(t *testing.T) {
-	cart := &cartridge.Cartridge{
-		Mapper: 9,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(mmc2Mapper)
 	cart.PRG[0xe000] = 0x60
 	cart.PRG[0xe200] = 0x60
 	copy(cart.PRG[0xe0f0:], []byte{0x20, 0, 0xe2, 0xa9, 1, 0x60})
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis := newNESTestProgram(t, cart)
 	dis.speculative = []uint16{0xe0f4}
-	dis.executed = &executedCode{opcodes: set.NewFromSlice([]int{0xe0f4})}
+	dis.executed = &executedCode{
+		opcodes: set.NewFromSlice([]int{0xe0f4}),
+	}
 	assert.NoError(t, dis.followSpeculativeCode(t.Context(), dis.speculative))
 	assert.NoError(t, dis.followSpeculativeCode(t.Context(), []uint16{0xe0f0}))
 	assert.NotEmpty(t, dis.mapper.OffsetInfo(0xe0f4).Code)

@@ -42,12 +42,7 @@ func (mm mmc2) Resolve(state Snapshot, address uint16) []Snapshot {
 	if state.known(mmc2Bank) || address < 0x8000 || int(address) >= 0x8000+mm.bankSize {
 		return nil
 	}
-	states := make([]Snapshot, 0, mm.SeedCount())
-	for bank := range mm.SeedCount() {
-		states = append(states, state.with(mmc2Bank, byte(bank)))
-	}
-
-	return states
+	return resolveRegister(state, mmc2Bank, mm.SeedCount())
 }
 
 func (mm mmc2) Seed(index int) Snapshot {

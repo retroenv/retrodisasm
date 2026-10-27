@@ -28,7 +28,7 @@ func (a *physicalAnalysis) addBank(bank *program.PRGBank, mapperID uint16) {
 			continue
 		}
 		kind := physicalData
-		if info.IsType(program.CodeOffset | program.CodeAsData) {
+		if info.IsType(tracedCode) {
 			kind = physicalCode
 		}
 

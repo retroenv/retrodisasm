@@ -70,17 +70,10 @@ func (ex *mappingExplorer) followSplitBank(loc, next flowLocation, regs register
 func (ex *mappingExplorer) followKnownSplitIndex(loc, next flowLocation, regs registers, jump flowInstruction,
 	table splitDispatch, index byte) {
 
-	low, lowOK := ex.mem.ReadSnapshot(loc.state, table.table.low+uint16(index))
-	high, highOK := ex.mem.ReadSnapshot(loc.state, table.table.high+uint16(index))
-	target := uint16(low) | uint16(high)<<8
-	if !lowOK || !highOK || !ex.isExecutable(target) || !ex.plausibleCode(loc.state, target) {
+	entry, valid := ex.readSplitDispatchEntry(loc.state, table.table.low+uint16(index), table.table.high+uint16(index))
+	if !valid || !ex.plausibleCode(loc.state, entry.target) {
 		return
 	}
-	entry := splitDispatchEntry{
-		target: target,
-		low:    low,
-		high:   high,
-	}
 	values := table.registers(regs, index, entry)
-	ex.followJumpTarget(loc, next, values, jump, target)
+	ex.followJumpTarget(loc, next, values, jump, entry.target)
 }

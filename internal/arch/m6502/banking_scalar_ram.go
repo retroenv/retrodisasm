@@ -87,7 +87,9 @@ func (ins flowInstruction) preservesScalarRAM(regs registers, value knownByte) b
 	}
 
 	probe := registers{
-		ram: ramConstants{sources: true},
+		ram: ramConstants{
+			sources: true,
+		},
 	}
 	resolved := probe.resolve(result)
 

@@ -149,7 +149,7 @@ func (ins flowInstruction) mayWriteStack(regs registers) bool {
 		return false
 	}
 	if address, known := ins.address(regs); known {
-		return address < 0x2000 && address&0x7ff >= 0x100 && address&0x7ff < 0x200
+		return address < 0x2000 && isStackRAM(address&0x7ff)
 	}
 	if ins.op.Addressing == cpu6502.ZeroPageXAddressing || ins.op.Addressing == cpu6502.ZeroPageYAddressing {
 		return false
@@ -236,5 +236,12 @@ func (st stackConstants) join(other stackConstants) stackConstants {
 }
 
 func unknownStack() stackConstants {
-	return stackConstants{unknown: true}
+	return stackConstants{
+		unknown: true,
+	}
+}
+
+// isStackRAM reports whether a CPU RAM offset is in the stack page.
+func isStackRAM(offset uint16) bool {
+	return offset >= cpu6502.StackBase && offset < cpu6502.StackBase+0x100
 }

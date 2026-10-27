@@ -11,7 +11,9 @@ import (
 
 func TestStackSavesRestoreEntryRegister(t *testing.T) {
 	regs := registers{
-		a: knownByte{from: entryA},
+		a: knownByte{
+			from: entryA,
+		},
 	}
 	for _, opcode := range []byte{0x48, 0x08, 0x28, 0xa9, 0x68} {
 		ins := flowInstruction{
@@ -20,7 +22,9 @@ func TestStackSavesRestoreEntryRegister(t *testing.T) {
 		}
 		regs = ins.apply(nil, mapper.Snapshot{}, regs)
 	}
-	assert.Equal(t, knownByte{from: entryA}, regs.a)
+	assert.Equal(t, knownByte{
+		from: entryA,
+	}, regs.a)
 	assert.Equal(t, stackConstants{}, regs.stack)
 	caller := registers{
 		a: fullyKnown(3),
@@ -138,7 +142,13 @@ func TestTailStackUsesCallerRegisters(t *testing.T) {
 		x: fullyKnown(4),
 		y: fullyKnown(5),
 	}
-	stack := unknownStack().push(knownByte{from: entryA}).push(knownByte{from: entryX}).push(knownByte{from: entryY})
+	stack := unknownStack().push(knownByte{
+		from: entryA,
+	}).push(knownByte{
+		from: entryX,
+	}).push(knownByte{
+		from: entryY,
+	})
 	resolved := stack.resolve(caller)
 	assert.Equal(t, fullyKnown(5), resolved.peek())
 	resolved = resolved.pop()
@@ -146,7 +156,9 @@ func TestTailStackUsesCallerRegisters(t *testing.T) {
 	resolved = resolved.pop()
 	assert.Equal(t, fullyKnown(3), resolved.peek())
 	assert.True(t, resolved.unknown)
-	assert.Equal(t, knownByte{from: entryY}, stack.peek())
+	assert.Equal(t, knownByte{
+		from: entryY,
+	}, stack.peek())
 }
 
 func TestExploreStackSavedBankRegister(t *testing.T) {
@@ -262,9 +274,13 @@ func TestStackBankInputsRequireLiteralProducer(t *testing.T) {
 				state:   state,
 				pc:      0x8002,
 			},
-			registers: registers{a: fullyKnown(15)},
+			registers: registers{
+				a: fullyKnown(15),
+			},
 		}
-		assert.Equal(t, test.want, ex.stackBankInputs(work, flowInstruction{op: cpu6502.Opcodes[0x48]}))
+		assert.Equal(t, test.want, ex.stackBankInputs(work, flowInstruction{
+			op: cpu6502.Opcodes[0x48],
+		}))
 	}
 }
 
@@ -288,9 +304,13 @@ func TestStackBankInputsUseLiteralOperandWindow(t *testing.T) {
 			state:   state,
 			pc:      0xa000,
 		},
-		registers: registers{a: fullyKnown(15)},
+		registers: registers{
+			a: fullyKnown(15),
+		},
 	}
-	assert.Equal(t, uint8(1), ex.stackBankInputs(work, flowInstruction{op: cpu6502.Opcodes[0x48]}))
+	assert.Equal(t, uint8(1), ex.stackBankInputs(work, flowInstruction{
+		op: cpu6502.Opcodes[0x48],
+	}))
 }
 
 func TestInlineReturnAcrossWindowJump(t *testing.T) {

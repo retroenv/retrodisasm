@@ -15,7 +15,7 @@ func (ex *mappingExplorer) followTableDataPointers(loc, next flowLocation, regs 
 	}
 	end := loc
 	end.pc = next.pc
-	for _, pointer := range []uint16{ins.operand, ins.operand&0xff00 | uint16(byte(ins.operand-1))} {
+	for _, pointer := range []uint16{ins.operand, samePagePrevious(ins.operand)} {
 		table, valid := ex.splitDispatchSource(end, pointer)
 		if !valid || !table.interleaved || !ex.tablePointerDataRead(next, table) {
 			continue
@@ -40,10 +40,7 @@ func (ex *mappingExplorer) tablePointerDataRead(loc flowLocation, table splitDis
 			return lowAccess&mapper.RAMRead != 0 && highAccess&mapper.RAMRead != 0 &&
 				low == table.lowRAM && high == table.highRAM && ins.op.ReadsMemory(cpu6502.MemoryReadInstructions)
 		}
-		if ins.writesRAM() || ins.op.Addressing == cpu6502.RelativeAddressing ||
-			ins.op.Instruction.Name == cpu6502.JsrName ||
-			cpu6502.NotExecutingFollowingOpcodeInstructions.Contains(ins.op.Instruction.Name) {
-
+		if ins.writesRAM() || ins.endsLinearPrefix() {
 			return false
 		}
 		loc.pc += uint16(ins.size)
@@ -107,29 +104,13 @@ func (ex *mappingExplorer) tableDataPointers(state mapper.Snapshot, table splitD
 
 // dataPointerPath keeps a selected data pointer through function returns.
 func (ex *mappingExplorer) dataPointerPath(loc flowLocation, index byte) branchPath {
-	physical, mapped := ex.views.Mapping(loc.state).Physical(loc.pc)
-	if !mapped {
+	origin, ok := ex.loopOriginOf(loc)
+	if !ok {
 		return loc.path
 	}
-	origin := loopOrigin{
-		context:     loc.context,
-		physical:    physical,
-		pc:          loc.pc,
-		speculative: loc.speculative,
-	}
-	paths := ex.loopPaths[origin]
+	paths := ex.originLoopPaths(origin)
 	if paths == nil {
-		base := ex.nextLoopPath + loopPathSpan
-		if base < ex.nextLoopPath || base > ^branchPath(0)-(loopPathSpan-1) {
-			return loc.path
-		}
-		if ex.loopPaths == nil {
-			ex.loopPaths = make(map[loopOrigin]*loopPaths)
-		}
-
-		ex.nextLoopPath = base
-		paths = &loopPaths{base: base}
-		ex.loopPaths[origin] = paths
+		return loc.path
 	}
 
 	return paths.base + (branchPath(index)+1)*2

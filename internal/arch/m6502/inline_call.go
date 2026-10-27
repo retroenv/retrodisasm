@@ -90,7 +90,7 @@ func (ar *Arch6502) canMarkInlineOperands(start, size uint16) bool {
 
 func (ex *mappingExplorer) inlineCallDataSize(state mapper.Snapshot, start uint16) uint16 {
 	first, ok := ex.mem.ReadSnapshot(state, start)
-	if !ok || first != 0x68 && first != 0x85 && first != 0x86 && first != 0x84 {
+	if !ok || first != opcodePla && !isZeroPageStore(first) {
 		return 0
 	}
 	var data [32]byte
@@ -115,7 +115,7 @@ func (ex *mappingExplorer) inlineCallDataSize(state mapper.Snapshot, start uint1
 // receives the carry through ADC or a conditional increment. Initial
 // zero-page stores can save arguments.
 func returnAddressAdvance(data []byte) uint16 {
-	for len(data) >= 2 && (data[0] == 0x85 || data[0] == 0x86 || data[0] == 0x84) {
+	for len(data) >= 2 && isZeroPageStore(data[0]) {
 		data = data[2:]
 	}
 
@@ -129,19 +129,19 @@ func returnAddressAdvance(data []byte) uint16 {
 	if size != 2 && size != 3 {
 		return 0
 	}
-	transfer := byte(0xa8)
-	restore := byte(0x98)
-	if data[11] == 0xaa {
-		transfer = 0xaa
-		restore = 0x8a
+	transfer := byte(opcodeTay)
+	restore := byte(opcodeTya)
+	if data[11] == opcodeTax {
+		transfer = opcodeTax
+		restore = opcodeTxa
 	}
 
 	low := data[2]
 	high := data[2] + 1
 	expected := []byte{
-		0x68, 0x85, low, 0x68, 0x85, high,
-		0xa5, low, 0x18, 0x69, size, transfer,
-		0xa5, high, 0x69, 0, 0x48, restore, 0x48,
+		opcodePla, opcodeStaZeroPage, low, opcodePla, opcodeStaZeroPage, high,
+		opcodeLdaZeroPage, low, opcodeClc, opcodeAdcImmediate, size, transfer,
+		opcodeLdaZeroPage, high, opcodeAdcImmediate, 0, opcodePha, restore, opcodePha,
 	}
 	if !bytes.Equal(data[:len(expected)], expected) {
 		return 0
@@ -155,29 +155,34 @@ func registerReturnAddressAdvance(data []byte) uint16 {
 	if len(data) < 20 || data[11] == 0 {
 		return 0
 	}
-	highSave := byte(0xa8)
-	lowSave := byte(0xaa)
-	highIncrement := byte(0xc8)
-	highRestore := byte(0x98)
-	lowRestore := byte(0x8a)
-	if data[6] == 0xaa {
-		highSave = 0xaa
-		lowSave = 0xa8
-		highIncrement = 0xe8
-		highRestore = 0x8a
-		lowRestore = 0x98
+	highSave := byte(opcodeTay)
+	lowSave := byte(opcodeTax)
+	highIncrement := byte(opcodeIny)
+	highRestore := byte(opcodeTya)
+	lowRestore := byte(opcodeTxa)
+	if data[6] == opcodeTax {
+		highSave = opcodeTax
+		lowSave = opcodeTay
+		highIncrement = opcodeInx
+		highRestore = opcodeTxa
+		lowRestore = opcodeTya
 	}
 
 	pointer := data[2]
 	size := data[11]
 	expected := []byte{
-		0x68, 0x85, pointer, 0x68, 0x85, pointer + 1,
-		highSave, 0xa5, pointer, 0x18, 0x69, size, lowSave,
-		0x90, 1, highIncrement, highRestore, 0x48, lowRestore, 0x48,
+		opcodePla, opcodeStaZeroPage, pointer, opcodePla, opcodeStaZeroPage, pointer + 1,
+		highSave, opcodeLdaZeroPage, pointer, opcodeClc, opcodeAdcImmediate, size, lowSave,
+		opcodeBcc, 1, highIncrement, highRestore, opcodePha, lowRestore, opcodePha,
 	}
 	if !bytes.Equal(data[:len(expected)], expected) {
 		return 0
 	}
 
 	return uint16(size)
+}
+
+// isZeroPageStore reports a zero-page store of A, X, or Y.
+func isZeroPageStore(opcode byte) bool {
+	return opcode == opcodeStaZeroPage || opcode == opcodeStxZeroPage || opcode == opcodeStyZeroPage
 }

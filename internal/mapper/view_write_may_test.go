@@ -7,7 +7,7 @@ import (
 )
 
 func TestPartialWriteMaySelectAnotherBank(t *testing.T) {
-	mem := latchMapper(t, 111, 0x10000)
+	mem := newTestMapper(t, 111, 0x10000)
 	assert.NoError(t, mem.SelectState(1))
 	for _, test := range []struct {
 		address uint16
@@ -45,6 +45,6 @@ func TestPartialWriteMaySelectAnotherBank(t *testing.T) {
 	} {
 		assert.Equal(t, test.want, mem.WriteMaySelectOtherBank(test.address, test.value, test.mask, 0x8000))
 	}
-	fixed := latchMapper(t, 9, 0x10000)
+	fixed := newTestMapper(t, 9, 0x10000)
 	assert.False(t, fixed.WriteMaySelectOtherBank(0xa000, 0, 0, 0xe000))
 }

@@ -7,7 +7,7 @@ import (
 )
 
 func TestViewEntryBoundaryWaitsForInstructionAnalysis(t *testing.T) {
-	mem := latchMapper(t, 9, 0x10000)
+	mem := newTestMapper(t, 9, 0x10000)
 	for _, kind := range []LocationKind{EntryLocation, CallLocation, HandlerLocation, SpeculativeLocation} {
 		builder := mem.NewViewBuilder()
 		state := mem.PowerOn()

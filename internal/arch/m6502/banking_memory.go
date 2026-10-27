@@ -7,8 +7,9 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-func (original *ramConstants) clear(inputs ramInputs) ramConstants {
-	return original.mergeStore(inputs, knownByte{})
+// clear marks every possible destination as written with an unknown value.
+func (ram *ramConstants) clear(inputs ramInputs) ramConstants {
+	return ram.mergeStore(inputs, knownByte{})
 }
 
 // mergeStore keeps bits that are equal before and after a possible store.
@@ -70,10 +71,8 @@ func (ins flowInstruction) zeroPageWriteInputs(regs registers) ramInputs {
 	}
 
 	var writes ramInputs
-	for value := range uint16(256) {
-		if byte(value)&index.mask == index.value {
-			writes.add(uint16(byte(ins.operand + value)))
-		}
+	for value := range index.possibleValues() {
+		writes.add(uint16(byte(ins.operand) + value))
 	}
 
 	return writes
@@ -92,7 +91,20 @@ func unknownCartridgeWrites(mem *mapper.Mapper, state mapper.Snapshot, start, en
 	if words == (ramInputBits{}) {
 		return ramInputs{}
 	}
-	return ramInputs{more: unique.Make(words)}
+	return ramInputs{
+		more: unique.Make(words),
+	}
+}
+
+// samePageNext returns the next address in the same 256-byte page. The CPU
+// reads the high byte of an indirect pointer from this address.
+func samePageNext(address uint16) uint16 {
+	return address&0xff00 | uint16(byte(address+1))
+}
+
+// samePagePrevious returns the previous address in the same 256-byte page.
+func samePagePrevious(address uint16) uint16 {
+	return address&0xff00 | uint16(byte(address-1))
 }
 
 // ramAddress converts a CPU address to a RAM offset. The mapper checks

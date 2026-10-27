@@ -7,17 +7,13 @@ import (
 	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
-	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
 
 func TestFallbackEntriesKeepCompleteInstructionPaths(t *testing.T) {
 	for _, kind := range []string{"speculative", "retained"} {
 		t.Run(kind, func(t *testing.T) {
-			cart := &cartridge.Cartridge{
-				PRG: make([]byte, 0x8000),
-				CHR: make([]byte, 0x2000),
-			}
+			cart := newNROMCartridge()
 			code := make([]byte, 0x40)
 			code[0] = 0x60
 			copy(code[0x10:], []byte{0xa2, 0xff, 0x8e, 0x33, 0x60, 0x60})
@@ -44,14 +40,11 @@ func TestFallbackEntriesKeepCompleteInstructionPaths(t *testing.T) {
 
 func TestSpeculativeFlowUsesExploredCodeEvidence(t *testing.T) {
 	for _, explored := range []bool{false, true} {
-		cart := &cartridge.Cartridge{
-			Mapper: 9,
-			PRG:    make([]byte, 0x10000),
-		}
+		cart := newBankedCartridge(mmc2Mapper)
 		cart.PRG[0xe000] = 0x60
 		copy(cart.PRG[0xe100:], []byte{0xbd, 3, 0xe1, 0xea, 0x60})
 		copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-		dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+		dis := newNESTestProgram(t, cart)
 		state := dis.mapper.PowerOn()
 		view := mapper.View{
 			Bank:        7,
@@ -64,9 +57,7 @@ func TestSpeculativeFlowUsesExploredCodeEvidence(t *testing.T) {
 		if explored {
 			view.Code = []uint16{0xe100, 0xe103, 0xe104}
 		}
-		index := newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
-		next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
-		assert.NoError(t, err)
+		next := newTestViewAnalysis(t, dis, view, view)
 		app, err := next.analyze(t.Context())
 		assert.NoError(t, err)
 		assert.Equal(t, explored, app.PRG[7].Offsets[0x103].Code == "nop")
@@ -75,15 +66,12 @@ func TestSpeculativeFlowUsesExploredCodeEvidence(t *testing.T) {
 }
 
 func TestViewLateCallsKeepParsedInstructions(t *testing.T) {
-	cart := &cartridge.Cartridge{
-		Mapper: 9,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(mmc2Mapper)
 	copy(cart.PRG[0xe000:], []byte{0xa2, 0xff, 0x8e, 0x33, 0x60, 0x60})
 	copy(cart.PRG[0xe010:], []byte{0xa2, 0x42, 0x60})
 	copy(cart.PRG[0xe020:], []byte{0xea, 0xea, 0xea, 0xea, 0xea, 0x20, 4, 0xe0, 0x60})
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis := newNESTestProgram(t, cart)
 	state := dis.mapper.PowerOn()
 	view := mapper.View{
 		Bank:    7,
@@ -93,8 +81,7 @@ func TestViewLateCallsKeepParsedInstructions(t *testing.T) {
 		Calls:   []uint16{0xe010, 0xe020},
 		Entries: []uint16{0xe000},
 	}
-	next, err := dis.newViewAnalysis(t.Context(), view, newExplorationIndex(mapper.Exploration{}), nil)
-	assert.NoError(t, err)
+	next := newTestViewAnalysis(t, dis, view)
 	app, err := next.analyze(t.Context())
 	assert.NoError(t, err)
 	assert.Equal(t, "stx a:$6033", app.PRG[7].Offsets[2].Code)
@@ -106,14 +93,11 @@ func TestViewLateCallsKeepParsedInstructions(t *testing.T) {
 }
 
 func TestViewQueuedCallsKeepVectorInstructions(t *testing.T) {
-	cart := &cartridge.Cartridge{
-		Mapper: 9,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(mmc2Mapper)
 	cart.PRG[0xe000] = 0x40
 	copy(cart.PRG[0xe100:], []byte{0xa9, 7, 0x8d, 1, 0x20, 0x40})
 	copy(cart.PRG[0xfffa:], []byte{0, 0xe1, 0, 0xe0, 0, 0xe0})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis := newNESTestProgram(t, cart)
 	state := dis.mapper.PowerOn()
 	view := mapper.View{
 		Bank:     7,
@@ -124,8 +108,7 @@ func TestViewQueuedCallsKeepVectorInstructions(t *testing.T) {
 		Handlers: []uint16{0xe100},
 		Entries:  []uint16{0xe100},
 	}
-	next, err := dis.newViewAnalysis(t.Context(), view, newExplorationIndex(mapper.Exploration{}), nil)
-	assert.NoError(t, err)
+	next := newTestViewAnalysis(t, dis, view)
 	app, err := next.analyze(t.Context())
 	assert.NoError(t, err)
 	assert.Equal(t, []byte{0x8d, 1, 0x20}, app.PRG[7].Offsets[0x102].Data)

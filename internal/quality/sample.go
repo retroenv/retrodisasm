@@ -1,6 +1,7 @@
 package quality
 
 import (
+	"cmp"
 	"fmt"
 	"io"
 	"maps"
@@ -31,35 +32,36 @@ type Sample struct {
 // Coverage separates decoded instructions, traced raw bytes, and missing code.
 // Physical offsets and CPU views are counted separately. Lists have no duplicates.
 type Coverage struct {
-	// Version identifies the measurement rules. Compare requires the current version.
+	// Version identifies the measurement rules. Compare requires the current
+	// version, and the same PRG ROM, sample, and hint mode.
 	Version     int
-	Sample      Sample
 	PRGChecksum uint32
 	ROMSize     int
-	Decoded     []int
-	Raw         []int
-	Missing     []int
-	Conflicts   []int
+	Sample      Sample
+	// Hinted is true when emulation or a Code/Data Log supplied inputs to the
+	// output analysis. Measure does not set this field.
+	Hinted bool
 
+	Decoded   []int
+	Raw       []int
+	Missing   []int
+	Conflicts []int
 	// RawOverlaps is the subset of Raw that ends at another sampled opcode
 	// inside the same instruction. These starts still do not count as decoded.
 	RawOverlaps []int
 
-	// Unobserved counts traced starts outside the sample. These can be valid code.
-	Unobserved int
-	Hinted     bool
-
-	// UnobservedLocations lists traced starts outside the sample, in order.
-	// Warnings lists heuristic signals. Neither list proves an error.
+	// Unobserved counts traced starts outside the sample. These can be valid
+	// code. UnobservedLocations lists these starts in order. The other two
+	// lists separate decoded and raw starts outside the sample.
+	Unobserved          int
 	UnobservedLocations []int
-	Warnings            []Warning
+	UnobservedDecoded   []int
+	UnobservedRaw       []int
 
-	// These lists separate decoded and raw starts outside the sample.
-	UnobservedDecoded []int
-	UnobservedRaw     []int
-
+	// Warnings lists heuristic signals. The list does not prove an error.
 	// Execution confirms the starts in ObservedWarnings. The warnings can
 	// still identify output problems. UnobservedWarnings has no such proof.
+	Warnings           []Warning
 	ObservedWarnings   []Warning
 	UnobservedWarnings []Warning
 
@@ -120,7 +122,7 @@ func (c Coverage) Write(w io.Writer) error {
 		{name: "missing", offsets: c.Missing},
 		{name: "operand conflict", offsets: c.Conflicts},
 	} {
-		for _, physical := range group.offsets[:min(len(group.offsets), maxExamples)] {
+		for _, physical := range firstExamples(group.offsets) {
 			if _, err := fmt.Fprintf(w, "quality:   %s ROM $%06X\n", group.name, physical); err != nil {
 				return fmt.Errorf("writing sample location: %w", err)
 			}
@@ -154,23 +156,11 @@ func Measure(app *program.Program, sample Sample) Coverage {
 	coverage.ROMSize = size
 	coverage.CodeViews = views
 	measureExecutedViews(&coverage)
-	for _, physical := range sample.Opcodes {
-		kind, found := starts[physical]
-		switch {
-		case kind == decodedStart:
-			coverage.Decoded = append(coverage.Decoded, physical)
-		case found:
-			coverage.Raw = append(coverage.Raw, physical)
-		default:
-			coverage.Missing = append(coverage.Missing, physical)
-		}
-	}
-
-	for _, physical := range sample.Operands {
-		if _, found := starts[physical]; found {
-			coverage.Conflicts = append(coverage.Conflicts, physical)
-		}
-	}
+	physical := measureStarts(starts, sample.Opcodes, sample.Operands)
+	coverage.Decoded = physical.decoded
+	coverage.Raw = physical.raw
+	coverage.Missing = physical.missing
+	coverage.Conflicts = physical.conflicts
 
 	measureUnobserved(&coverage, starts)
 	measureWarnings(&coverage, analyzeInstructions(app).Warnings)
@@ -186,6 +176,48 @@ const (
 	rawStart codeKind = iota
 	decodedStart
 )
+
+// startMeasure sorts sampled locations by the output start at each location.
+type startMeasure[K comparable] struct {
+	decoded   []K
+	raw       []K
+	missing   []K
+	conflicts []K
+}
+
+// startKind returns decodedStart for a decoded start, otherwise rawStart.
+func startKind(decoded bool) codeKind {
+	if decoded {
+		return decodedStart
+	}
+	return rawStart
+}
+
+// measureStarts compares sampled opcodes and operands with the output
+// starts. It keeps the sample order. The same rules apply to physical
+// offsets and to CPU views.
+func measureStarts[K comparable](starts map[K]codeKind, opcodes, operands []K) startMeasure[K] {
+	var result startMeasure[K]
+	for _, location := range opcodes {
+		kind, found := starts[location]
+		switch {
+		case !found:
+			result.missing = append(result.missing, location)
+		case kind == decodedStart:
+			result.decoded = append(result.decoded, location)
+		default:
+			result.raw = append(result.raw, location)
+		}
+	}
+
+	for _, location := range operands {
+		if _, found := starts[location]; found {
+			result.conflicts = append(result.conflicts, location)
+		}
+	}
+
+	return result
+}
 
 func measureUnobserved(c *Coverage, starts map[int]codeKind) {
 	for physical, kind := range starts {
@@ -224,19 +256,13 @@ func instructionStarts(app *program.Program) (map[int]codeKind, int, []CodeView)
 	for _, bank := range app.PRG {
 		size = max(size, bank.ROMOffset+len(bank.Offsets))
 		for i, info := range bank.Offsets {
-			if len(info.Data) == 0 || !info.IsType(program.CodeOffset|program.CodeAsData) {
+			if len(info.Data) == 0 || !info.IsType(tracedCode) {
 				continue
 			}
 			physical := bank.ROMOffset + i
-			kind := rawStart
-			if info.Code != "" && !info.IsType(program.CodeAsData) {
-				kind = decodedStart
-			}
-
-			if previous, found := starts[physical]; !found || kind > previous {
-				starts[physical] = kind
-			}
-
+			kind := startKind(decodedBankInstruction(info))
+			// A decoded view takes priority over a raw view.
+			starts[physical] = max(starts[physical], kind)
 			views.Add(CodeView{
 				ROMOffset: physical,
 				Address:   bank.BaseAddress + uint16(i),
@@ -274,7 +300,5 @@ func normalizeSample(sample Sample) Sample {
 }
 
 func sortedUnique(values []int) []int {
-	values = slices.Clone(values)
-	slices.Sort(values)
-	return slices.Compact(values)
+	return sortedSet(values, cmp.Compare[int])
 }

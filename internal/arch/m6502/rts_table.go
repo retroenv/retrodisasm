@@ -7,49 +7,30 @@ import (
 )
 
 func (ar *Arch6502) followRTSJumpTable(address uint16, ret *offset.DisasmOffset) {
-	if int(address) < int(max(ar.codeBaseAddress, ret.Context))+8 {
+	// Check four complete instructions directly before RTS.
+	tableStart, code, ok := ar.precedingInstructions(address, ret.Context, []int{3, 1, 3, 1}, 0)
+	if !ok {
 		return
 	}
-	previous := address - 8
-	var code []byte
-	// Check four complete instructions directly before RTS.
-	for _, size := range []int{3, 1, 3, 1} {
-		info := ar.mapper.OffsetInfo(previous)
-		if info == nil || info.Opcode == nil || len(info.Data) != size {
-			return
-		}
-		code = append(code, info.Data...)
-		previous += uint16(size)
-	}
-
 	table, ok := rtsTableSources(code)
 	if !ok || min(table.low, table.high) < ar.codeBaseAddress {
 		return
 	}
 	ar.followRTSTableEntries(table)
-	ar.followRTSContinuation(address, ret)
+	ar.followRTSContinuation(tableStart, ret)
 }
 
 // followRTSContinuation follows a return address pushed before the table
 // target. Both bytes must come from immediate loads and complete pushes.
-func (ar *Arch6502) followRTSContinuation(address uint16, ret *offset.DisasmOffset) {
-	if int(address) < int(max(ar.codeBaseAddress, ret.Context))+14 {
+// The pushes end at tableStart, where the table loads start.
+func (ar *Arch6502) followRTSContinuation(tableStart uint16, ret *offset.DisasmOffset) {
+	start, code, ok := ar.precedingInstructions(tableStart, ret.Context, []int{2, 1, 2, 1}, 0)
+	if !ok {
 		return
 	}
-	previous := address - 14
-	var code []byte
-	for _, size := range []int{2, 1, 2, 1} {
-		info := ar.mapper.OffsetInfo(previous)
-		if info == nil || info.Opcode == nil || len(info.Data) != size {
-			return
-		}
-		code = append(code, info.Data...)
-		previous += uint16(size)
-	}
-
 	target, ok := rtsContinuationTarget(code)
 	if ok && target >= ar.codeBaseAddress && target < ar.LastCodeAddress() {
-		ar.dis.AddAddressToParse(target, target, address-14, nil, true)
+		ar.dis.AddAddressToParse(target, target, start, nil, true)
 	}
 }
 
@@ -108,8 +89,8 @@ func (tb rtsJumpTable) targetLimit(target uint16, limit int) int {
 // rtsTableSources matches two indexed loads, each followed by PHA. Both
 // loads must use the same index. RTS adds one to the assembled address.
 func rtsTableSources(code []byte) (rtsJumpTable, bool) {
-	if len(code) != 8 || code[0] != 0xbd && code[0] != 0xb9 ||
-		code[4] != code[0] || code[3] != 0x48 || code[7] != 0x48 {
+	if len(code) != 8 || code[0] != opcodeLdaAbsoluteX && code[0] != opcodeLdaAbsoluteY ||
+		code[4] != code[0] || code[3] != opcodePha || code[7] != opcodePha {
 
 		return rtsJumpTable{}, false
 	}
@@ -134,7 +115,9 @@ func rtsTableSources(code []byte) (rtsJumpTable, bool) {
 }
 
 func rtsContinuationTarget(code []byte) (uint16, bool) {
-	if len(code) != 6 || code[0] != 0xa9 || code[2] != 0x48 || code[3] != 0xa9 || code[5] != 0x48 {
+	if len(code) != 6 || code[0] != opcodeLdaImmediate || code[2] != opcodePha ||
+		code[3] != opcodeLdaImmediate || code[5] != opcodePha {
+
 		return 0, false
 	}
 	return (uint16(code[1])<<8 | uint16(code[4])) + 1, true

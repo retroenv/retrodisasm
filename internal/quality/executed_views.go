@@ -3,7 +3,6 @@ package quality
 import (
 	"fmt"
 	"io"
-	"slices"
 
 	"github.com/retroenv/retrodisasm/internal/mapper"
 )
@@ -22,17 +21,18 @@ func (c Coverage) writeViews(w io.Writer) error {
 		len(c.UnmatchedDecoded())); err != nil {
 		return fmt.Errorf("writing executed CPU views: %w", err)
 	}
-	for _, group := range []struct {
-		name  string
-		views []mapper.InstructionLocation
-	}{
-		{name: "raw CPU view", views: c.RawViews},
-		{name: "missing CPU view", views: c.MissingViews},
-	} {
-		for _, loc := range group.views[:min(len(group.views), maxExamples)] {
-			if _, err := fmt.Fprintf(w, "quality:   %s ROM $%06X CPU $%04X\n", group.name, loc.ROMOffset, loc.Address); err != nil {
-				return fmt.Errorf("writing executed CPU views: %w", err)
-			}
+	if err := writeViewExamples(w, "raw CPU view", c.RawViews); err != nil {
+		return err
+	}
+	return writeViewExamples(w, "missing CPU view", c.MissingViews)
+}
+
+// writeViewExamples writes the first CPU views of a list. Each line starts
+// with the name.
+func writeViewExamples(w io.Writer, name string, views []mapper.InstructionLocation) error {
+	for _, loc := range firstExamples(views) {
+		if _, err := fmt.Fprintf(w, "quality:   %s ROM $%06X CPU $%04X\n", name, loc.ROMOffset, loc.Address); err != nil {
+			return fmt.Errorf("writing %s: %w", name, err)
 		}
 	}
 
@@ -49,49 +49,20 @@ func measureExecutedViews(c *Coverage) {
 			ROMOffset: view.ROMOffset,
 			Address:   view.Address,
 		}
-		kind := rawStart
-		if view.Decoded {
-			kind = decodedStart
-		}
-
-		if previous, found := starts[loc]; !found || kind > previous {
-			starts[loc] = kind
-		}
+		starts[loc] = max(starts[loc], startKind(view.Decoded))
 	}
 
-	for _, loc := range c.Sample.Views {
-		kind, found := starts[loc]
-		switch {
-		case kind == decodedStart:
-			c.DecodedViews = append(c.DecodedViews, loc)
-		case found:
-			c.RawViews = append(c.RawViews, loc)
-		default:
-			c.MissingViews = append(c.MissingViews, loc)
-		}
-	}
-
-	for _, loc := range c.Sample.OperandViews {
-		if _, found := starts[loc]; found {
-			c.ConflictViews = append(c.ConflictViews, loc)
-		}
-	}
+	views := measureStarts(starts, c.Sample.Views, c.Sample.OperandViews)
+	c.DecodedViews = views.decoded
+	c.RawViews = views.raw
+	c.MissingViews = views.missing
+	c.ConflictViews = views.conflicts
 }
 
 func sortedInstructionLocations(views []mapper.InstructionLocation) []mapper.InstructionLocation {
-	views = slices.Clone(views)
-	slices.SortFunc(views, mapper.InstructionLocation.Compare)
-	return slices.Compact(views)
+	return sortedSet(views, mapper.InstructionLocation.Compare)
 }
 
 func instructionLocationDifference(first, second []mapper.InstructionLocation) []mapper.InstructionLocation {
-	second = sortedInstructionLocations(second)
-	var result []mapper.InstructionLocation
-	for _, loc := range sortedInstructionLocations(first) {
-		if _, found := slices.BinarySearchFunc(second, loc, mapper.InstructionLocation.Compare); !found {
-			result = append(result, loc)
-		}
-	}
-
-	return result
+	return setDifference(first, second, mapper.InstructionLocation.Compare)
 }

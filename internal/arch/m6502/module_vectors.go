@@ -50,11 +50,7 @@ func (ar *Arch6502) recordModuleVectors(address uint16, info *offset.DisasmOffse
 		return
 	}
 	state := mem.Snapshot()
-	pointer := binary.LittleEndian.Uint16(info.Data[1:])
-	high := pointer&0xff00 | uint16(byte(pointer+1))
-	_, lowAccess := memoryRAM(mem, state, pointer)
-	_, highAccess := memoryRAM(mem, state, high)
-	if lowAccess != mapper.RAMRead|mapper.RAMWrite || highAccess != mapper.RAMRead|mapper.RAMWrite {
+	if _, _, writable := indirectRAMPointer(mem, state, binary.LittleEndian.Uint16(info.Data[1:])); !writable {
 		return
 	}
 	candidates := moduleVectorEntries(mem, state, address+3)
@@ -118,16 +114,11 @@ func moduleVectorEntries(mem *mapper.Mapper, state mapper.Snapshot, start uint16
 		if info == nil || info.CodeHint == program.DataOffset {
 			break
 		}
-		stub, valid := readFlowInstruction(mem, state, pc)
-		if !valid || stub.op.Instruction.Name != cpu6502.JmpName ||
-			stub.op.Addressing != cpu6502.AbsoluteAddressing {
-
+		vector, valid := readJumpStub(mem, state, pc)
+		if !valid {
 			break
 		}
-		vectors = append(vectors, jumpVector{
-			address: pc,
-			target:  stub.operand,
-		})
+		vectors = append(vectors, vector)
 	}
 
 	return vectors

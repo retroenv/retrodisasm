@@ -43,10 +43,16 @@ func TestCallbackStateStaysInItsBankView(t *testing.T) {
 		ramInterruptUses: set.New[callbackPointer](),
 		callbackData:     set.New[callbackPointer](),
 		callbackStores: map[callbackPointer][]callbackTarget{
-			pointer: {{address: 0xe100, from: 0xe008}},
+			pointer: {{
+				address: 0xe100,
+				from:    0xe008,
+			}},
 		},
 		callbackSources: map[callbackTarget][]callbackPointer{
-			{address: 0xe100, from: 0xe008}: {pointer},
+			{
+				address: 0xe100,
+				from:    0xe008,
+			}: {pointer},
 		},
 	}
 	ar.callbackUses.Add(pointer)
@@ -118,7 +124,9 @@ func TestStackedCallAtStartOfContext(t *testing.T) {
 			dis:             &mockDisasm{},
 			codeBaseAddress: base,
 		}
-		start, found := ar.followStackedIndirectCall(address, &offset.DisasmOffset{Context: base})
+		start, found := ar.followStackedIndirectCall(address, &offset.DisasmOffset{
+			Context: base,
+		})
 		assert.True(t, found)
 		assert.Equal(t, base, start)
 	}

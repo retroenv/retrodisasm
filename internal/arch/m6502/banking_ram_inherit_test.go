@@ -11,7 +11,9 @@ import (
 
 func TestRAMKeepsEntryRegisterReferences(t *testing.T) {
 	var ram ramConstants
-	value := knownByte{from: entryX}
+	value := knownByte{
+		from: entryX,
+	}
 	ram.write(0x10, value)
 	assert.Equal(t, value, ram.read(0x10))
 	joined := ram.join(ram)
@@ -19,7 +21,9 @@ func TestRAMKeepsEntryRegisterReferences(t *testing.T) {
 	joined = ram.join(ramConstants{})
 	assert.Equal(t, knownByte{}, joined.read(0x10))
 	other := ram
-	other.write(0x10, knownByte{from: entryY})
+	other.write(0x10, knownByte{
+		from: entryY,
+	})
 	joined = ram.join(other)
 	assert.Equal(t, knownByte{}, joined.read(0x10))
 	ram.write(0x10, knownByte{})
@@ -32,40 +36,64 @@ func TestIndirectIndexRequestsResolvablePointerInputs(t *testing.T) {
 			op:      cpu6502.Opcodes[opcode],
 			operand: 0xff,
 		}
-		regs := registers{y: knownByte{from: entryY}}
+		regs := registers{
+			y: knownByte{
+				from: entryY,
+			},
+		}
 		assert.Equal(t, cpuDependency(entryY), ins.indirectInputs(nil, mapper.Snapshot{}, regs).cpu)
 		regs.ram.write(0xff, knownByte{})
 		regs.ram.write(0, knownByte{})
 		assert.Equal(t, dependency(0), ins.indirectInputs(nil, mapper.Snapshot{}, regs).cpu)
 		regs.ram.write(0xff, fullyKnown(0x80))
-		regs.ram.write(0, knownByte{from: entryX})
+		regs.ram.write(0, knownByte{
+			from: entryX,
+		})
 		assert.Equal(t, cpuDependency(entryX)|cpuDependency(entryY), ins.indirectInputs(nil, mapper.Snapshot{}, regs).cpu)
 		regs.ram.write(0, fullyKnown(0xe2))
 		assert.Equal(t, cpuDependency(entryY), ins.indirectInputs(nil, mapper.Snapshot{}, regs).cpu)
-		regs.ram = ramConstants{supplied: ramInputs{zero: [4]uint64{1, 0, 0, 1 << 63}}}
+		regs.ram = ramConstants{
+			supplied: ramInputs{
+				zero: [4]uint64{1, 0, 0, 1 << 63},
+			},
+		}
 		assert.Equal(t, dependency(0), ins.indirectInputs(nil, mapper.Snapshot{}, regs).cpu)
 	}
 	ins := flowInstruction{
 		op:      cpu6502.Opcodes[0xa1],
 		operand: 0x10,
 	}
-	assert.Equal(t, cpuDependency(entryX), ins.indirectInputs(nil, mapper.Snapshot{}, registers{x: knownByte{from: entryX}}).cpu)
+	assert.Equal(t, cpuDependency(entryX), ins.indirectInputs(nil, mapper.Snapshot{}, registers{
+		x: knownByte{
+			from: entryX,
+		},
+	}).cpu)
 }
 
 func TestReturnedRAMResolvesEntryRegisters(t *testing.T) {
 	caller := registers{
 		a: fullyKnown(0x12),
-		x: knownByte{from: entryY},
+		x: knownByte{
+			from: entryY,
+		},
 	}
 	exit := registers{}
-	exit.ram.write(0x10, knownByte{from: entryA})
-	exit.ram.write(0x11, knownByte{from: entryX})
-	exit.ram.write(0x12, knownByte{from: entryY})
+	exit.ram.write(0x10, knownByte{
+		from: entryA,
+	})
+	exit.ram.write(0x11, knownByte{
+		from: entryX,
+	})
+	exit.ram.write(0x12, knownByte{
+		from: entryY,
+	})
 	returned := composeRegisters(caller, exit)
 	assert.Equal(t, caller.a, returned.ram.read(0x10))
 	assert.Equal(t, caller.x, returned.ram.read(0x11))
 	assert.Equal(t, knownByte{}, returned.ram.read(0x12))
-	outer := composeRegisters(registers{y: fullyKnown(0x34)}, returned)
+	outer := composeRegisters(registers{
+		y: fullyKnown(0x34),
+	}, returned)
 	assert.Equal(t, fullyKnown(0x34), outer.ram.read(0x11))
 }
 

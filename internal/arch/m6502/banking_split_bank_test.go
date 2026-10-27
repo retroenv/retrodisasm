@@ -51,8 +51,13 @@ func TestSplitDataBankKeepsDispatcherMapping(t *testing.T) {
 		pc   uint16
 		same bool
 	}{
-		{pc: 0xe10a, same: true},
-		{pc: 0x800a},
+		{
+			pc:   0xe10a,
+			same: true,
+		},
+		{
+			pc: 0x800a,
+		},
 	} {
 		loc := flowLocation{
 			state: original,

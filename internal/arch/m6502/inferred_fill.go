@@ -13,12 +13,7 @@ func (ar *Arch6502) AllowSpeculativeTableEntry(address uint16) bool {
 	if ar.mapper.ReadMemory(address) != 0xff || !ar.looksErasedTail(address) {
 		return true
 	}
-	if ar.mapper.OffsetInfo(address).CodeHint == program.CodeOffset {
-		return true
-	}
-	checker, known := ar.dis.(codeEvidence)
-
-	return known && (checker.IsExecutedOpcode(address) || checker.IsExploredOpcode(address))
+	return ar.mapper.OffsetInfo(address).CodeHint == program.CodeOffset || ar.isEvidencedOpcode(address)
 }
 
 // looksErasedTail reports a uniform $FF tail of at least one CPU page.

@@ -39,11 +39,9 @@ func (ex *mappingExplorer) ramCodeValues(state mapper.Snapshot, entry uint16, ra
 
 func (ex *mappingExplorer) ramChangesCode(work ramWork, ins flowInstruction) bool {
 	code := work.location.code
-	if ins.op.Instruction.Name == cpu6502.PhaName || ins.op.Instruction.Name == cpu6502.PhpName ||
-		ins.op.Instruction.Name == cpu6502.JsrName {
-
+	if ins.pushesStack() {
 		for address := range code.entries() {
-			if address >= cpu6502.StackBase && address < cpu6502.StackBase+256 {
+			if isStackRAM(address) {
 				return true
 			}
 		}
@@ -64,7 +62,7 @@ func (ex *mappingExplorer) ramChangesCode(work ramWork, ins flowInstruction) boo
 func ramCodeSuccessors(pc uint16, ins flowInstruction) []uint16 {
 	next := pc + uint16(ins.size)
 	if ins.op.Addressing == cpu6502.RelativeAddressing {
-		return []uint16{next, next + uint16(int16(int8(ins.operand)))}
+		return []uint16{next, ins.branchTarget(next)}
 	}
 	if ins.op.Instruction.Name == cpu6502.JmpName {
 		if ins.op.Addressing == cpu6502.AbsoluteAddressing && ins.operand < prgStartAddress {

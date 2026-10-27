@@ -8,7 +8,7 @@ import (
 )
 
 func TestNINA003RegisterDecoding(t *testing.T) {
-	mem := latchMapper(t, 79, 0x10000)
+	mem := newTestMapper(t, 79, 0x10000)
 	for address := range 1 << 16 {
 		state, handled := mem.Write(mem.PowerOn(), uint16(address), 8)
 		want := address&0xe100 == 0x4100
@@ -22,7 +22,7 @@ func TestNINA003RegisterDecoding(t *testing.T) {
 
 func TestNINA003BankBits(t *testing.T) {
 	for _, size := range []int{0x8000, 0x10000} {
-		mem := latchMapper(t, 79, size)
+		mem := newTestMapper(t, 79, size)
 		for value := range 256 {
 			state, handled := mem.Write(mem.PowerOn(), 0x5fff, byte(value))
 			assert.True(t, handled)

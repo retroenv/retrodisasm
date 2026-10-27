@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/retroenv/retrodisasm/internal/program"
@@ -10,19 +9,15 @@ import (
 )
 
 func TestInlineReaderBankOutput(t *testing.T) {
-	for _, format := range []string{"ca65", "asm6", "nesasm", "retroasm"} {
-		for _, split := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/split=%t", format, split), func(t *testing.T) {
-				cart := inlineReaderCartridge()
-				app, opts, _ := disassembleBanked(t, cart, format, split)
-				assert.Equal(t, "lda #$02", app.PRG[3].Offsets[6].Code)
-				assert.Equal(t, "lda #$77", app.PRG[2].Offsets[0].Code)
-				assert.False(t, app.PRG[3].Offsets[3].IsType(program.CodeOffset|program.CodeAsData))
-				t.Run("reassembly", func(t *testing.T) {
-					verifyBankedOutput(t, format, opts, cart, app)
-				})
-			})
-		}
+	for format, split := range bankedOutputs() {
+		t.Run(outputName(format, split), func(t *testing.T) {
+			cart := inlineReaderCartridge()
+			app, opts, _ := disassembleBanked(t, cart, format, split)
+			assert.Equal(t, "lda #$02", app.PRG[3].Offsets[6].Code)
+			assert.Equal(t, "lda #$77", app.PRG[2].Offsets[0].Code)
+			assert.False(t, app.PRG[3].Offsets[3].IsType(program.CodeOffset|program.CodeAsData))
+			verifyReassembly(t, format, opts, cart, app)
+		})
 	}
 }
 

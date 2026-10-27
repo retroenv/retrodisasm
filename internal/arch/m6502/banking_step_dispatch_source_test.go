@@ -141,7 +141,7 @@ func TestSteppedDispatchUsesFinalIndex(t *testing.T) {
 			if step > 0 {
 				want++
 			}
-			assert.Equal(t, fullyKnown(want), table.index(regs))
+			assert.Equal(t, fullyKnown(want), tableLoadIndex(regs, table.load))
 			assert.Equal(t, fullyKnown(0x23), regs.nz)
 		}
 	}

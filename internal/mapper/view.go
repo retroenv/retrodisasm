@@ -86,17 +86,19 @@ type viewData struct {
 	view View
 	// open has a bit for each window that no state of the view maps yet,
 	// because the callers supply its bank.
-	open             uint8
+	open uint8
+
 	handlers         set.Set[uint16]
 	entries          set.Set[uint16]
 	calls            set.Set[uint16]
 	hints            set.Set[uint16]
-	code             set.Set[uint16]
-	instructions     set.Set[uint16]
-	known            set.Set[uint16]   // code in states that select the bank without a guess
-	modes            set.Set[Snapshot] // known and not guessed mode values of the states
 	speculative      set.Set[uint16]
 	speculativeCalls set.Set[uint16]
+
+	code         set.Set[uint16]
+	instructions set.Set[uint16]
+	known        set.Set[uint16]   // code in states that select the bank without a guess
+	modes        set.Set[Snapshot] // known and not guessed mode values of the states
 }
 
 // ViewBuilder groups the explored locations of a program by bank view. The
@@ -216,33 +218,16 @@ func (m *Mapper) GuessModes(state Snapshot) Snapshot {
 // Modes returns the values of the mode registers of the state. The other
 // registers are unknown.
 func (m *Mapper) Modes(state Snapshot) Snapshot {
-	modes := Snapshot{}
 	if m.layout == nil {
-		return modes
+		return Snapshot{}
 	}
-	mask := m.layout.BankRegisters() &^ m.layout.InheritRegisters()
-	for register := range len(state.registers) {
-		if mask&(1<<register) == 0 || !state.known(register) {
-			modes = modes.withUnknown(register)
-		} else {
-			modes = modes.with(register, state.registers[register])
-		}
-	}
-
-	return modes
+	return state.keepRegisters(m.modeRegisters())
 }
 
 // WithModes returns the state with the known mode registers of modes in place
 // of its unknown mode registers.
 func (m *Mapper) WithModes(state, modes Snapshot) Snapshot {
-	for register := range len(state.registers) {
-		bit := uint8(1) << register
-		if m.UnknownModes(state)&bit != 0 && modes.known(register) {
-			state = state.with(register, modes.registers[register])
-		}
-	}
-
-	return state
+	return state.withKnownRegisters(m.UnknownModes(state), modes)
 }
 
 // MappingState returns a state that maps the PRG windows of the mapping, for
@@ -254,13 +239,7 @@ func (m *Mapper) MappingState(mapping Mapping) (Snapshot, bool) {
 	if m.layout == nil {
 		return Snapshot{}, false
 	}
-	state := m.PowerOn()
-	for register := range len(state.registers) {
-		if m.layout.BankRegisters()&(1<<register) != 0 {
-			state = state.withUnknown(register)
-		}
-	}
-
+	state := m.PowerOn().withUnknownRegisters(m.layout.BankRegisters())
 	return m.searchMapping(state, mapping)
 }
 
@@ -272,13 +251,7 @@ func (m *Mapper) EntryState(state Snapshot, address uint16) Snapshot {
 		return state
 	}
 	discard := state.bound &^ m.layout.ReadRegisters(state, address)
-	for register := range len(state.registers) {
-		if discard&(1<<register) != 0 {
-			state = state.withUnknown(register)
-		}
-	}
-
-	return state
+	return state.withUnknownRegisters(discard)
 }
 
 // ResolveROM returns the states that map the ROM offset at the address. If
@@ -298,25 +271,13 @@ func (m *Mapper) ResolveROM(state Snapshot, address uint16, physical int) []Snap
 // WithoutInherited returns the state with unknown values in place of the
 // registers that hold the value of the caller of a function.
 func (s Snapshot) WithoutInherited() Snapshot {
-	for register := range len(s.registers) {
-		if s.inherited&(1<<register) != 0 {
-			s = s.withUnknown(register)
-		}
-	}
-
-	return s
+	return s.withUnknownRegisters(s.inherited)
 }
 
 // WithoutGuesses returns the state with unknown values in place of the
 // guessed registers.
 func (s Snapshot) WithoutGuesses() Snapshot {
-	for register := range len(s.registers) {
-		if s.guessed&(1<<register) != 0 {
-			s = s.withUnknown(register)
-		}
-	}
-
-	return s
+	return s.withUnknownRegisters(s.guessed)
 }
 
 // share returns the state with the registers that have the same known value
@@ -352,17 +313,19 @@ func (b *ViewBuilder) add(state Snapshot, address uint16, kind LocationKind) {
 				Mapping: mapping,
 				State:   shared,
 			},
-			open:             open,
+			open: open,
+
 			handlers:         set.New[uint16](),
 			entries:          set.New[uint16](),
 			calls:            set.New[uint16](),
 			hints:            set.New[uint16](),
-			code:             set.New[uint16](),
-			instructions:     set.New[uint16](),
-			known:            set.New[uint16](),
-			modes:            set.New[Snapshot](),
 			speculative:      set.New[uint16](),
 			speculativeCalls: set.New[uint16](),
+
+			code:         set.New[uint16](),
+			instructions: set.New[uint16](),
+			known:        set.New[uint16](),
+			modes:        set.New[Snapshot](),
 		}
 		b.views[key] = data
 	} else {
@@ -441,7 +404,7 @@ func (b *ViewBuilder) openWindows(state Snapshot, mapping Mapping) uint8 {
 	}
 	var open uint8
 	for window := range mapping {
-		if mapping[window] < 0 && b.mem.Depends(state, uint16(window*0x2000)) != 0 {
+		if mapping[window] < 0 && b.mem.Depends(state, uint16(window*mappingWindowSize)) != 0 {
 			open |= 1 << window
 		}
 	}
@@ -462,7 +425,7 @@ func (m *Mapper) modeRegisters() uint8 {
 // so each step checks all windows again.
 func (m *Mapper) searchMapping(state Snapshot, mapping Mapping) (Snapshot, bool) {
 	current := m.Mapping(state)
-	window := prgStartAddress / 0x2000
+	window := prgStartAddress / mappingWindowSize
 	for window < len(mapping) && (mapping[window] < 0 || current[window] == mapping[window]) {
 		window++
 	}
@@ -470,7 +433,7 @@ func (m *Mapper) searchMapping(state Snapshot, mapping Mapping) (Snapshot, bool)
 	if window == len(mapping) {
 		return state, true
 	}
-	for _, candidate := range m.ResolveROM(state, uint16(window*0x2000), mapping[window]) {
+	for _, candidate := range m.ResolveROM(state, uint16(window*mappingWindowSize), mapping[window]) {
 		if found, ok := m.searchMapping(candidate, mapping); ok {
 			return found, true
 		}

@@ -20,7 +20,7 @@ func (ex *mappingExplorer) markKnownDispatchEntries(loc flowLocation, regs regis
 		return
 	}
 	table, found := ex.splitDispatchSource(loc, jump.operand)
-	if !found || !table.interleaved || !regs.ram.written.contains(table.lowRAM) || !regs.ram.written.contains(table.highRAM) {
+	if !found || !table.interleaved || !table.storesWritten(regs) {
 		return
 	}
 	index := ex.splitDispatchIndex(loc, table, regs)

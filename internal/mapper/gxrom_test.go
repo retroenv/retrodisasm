@@ -8,7 +8,7 @@ import (
 )
 
 func TestGxROMRegisterBits(t *testing.T) {
-	mem := latchMapper(t, 66, 0x20000)
+	mem := newTestMapper(t, 66, 0x20000)
 	assert.Equal(t, 4, mem.StateCount())
 	assert.Equal(t, -1, mem.Mapping(mem.PowerOn())[7])
 	assert.Len(t, mem.ResolveState(mem.PowerOn(), 0xfffc), 4)
@@ -34,7 +34,7 @@ func TestGxROMRegisterBits(t *testing.T) {
 }
 
 func TestGxROMBusConflicts(t *testing.T) {
-	mem := latchMapper(t, 66, 0x20000)
+	mem := newTestMapper(t, 66, 0x20000)
 	mem.banks[0].prg[0] = 0x10
 	var banks []int
 	for state := range mem.WriteCandidates(mem.Snapshot(), 0x8000, 0x30) {
@@ -52,7 +52,7 @@ func TestGxROMSizes(t *testing.T) {
 		assert.Error(t, err)
 	}
 	for _, size := range []int{0x8000, 0x10000, 0x20000} {
-		mem := latchMapper(t, 66, size)
+		mem := newTestMapper(t, 66, size)
 		state, handled := mem.WritePartial(mem.PowerOn(), 0x8000, 0x30, byte(size/0x8000-1)<<4)
 		assert.True(t, handled)
 		assert.Equal(t, size-0x8000, mem.Mapping(state)[4])

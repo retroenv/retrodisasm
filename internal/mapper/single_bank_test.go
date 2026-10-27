@@ -8,7 +8,7 @@ import (
 
 func TestSinglePRGBankMapsBeforeControlWrite(t *testing.T) {
 	for _, id := range []uint16{7, 11, 34, 66, 79} {
-		mem := latchMapper(t, id, 0x8000)
+		mem := newTestMapper(t, id, 0x8000)
 		for window := 4; window < 8; window++ {
 			want := (window - 4) * 0x2000
 			assert.Equal(t, want, mem.Mapping(mem.PowerOn())[window], "mapper %d window %d", id, window)
@@ -20,7 +20,7 @@ func TestSinglePRGBankMapsBeforeControlWrite(t *testing.T) {
 
 func TestMultiplePRGBanksNeedAControlWrite(t *testing.T) {
 	for _, id := range []uint16{7, 11, 34, 66, 79} {
-		mem := latchMapper(t, id, 0x10000)
+		mem := newTestMapper(t, id, 0x10000)
 		for window := 4; window < 8; window++ {
 			assert.Equal(t, -1, mem.Mapping(mem.PowerOn())[window], "mapper %d window %d", id, window)
 		}

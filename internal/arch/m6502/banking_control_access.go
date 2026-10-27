@@ -4,6 +4,13 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
+const (
+	// latchAddressKnown is the mask of a latch read address with all bits known.
+	latchAddressKnown uint16 = 0xffff
+	// latchPageKnown is the mask of a latch read address with a known high byte.
+	latchPageKnown uint16 = 0xff00
+)
+
 type latchRead struct {
 	address uint16
 	mask    uint16
@@ -34,8 +41,7 @@ func (ex *mappingExplorer) followLatchRead(work flowWork, next flowLocation, ins
 		return false
 	}
 
-	ex.trace(loc.state).stops.Add(loc.pc)
-	ex.addStop(loc, ex.views.Mapping(loc.state).Changed(ex.views.Mapping(state)))
+	ex.stopAt(loc, ex.views.Mapping(loc.state).Changed(ex.views.Mapping(state)))
 	next.state = state
 	loc.state = state
 	regs := ins.apply(ex.mem, state, work.registers)
@@ -58,9 +64,7 @@ func (ex *mappingExplorer) followMapperWrite(work flowWork, next flowLocation, i
 		return true
 	}
 	if ex.requireValueInput(loc, value.from) {
-		ex.trace(loc.state).stops.Add(loc.pc)
-		ex.addStop(loc, prgWindows)
-
+		ex.stopAt(loc, prgWindows)
 		return true
 	}
 
@@ -76,8 +80,8 @@ func (ins flowInstruction) latchReads(regs registers) latchReads {
 	var reads latchReads
 	if ins.op.Instruction.Name == cpu6502.JmpName {
 		if ins.op.Addressing == cpu6502.IndirectAddressing {
-			reads.add(ins.operand, 0xffff)
-			reads.add(ins.operand&0xff00|uint16(byte(ins.operand+1)), 0xffff)
+			reads.add(ins.operand, latchAddressKnown)
+			reads.add(samePageNext(ins.operand), latchAddressKnown)
 		}
 
 		return reads
@@ -87,7 +91,7 @@ func (ins flowInstruction) latchReads(regs registers) latchReads {
 	switch ins.op.Addressing {
 	case cpu6502.AbsoluteAddressing:
 		if read {
-			reads.add(ins.operand, 0xffff)
+			reads.add(ins.operand, latchAddressKnown)
 		}
 
 	case cpu6502.AbsoluteXAddressing, cpu6502.AbsoluteYAddressing:
@@ -119,7 +123,7 @@ func (ins flowInstruction) indirectLatchAddress(regs registers) (uint16, uint16)
 	low := regs.ram.read(uint16(pointer))
 	high := regs.ram.read(uint16(pointer + 1))
 
-	return uint16(high.value)<<8 | uint16(low.value), uint16(high.mask)<<8 | uint16(low.mask)
+	return pointerWord(low, high)
 }
 
 func (reads *latchReads) add(address, mask uint16) {
@@ -133,22 +137,22 @@ func (reads *latchReads) add(address, mask uint16) {
 func (reads *latchReads) indexed(base uint16, index knownByte, read, write bool) {
 	if !index.known() {
 		if read || write {
-			reads.add(base, 0xff00)
+			reads.add(base, latchPageKnown)
 		}
 
 		if read && (base+0xff)&0xff00 != base&0xff00 {
-			reads.add(base+0xff, 0xff00)
+			reads.add(base+0xff, latchPageKnown)
 		}
 
 		return
 	}
 	address := base + uint16(index.value)
 	if write || read && address&0xff00 != base&0xff00 {
-		reads.add(base&0xff00|address&0xff, 0xffff)
+		reads.add(base&0xff00|address&0xff, latchAddressKnown)
 	}
 
 	if read {
-		reads.add(address, 0xffff)
+		reads.add(address, latchAddressKnown)
 	}
 }
 
@@ -157,7 +161,7 @@ func (reads *latchReads) indirectY(pointer byte, regs registers, read, write boo
 	high := regs.ram.read(uint16(pointer + 1))
 	low, carry := addKnown(low, regs.y, fullyKnown(0), false)
 	if write || read && (!carry.known() || carry.value != 0) {
-		reads.add(uint16(high.value)<<8|uint16(low.value), uint16(high.mask)<<8|uint16(low.mask))
+		reads.add(pointerWord(low, high))
 	}
 
 	if !read {
@@ -167,7 +171,12 @@ func (reads *latchReads) indirectY(pointer byte, regs registers, read, write boo
 		if carry.mask&1 != 0 && carry.value != value {
 			continue
 		}
-		next := high.add(value)
-		reads.add(uint16(next.value)<<8|uint16(low.value), uint16(next.mask)<<8|uint16(low.mask))
+		reads.add(pointerWord(low, high.add(value)))
 	}
+}
+
+// pointerWord joins the bytes of a pointer. It returns the address and the
+// mask of its known bits.
+func pointerWord(low, high knownByte) (uint16, uint16) {
+	return uint16(high.value)<<8 | uint16(low.value), uint16(high.mask)<<8 | uint16(low.mask)
 }

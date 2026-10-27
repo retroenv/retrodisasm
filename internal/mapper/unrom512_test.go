@@ -7,22 +7,62 @@ import (
 	"github.com/retroenv/retrogolib/assert"
 )
 
+// unrom512Board is an UNROM-512 board variant and its PRG latch wiring.
+type unrom512Board struct {
+	name      string
+	battery   byte
+	submapper byte
+	start     uint16
+	conflicts busConflict
+}
+
+var unrom512Boards = []unrom512Board{
+	{
+		name:      "original",
+		start:     0x8000,
+		conflicts: busConflictAND,
+	},
+	{
+		name:      "flash",
+		battery:   1,
+		start:     0xc000,
+		conflicts: busConflictNone,
+	},
+	{
+		name:      "conflict-free",
+		submapper: 1,
+		start:     0xc000,
+		conflicts: busConflictNone,
+	},
+	{
+		name:      "conflict-free flash",
+		submapper: 1,
+		battery:   1,
+		start:     0xc000,
+		conflicts: busConflictNone,
+	},
+	{
+		name:      "conflicts",
+		submapper: 2,
+		start:     0x8000,
+		conflicts: busConflictAND,
+	},
+	{
+		name:      "mirroring",
+		submapper: 3,
+		start:     0xc000,
+		conflicts: busConflictNone,
+	},
+	{
+		name:      "LEDs",
+		submapper: 4,
+		start:     0xc000,
+		conflicts: busConflictNone,
+	},
+}
+
 func TestUNROM512RegisterRange(t *testing.T) {
-	for _, test := range []struct {
-		name      string
-		battery   byte
-		submapper byte
-		start     uint16
-		conflicts busConflict
-	}{
-		{name: "original", start: 0x8000, conflicts: busConflictAND},
-		{name: "flash", battery: 1, start: 0xc000, conflicts: busConflictNone},
-		{name: "conflict-free", submapper: 1, start: 0xc000, conflicts: busConflictNone},
-		{name: "conflict-free flash", submapper: 1, battery: 1, start: 0xc000, conflicts: busConflictNone},
-		{name: "conflicts", submapper: 2, start: 0x8000, conflicts: busConflictAND},
-		{name: "mirroring", submapper: 3, start: 0xc000, conflicts: busConflictNone},
-		{name: "LEDs", submapper: 4, start: 0xc000, conflicts: busConflictNone},
-	} {
+	for _, test := range unrom512Boards {
 		t.Run(test.name, func(t *testing.T) {
 			cart := &cartridge.Cartridge{
 				Mapper:  30,
@@ -56,7 +96,7 @@ func TestUNROM512RegisterRange(t *testing.T) {
 }
 
 func TestUNROM512BusConflictAndPartialWrites(t *testing.T) {
-	mem := latchMapper(t, 30, 0x80000)
+	mem := newTestMapper(t, 30, 0x80000)
 	mem.banks[31].prg[0] = 0xe5
 	var banks []int
 	for state := range mem.WriteCandidates(mem.PowerOn(), 0xc000, 0xf3) {
@@ -101,7 +141,7 @@ func TestUNROM512SizesAndBoards(t *testing.T) {
 		assert.Error(t, err)
 	}
 	for _, size := range []int{0x8000, 0x10000, 0x20000, 0x40000, 0x80000} {
-		mem := latchMapper(t, 30, size)
+		mem := newTestMapper(t, 30, size)
 		state, handled := mem.Write(mem.PowerOn(), 0xc000, 0xff)
 		assert.True(t, handled)
 		assert.Equal(t, size-0x4000, mem.Mapping(state)[4])

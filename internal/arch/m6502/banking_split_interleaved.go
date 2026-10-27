@@ -29,31 +29,24 @@ func (ex *mappingExplorer) interleavedDispatchEntries(loc flowLocation,
 	table splitDispatch) iter.Seq2[byte, splitDispatchEntry] {
 
 	return func(yield func(byte, splitDispatchEntry) bool) {
-		base := int(min(table.table.low, table.table.high))
+		low := table.table.low
+		high := table.table.high
+		base := int(min(low, high))
 		limit := min(base+256, int(cpu6502.InterruptVectorStartAddress))
 		if table.indexStep != 0 {
 			limit = ex.steppedDispatchLimit(loc, base, limit)
 		}
 
-		for offset := uint16(0); !ex.limited && int(max(table.table.low, table.table.high))+int(offset) < limit; offset += 2 {
-			low, lowOK := ex.mem.ReadSnapshot(loc.state, table.table.low+offset)
-			high, highOK := ex.mem.ReadSnapshot(loc.state, table.table.high+offset)
-			target := uint16(low) | uint16(high)<<8
-			if !lowOK || !highOK || !ex.isExecutable(target) {
+		for offset := uint16(0); !ex.limited && int(max(low, high))+int(offset) < limit; offset += 2 {
+			entry, valid := ex.readSplitDispatchEntry(loc.state, low+offset, high+offset)
+			if !valid {
 				return
 			}
-			if int(target) >= base {
-				limit = min(limit, int(target))
-				if int(max(table.table.low, table.table.high))+int(offset) >= limit {
-					return
-				}
+			limit = interleavedTargetLimit(low, high, entry.target, limit)
+			if int(max(low, high))+int(offset) >= limit {
+				return
 			}
 
-			entry := splitDispatchEntry{
-				target: target,
-				low:    low,
-				high:   high,
-			}
 			if !yield(byte(offset), entry) {
 				return
 			}

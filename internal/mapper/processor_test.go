@@ -19,11 +19,33 @@ func TestProgramOffsetIgnoresStaleBranchReferences(t *testing.T) {
 		code string
 		want string
 	}{
-		{name: "operand", kind: program.CodeOffset},
-		{name: "data byte", kind: program.DataOffset, data: []byte{0xc3}},
-		{name: "raw instruction", kind: program.CodeAsData, data: []byte{0x4c, 0, 0x80}},
-		{name: "pointer", kind: program.FunctionReference, data: []byte{0, 0x81}, want: ".word target"},
-		{name: "instruction", kind: program.CodeOffset, data: []byte{0x20, 0, 0x81}, code: "jsr", want: "jsr target"},
+		{
+			name: "operand",
+			kind: program.CodeOffset,
+		},
+		{
+			name: "data byte",
+			kind: program.DataOffset,
+			data: []byte{0xc3},
+		},
+		{
+			name: "raw instruction",
+			kind: program.CodeAsData,
+			data: []byte{0x4c, 0, 0x80},
+		},
+		{
+			name: "pointer",
+			kind: program.FunctionReference,
+			data: []byte{0, 0x81},
+			want: ".word target",
+		},
+		{
+			name: "instruction",
+			kind: program.CodeOffset,
+			data: []byte{0x20, 0, 0x81},
+			code: "jsr",
+			want: "jsr target",
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			mem := &Mapper{dis: &mockDisasm{}}

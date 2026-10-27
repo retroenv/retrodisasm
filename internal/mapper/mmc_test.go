@@ -144,11 +144,7 @@ func TestLegacyBusConflictCandidates(t *testing.T) {
 }
 
 func TestMMC3PartialWrites(t *testing.T) {
-	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
-		Mapper: 4,
-		PRG:    make([]byte, 0x10000),
-	})
-	assert.NoError(t, err)
+	mem := newTestMapper(t, 4, 0x10000)
 	state, _ := mem.Write(mem.PowerOn(), 0x8000, 6)
 
 	// An unknown swap mode bit keeps the known swap mode.
@@ -172,15 +168,8 @@ func TestMMC3PartialWrites(t *testing.T) {
 }
 
 func TestInheritAndCompose(t *testing.T) {
-	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
-		Mapper: 4,
-		PRG:    make([]byte, 0x10000),
-	})
-	assert.NoError(t, err)
-	caller := mem.PowerOn()
-	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 3}, {0x8000, 7}, {0x8001, 4}} {
-		caller, _ = mem.Write(caller, write[0], byte(write[1]))
-	}
+	mem := newTestMapper(t, 4, 0x10000)
+	caller := mmc3Banks(mem, 3, 4)
 
 	// The function keeps the swap mode and inherits the bank select target,
 	// R6, and R7.
@@ -204,11 +193,7 @@ func TestInheritAndCompose(t *testing.T) {
 }
 
 func TestCommonState(t *testing.T) {
-	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
-		Mapper: 4,
-		PRG:    make([]byte, 0x10000),
-	})
-	assert.NoError(t, err)
+	mem := newTestMapper(t, 4, 0x10000)
 	first, _ := mem.Write(mem.PowerOn(), 0x8000, 6)
 	first, _ = mem.Write(first, 0x8001, 1)
 	second, _ := mem.Write(first, 0x8001, 2)
@@ -223,19 +208,9 @@ func TestCommonState(t *testing.T) {
 }
 
 func TestWidenKeepsEqualRegisters(t *testing.T) {
-	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
-		Mapper: 4,
-		PRG:    make([]byte, 0x10000),
-	})
-	assert.NoError(t, err)
-	left := mem.PowerOn()
-	right := mem.PowerOn()
-	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 3}, {0x8000, 7}, {0x8001, 4}} {
-		left, _ = mem.Write(left, write[0], byte(write[1]))
-	}
-	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 5}, {0x8000, 7}, {0x8001, 4}} {
-		right, _ = mem.Write(right, write[0], byte(write[1]))
-	}
+	mem := newTestMapper(t, 4, 0x10000)
+	left := mmc3Banks(mem, 3, 4)
+	right := mmc3Banks(mem, 5, 4)
 
 	// R6 differs and becomes unknown. R7 and the swap mode keep their values.
 	joined := mem.Widen(left, right)
@@ -250,19 +225,9 @@ func TestWidenKeepsEqualRegisters(t *testing.T) {
 }
 
 func TestViewBuilderHintKeepsMapping(t *testing.T) {
-	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
-		Mapper: 4,
-		PRG:    make([]byte, 0x10000),
-	})
-	assert.NoError(t, err)
-	explored := mem.PowerOn()
-	emulated := mem.PowerOn()
-	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 3}, {0x8000, 7}, {0x8001, 4}} {
-		explored, _ = mem.Write(explored, write[0], byte(write[1]))
-	}
-	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 3}, {0x8000, 7}, {0x8001, 5}} {
-		emulated, _ = mem.Write(emulated, write[0], byte(write[1]))
-	}
+	mem := newTestMapper(t, 4, 0x10000)
+	explored := mmc3Banks(mem, 3, 4)
+	emulated := mmc3Banks(mem, 3, 5)
 
 	// The hint is added first. It joins the view of bank 3 without making
 	// the different bank at $A000 unmapped, and it creates the view of bank 5.
@@ -282,11 +247,7 @@ func TestViewBuilderHintKeepsMapping(t *testing.T) {
 }
 
 func TestViewBuilderCountsKnownCode(t *testing.T) {
-	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
-		Mapper: 4,
-		PRG:    make([]byte, 0x10000),
-	})
-	assert.NoError(t, err)
+	mem := newTestMapper(t, 4, 0x10000)
 	known := mem.PowerOn()
 	for _, write := range [][2]uint16{{0x8000, 6}, {0x8001, 3}} {
 		known, _ = mem.Write(known, write[0], byte(write[1]))
@@ -314,11 +275,7 @@ func TestViewBuilderCountsKnownCode(t *testing.T) {
 }
 
 func TestViewBuilderRecordsWrittenModes(t *testing.T) {
-	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
-		Mapper: 4,
-		PRG:    make([]byte, 0x10000),
-	})
-	assert.NoError(t, err)
+	mem := newTestMapper(t, 4, 0x10000)
 	// Swap mode 1 maps the second-last bank at $8000.
 	written, _ := mem.Write(mem.PowerOn(), 0x8000, 0x46)
 
@@ -340,4 +297,14 @@ func TestViewBuilderRecordsWrittenModes(t *testing.T) {
 	assert.Equal(t, 6, views[0].Bank)
 	assert.Equal(t, []Snapshot{mem.Modes(written)}, views[0].Modes)
 	assert.Empty(t, views[1].Modes)
+}
+
+// mmc3Banks returns the power-on state after the writes that select bank r6
+// in R6 and bank r7 in R7.
+func mmc3Banks(mem *Mapper, r6, r7 byte) Snapshot {
+	state, _ := mem.Write(mem.PowerOn(), 0x8000, 6)
+	state, _ = mem.Write(state, 0x8001, r6)
+	state, _ = mem.Write(state, 0x8000, 7)
+	state, _ = mem.Write(state, 0x8001, r7)
+	return state
 }

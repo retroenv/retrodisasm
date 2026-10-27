@@ -11,10 +11,7 @@ const cartridgeMemoryStart = 0x6000
 // plausibleInferredTransfer checks a transfer at the start of a code entry.
 // Direct calls and jumps must target RAM or PRG.
 func (ar *Arch6502) plausibleInferredTransfer(address uint16) bool {
-	if info := ar.mapper.OffsetInfo(address); info != nil && info.CodeHint == program.CodeOffset {
-		return true
-	}
-	if evidence, ok := ar.dis.(codeEvidence); ok && evidence.IsExecutedOpcode(address) {
+	if ar.hasExplicitCode(address) {
 		return true
 	}
 	mem, ok := ar.mapper.(*mapper.Mapper)
@@ -33,6 +30,17 @@ func (ar *Arch6502) plausibleInferredTransfer(address uint16) bool {
 	_, access := mem.RAM(mem.Snapshot(), ins.operand)
 
 	return access&mapper.RAMRead != 0
+}
+
+// hasExplicitCode reports an explicit code hint or an executed instruction
+// start.
+func (ar *Arch6502) hasExplicitCode(address uint16) bool {
+	if info := ar.mapper.OffsetInfo(address); info != nil && info.CodeHint == program.CodeOffset {
+		return true
+	}
+	evidence, ok := ar.dis.(codeEvidence)
+
+	return ok && evidence.IsExecutedOpcode(address)
 }
 
 // invalidControlTarget stops inferred code that transfers into I/O. Explicit

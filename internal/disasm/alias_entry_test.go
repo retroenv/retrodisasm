@@ -3,11 +3,8 @@ package disasm
 import (
 	"testing"
 
-	"github.com/retroenv/retrodisasm/internal/assembler"
 	"github.com/retroenv/retrodisasm/internal/mapper"
-	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
-	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
 
@@ -21,13 +18,10 @@ type aliasEntryTest struct {
 }
 
 func TestSelectedOriginKeepsCalledCodeFromAnotherView(t *testing.T) {
-	cart := &cartridge.Cartridge{
-		Mapper: 4,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(mmc3Mapper)
 	cart.PRG[0x2000] = 0x60
 	copy(cart.PRG[0x2010:], []byte{0xa2, 0, 0xbd, 0x12, 0x62, 0xf0, 3, 0xa9, 1, 0x60, 0xa9, 2, 0x60})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis := newNESTestProgram(t, cart)
 	state, _ := dis.mapper.Write(dis.mapper.PowerOn(), 0x8000, 6)
 	state, _ = dis.mapper.Write(state, 0x8001, 1)
 	state, _ = dis.mapper.Write(state, 0x8000, 7)

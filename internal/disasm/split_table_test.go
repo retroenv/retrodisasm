@@ -5,10 +5,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/retroenv/retrodisasm/internal/assembler"
-	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
-	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
 
@@ -16,10 +13,7 @@ func TestSplitJumpTable(t *testing.T) {
 	for _, load := range []byte{0xbd, 0xb9, 0xbe, 0xbc} {
 		for _, reverse := range []bool{false, true} {
 			t.Run(fmt.Sprintf("load=%02x/reverse=%t", load, reverse), func(t *testing.T) {
-				cart := &cartridge.Cartridge{
-					Mapper: 9,
-					PRG:    make([]byte, 0x10000),
-				}
+				cart := newBankedCartridge(mmc2Mapper)
 				copy(cart.PRG[0xe000:], []byte{0x20, 0, 0xe1, 0xa9, 0x80, 0x40})
 				store := byte(0x8d)
 				switch load {
@@ -44,7 +38,7 @@ func TestSplitJumpTable(t *testing.T) {
 					copy(cart.PRG[0xe300+i*16:], []byte{0xa9, byte(i), 0x60})
 				}
 				copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-				dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+				dis := newNESTestProgram(t, cart)
 				app, err := dis.analyzeMappings(t.Context())
 				assert.NoError(t, err)
 				bank := app.PRG[7]
@@ -60,10 +54,7 @@ func TestSplitJumpTable(t *testing.T) {
 func TestSplitJumpTableBounds(t *testing.T) {
 	for _, target := range []uint16{0xe320, 0, 0xfffa, 0xe202} {
 		t.Run(fmt.Sprintf("target=%04x", target), func(t *testing.T) {
-			cart := &cartridge.Cartridge{
-				Mapper: 9,
-				PRG:    make([]byte, 0x10000),
-			}
+			cart := newBankedCartridge(mmc2Mapper)
 			copy(cart.PRG[0xe100:], []byte{
 				0xa6, 0, 0xbd, 0, 0xe2, 0x85, 0x16,
 				0xbd, 4, 0xe2, 0x85, 0x17, 0x6c, 0x16, 0,
@@ -75,7 +66,7 @@ func TestSplitJumpTableBounds(t *testing.T) {
 			// A scan past the four-entry arrays would find this false target.
 			copy(cart.PRG[0xe3e3:], []byte{0xa9, 0xff, 0x60})
 			copy(cart.PRG[0xfffc:], []byte{0, 0xe1})
-			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+			dis := newNESTestProgram(t, cart)
 			app, err := dis.analyzeMappings(t.Context())
 			assert.NoError(t, err)
 			bank := app.PRG[7]
@@ -90,10 +81,7 @@ func TestSplitJumpTableBounds(t *testing.T) {
 func TestSplitJumpTableReadsPreviouslyDecodedBytes(t *testing.T) {
 	for _, annotated := range []bool{false, true} {
 		t.Run(strconv.FormatBool(annotated), func(t *testing.T) {
-			cart := &cartridge.Cartridge{
-				Mapper: 9,
-				PRG:    make([]byte, 0x10000),
-			}
+			cart := newBankedCartridge(mmc2Mapper)
 			cart.PRG[0xe000] = 0x60
 			copy(cart.PRG[0xe100:], []byte{
 				0xa6, 0, 0xbd, 0, 0xe2, 0x85, 0x16,
@@ -103,7 +91,7 @@ func TestSplitJumpTableReadsPreviouslyDecodedBytes(t *testing.T) {
 			copy(cart.PRG[0xe3a9:], []byte{0xa9, 0x42, 0x60})
 			copy(cart.PRG[0xe360:], []byte{0xa9, 0x43, 0x60})
 			copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+			dis := newNESTestProgram(t, cart)
 			dis.AddAddressToParse(0xe200, 0xe200, 0, nil, false)
 			assert.NoError(t, dis.followExecutionFlow(t.Context()))
 			assert.Equal(t, "lda #$60", dis.mapper.OffsetInfo(0xe200).Code)

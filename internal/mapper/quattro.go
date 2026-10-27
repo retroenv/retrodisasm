@@ -1,10 +1,6 @@
 package mapper
 
-import (
-	"fmt"
-
-	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
-)
+import "github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 
 const (
 	quattroBlock = iota
@@ -159,15 +155,15 @@ func (qm quattro) WritePartial(state Snapshot, address uint16, value, mask byte)
 
 func quattroLayout(cart *cartridge.Cartridge) (quattro, error) {
 	size := len(cart.PRG)
-	if size < quattroBlockSize || size > 4*quattroBlockSize || size&(size-1) != 0 {
-		return quattro{}, fmt.Errorf("invalid Quattro PRG size %d: expected a power of two from 64 to 256 KiB", size)
+	if err := checkPRGSize("Quattro", size, quattroBlockSize, 4*quattroBlockSize); err != nil {
+		return quattro{}, err
 	}
-	if cart.NES2 != nil && cart.NES2.Submapper > 1 {
-		return quattro{}, fmt.Errorf("unsupported Quattro submapper %d", cart.NES2.Submapper)
+	if err := checkSubmapper("Quattro", cart, 1); err != nil {
+		return quattro{}, err
 	}
 
 	return quattro{
 		size:    size,
-		aladdin: cart.NES2 != nil && cart.NES2.Submapper == 1,
+		aladdin: submapper(cart) == 1,
 	}, nil
 }

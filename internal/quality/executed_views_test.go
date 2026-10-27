@@ -23,13 +23,9 @@ func (w *viewErrorWriter) Write(p []byte) (int, error) {
 }
 
 func TestMeasureRequiresExecutedCPUAddress(t *testing.T) {
-	bank := testBank(code(0x60))
-	bank.Offsets[0].Code = "rts"
-	view := mapper.InstructionLocation{
-		ROMOffset: 0,
-		Address:   0xa000,
-	}
-	coverage := Measure(&program.Program{PRG: []*program.PRGBank{bank}}, Sample{
+	bank := decodedTestBank(code(0x60))
+	view := cpuView(0, 0xa000)
+	coverage := Measure(testProgram(bank), Sample{
 		Views: []mapper.InstructionLocation{view, view},
 	})
 	assert.Equal(t, []int{0}, coverage.Decoded)
@@ -44,18 +40,12 @@ func TestMeasureRequiresExecutedCPUAddress(t *testing.T) {
 }
 
 func TestMeasureKeepsRawExecutedView(t *testing.T) {
-	bank := testBank(code(0x60))
-	bank.Offsets[0].Code = "rts"
-	alias := *bank
-	alias.BaseAddress = 0xa000
-	alias.Offsets = append([]program.Offset(nil), bank.Offsets...)
+	bank := decodedTestBank(code(0x60))
+	alias := aliasBank(bank, 0xa000)
 	alias.Offsets[0].SetType(program.CodeAsData)
-	view := mapper.InstructionLocation{
-		ROMOffset: 0,
-		Address:   0xa000,
-	}
-	app := &program.Program{PRG: []*program.PRGBank{bank, &alias, &alias}}
-	sample := Sample{Views: []mapper.InstructionLocation{view}}
+	view := cpuView(0, 0xa000)
+	app := testProgram(bank, alias, alias)
+	sample := viewSample(view)
 	coverage := Measure(app, sample)
 	assert.Equal(t, []int{0}, coverage.Decoded)
 	assert.Empty(t, coverage.DecodedViews)
@@ -73,16 +63,11 @@ func TestMeasureKeepsRawExecutedView(t *testing.T) {
 }
 
 func TestCompareDetectsExecutedViewLoss(t *testing.T) {
-	bank := testBank(code(0x60))
-	bank.Offsets[0].Code = "rts"
-	alias := *bank
-	alias.BaseAddress = 0xa000
-	view := mapper.InstructionLocation{
-		ROMOffset: 0,
-		Address:   0xa000,
-	}
-	app := &program.Program{PRG: []*program.PRGBank{bank, &alias}}
-	before := Measure(app, Sample{Views: []mapper.InstructionLocation{view}})
+	bank := decodedTestBank(code(0x60))
+	alias := aliasBank(bank, 0xa000)
+	view := cpuView(0, 0xa000)
+	app := testProgram(bank, alias)
+	before := Measure(app, viewSample(view))
 	app.PRG = app.PRG[:1]
 	after := Measure(app, before.Sample)
 	change, err := Compare(before, after)
@@ -100,17 +85,11 @@ func TestCompareDetectsExecutedViewLoss(t *testing.T) {
 }
 
 func TestCompareDetectsRawExecutedViewLoss(t *testing.T) {
-	bank := testBank(code(0x60))
-	bank.Offsets[0].Code = "rts"
-	alias := *bank
-	alias.BaseAddress = 0xa000
-	alias.Offsets = append([]program.Offset(nil), bank.Offsets...)
-	view := mapper.InstructionLocation{
-		ROMOffset: 0,
-		Address:   0xa000,
-	}
-	app := &program.Program{PRG: []*program.PRGBank{bank, &alias}}
-	before := Measure(app, Sample{Views: []mapper.InstructionLocation{view}})
+	bank := decodedTestBank(code(0x60))
+	alias := aliasBank(bank, 0xa000)
+	view := cpuView(0, 0xa000)
+	app := testProgram(bank, alias)
+	before := Measure(app, viewSample(view))
 	alias.Offsets[0].SetType(program.CodeAsData)
 	after := Measure(app, before.Sample)
 	change, err := Compare(before, after)
@@ -128,17 +107,11 @@ func TestCompareDetectsRawExecutedViewLoss(t *testing.T) {
 }
 
 func TestCompareRequiresSameExecutedViews(t *testing.T) {
-	first := mapper.InstructionLocation{
-		ROMOffset: 0,
-		Address:   0x8000,
-	}
-	second := mapper.InstructionLocation{
-		ROMOffset: 0,
-		Address:   0xa000,
-	}
+	first := cpuView(0, 0x8000)
+	second := cpuView(0, 0xa000)
 	views := []mapper.InstructionLocation{second, first, second}
-	before := Measure(&program.Program{}, Sample{Views: views})
-	after := Measure(&program.Program{}, Sample{Views: []mapper.InstructionLocation{first, second}})
+	before := Measure(&program.Program{}, viewSample(views...))
+	after := Measure(&program.Program{}, viewSample(first, second))
 	change, err := Compare(before, after)
 	assert.NoError(t, err)
 	assert.False(t, change.NeedsReview())
@@ -149,23 +122,16 @@ func TestCompareRequiresSameExecutedViews(t *testing.T) {
 	})
 	_, err = Compare(before, after)
 	assert.ErrorContains(t, err, "same execution sample")
-	after = Measure(&program.Program{}, Sample{Opcodes: []int{0}})
+	after = Measure(&program.Program{}, opcodeSample(0))
 	_, err = Compare(before, after)
 	assert.ErrorContains(t, err, "same execution sample")
 }
 
 func TestExecutedViewsPreservePhysicalBanks(t *testing.T) {
-	bank := testBank(code(0x60))
-	bank.Offsets[0].Code = "rts"
-	first := mapper.InstructionLocation{
-		ROMOffset: 0,
-		Address:   0x8000,
-	}
-	second := mapper.InstructionLocation{
-		ROMOffset: 0x4000,
-		Address:   0x8000,
-	}
-	coverage := Measure(&program.Program{PRG: []*program.PRGBank{bank}}, Sample{
+	bank := decodedTestBank(code(0x60))
+	first := cpuView(0, 0x8000)
+	second := cpuView(0x4000, 0x8000)
+	coverage := Measure(testProgram(bank), Sample{
 		Views:    []mapper.InstructionLocation{second, first},
 		Operands: []int{0, 0x4000},
 	})
@@ -177,17 +143,16 @@ func TestExecutedViewsPreservePhysicalBanks(t *testing.T) {
 }
 
 func TestWriteExecutedViewsReturnsErrors(t *testing.T) {
-	loc := mapper.InstructionLocation{
-		ROMOffset: 0,
-		Address:   0x8000,
-	}
+	loc := cpuView(0, 0x8000)
 	coverage := Coverage{
-		Sample:       Sample{Views: []mapper.InstructionLocation{loc}},
+		Sample:       viewSample(loc),
 		RawViews:     []mapper.InstructionLocation{loc},
 		MissingViews: []mapper.InstructionLocation{loc},
 	}
 	for remaining := range 3 {
-		assert.ErrorIs(t, coverage.writeViews(&viewErrorWriter{remaining: remaining}), io.ErrClosedPipe)
+		assert.ErrorIs(t, coverage.writeViews(&viewErrorWriter{
+			remaining: remaining,
+		}), io.ErrClosedPipe)
 	}
 	assert.ErrorIs(t, (Coverage{}).writeViews(&viewErrorWriter{}), io.ErrClosedPipe)
 }

@@ -6,7 +6,6 @@ import (
 	"github.com/retroenv/retrodisasm/internal/assembler"
 	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/options"
-	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
 
@@ -29,10 +28,7 @@ func TestBankHelperCallWaitsForTheOperandOwner(t *testing.T) {
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			cart := &cartridge.Cartridge{
-				Mapper: 111,
-				PRG:    make([]byte, 0x10000),
-			}
+			cart := newBankedCartridge(gtromMapper)
 			for _, base := range []int{0, 0x8000} {
 				copy(cart.PRG[base+0x6000:], test.code)
 				copy(cart.PRG[base+0x6100:], []byte{0xa0, 0, 0x20, 0, 0xe2, 0x60})
@@ -40,7 +36,7 @@ func TestBankHelperCallWaitsForTheOperandOwner(t *testing.T) {
 				cart.PRG[base+0x6300] = 0x60
 			}
 			copy(cart.PRG[0x8000:], []byte{0xa9, 0xea, 0x60})
-			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+			dis := newNESTestProgram(t, cart)
 			state, _ := dis.mapper.Write(dis.mapper.PowerOn(), 0x5000, 1)
 			view := mapper.View{
 				Bank:     1,
@@ -50,11 +46,7 @@ func TestBankHelperCallWaitsForTheOperandOwner(t *testing.T) {
 				Handlers: []uint16{0xe000},
 				Entries:  []uint16{0x8000},
 			}
-			index := newExplorationIndex(mapper.Exploration{
-				Views: []mapper.View{view},
-			})
-			next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
-			assert.NoError(t, err)
+			next := newTestViewAnalysis(t, dis, view, view)
 			assert.NoError(t, next.discover(t.Context()))
 			assert.Equal(t, "lda #$EA", next.mapper.OffsetInfo(0x8000).Code)
 			assert.Empty(t, next.mapper.OffsetInfo(0x8001).Code)
@@ -65,13 +57,10 @@ func TestBankHelperCallWaitsForTheOperandOwner(t *testing.T) {
 
 func TestUnexploredCallRejectsIOInstructionTarget(t *testing.T) {
 	for _, analyzed := range []bool{false, true} {
-		cart := &cartridge.Cartridge{
-			Mapper: 9,
-			PRG:    make([]byte, 0x10000),
-		}
+		cart := newBankedCartridge(mmc2Mapper)
 		copy(cart.PRG[0xe000:], []byte{0x20, 4, 0xe1, 0x60})
 		copy(cart.PRG[0xe100:], []byte{0xa9, 0x22, 0x8d, 6, 0x20, 0xa9, 0x28, 0x60})
-		dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+		dis := newNESTestProgram(t, cart)
 		state := dis.mapper.PowerOn()
 		view := mapper.View{
 			Bank:     7,
@@ -85,10 +74,8 @@ func TestUnexploredCallRejectsIOInstructionTarget(t *testing.T) {
 			view.Code = []uint16{0xe104}
 			view.KnownCode = view.Code
 		}
-		index := newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
-		next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
-		assert.NoError(t, err)
-		_, err = next.analyze(t.Context())
+		next := newTestViewAnalysis(t, dis, view, view)
+		_, err := next.analyze(t.Context())
 		assert.NoError(t, err)
 		assert.Equal(t, []byte{0x8d, 6, 0x20}, next.mapper.OffsetInfo(0xe102).Data)
 		assert.NotEmpty(t, next.mapper.OffsetInfo(0xe102).Code)
@@ -105,14 +92,20 @@ func TestRelativeBranchKeepsDistanceToRejectedEntry(t *testing.T) {
 		assembler string
 		code      string
 	}{
-		{assembler: assembler.Ca65, code: "bne *-16"},
-		{assembler: assembler.Asm6, code: "bne $-16"},
-		{assembler: assembler.Nesasm, code: "bne *-16"},
+		{
+			assembler: assembler.Ca65,
+			code:      "bne *-16",
+		},
+		{
+			assembler: assembler.Asm6,
+			code:      "bne $-16",
+		},
+		{
+			assembler: assembler.Nesasm,
+			code:      "bne *-16",
+		},
 	} {
-		cart := &cartridge.Cartridge{
-			Mapper: 9,
-			PRG:    make([]byte, 0x10000),
-		}
+		cart := newBankedCartridge(mmc2Mapper)
 		copy(cart.PRG[0xe010:], []byte{0x20, 6, 0x20})
 		copy(cart.PRG[0xe020:], []byte{0xd0, 0xee, 0x60})
 		dis := testProgram(t, options.NewDisassembler(format.assembler, "nes"), cart, nil)
@@ -124,10 +117,8 @@ func TestRelativeBranchKeepsDistanceToRejectedEntry(t *testing.T) {
 			Mapping: dis.mapper.Mapping(state),
 			Entries: []uint16{0xe010, 0xe020},
 		}
-		index := newExplorationIndex(mapper.Exploration{Views: []mapper.View{view}})
-		next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
-		assert.NoError(t, err)
-		_, err = next.analyze(t.Context())
+		next := newTestViewAnalysis(t, dis, view, view)
+		_, err := next.analyze(t.Context())
 		assert.NoError(t, err)
 		assert.Equal(t, format.code, next.mapper.OffsetInfo(0xe020).Code)
 	}

@@ -40,7 +40,7 @@ func (ins flowInstruction) indexedRAMSource(mem *mapper.Mapper, state mapper.Sna
 	}
 
 	index, wrap := ins.indexedSourceRegister(regs)
-	if index.from < entryA || index.from >= entryRAM+ramAddressCount {
+	if !index.from.isInput() {
 		return noEntry
 	}
 	base, access := memoryRAM(mem, state, ins.operand)
@@ -88,13 +88,15 @@ func (ins flowInstruction) indexedSourceRegister(regs registers) (knownByte, val
 }
 
 func (regs registers) resolveIndexedRAM(source valueSource) knownByte {
-	index := regs.resolve(knownByte{from: source.indexSource()})
+	index := regs.resolve(knownByte{
+		from: source.indexSource(),
+	})
 	base := uint16(source & sourceFieldMask)
 	mask := source.indexMask()
 	if index.known() {
 		return regs.ram.readInput((base + uint16(index.value)) & mask)
 	}
-	if index.from < entryA || index.from >= entryRAM+ramAddressCount {
+	if !index.from.isInput() {
 		return knownByte{}
 	}
 	for offset := range uint16(256) {
@@ -106,5 +108,7 @@ func (regs registers) resolveIndexedRAM(source valueSource) knownByte {
 	source &^= sourceFieldMask << indexSourceShift
 	source |= index.from << indexSourceShift
 
-	return knownByte{from: source}
+	return knownByte{
+		from: source,
+	}
 }

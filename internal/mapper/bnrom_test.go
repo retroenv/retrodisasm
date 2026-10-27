@@ -9,7 +9,7 @@ import (
 
 func TestBNROMBankSelection(t *testing.T) {
 	for _, size := range []int{0x8000, 0x20000, 0x80000, 0x800000} {
-		mem := latchMapper(t, 34, size)
+		mem := newTestMapper(t, 34, size)
 		count := size / 0x8000
 		assert.Equal(t, count, mem.StateCount())
 		assert.Len(t, mem.ResolveState(mem.PowerOn(), 0xfffc), count)
@@ -28,7 +28,7 @@ func TestBNROMBankSelection(t *testing.T) {
 }
 
 func TestBNROMConflictUsesOldBank(t *testing.T) {
-	mem := latchMapper(t, 34, 0x20000)
+	mem := newTestMapper(t, 34, 0x20000)
 	mem.banks[0].prg[0] = 1
 	mem.banks[1].prg[0] = 2
 	state := mem.Snapshot()

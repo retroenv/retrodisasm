@@ -87,15 +87,7 @@ func (v *Vars) AssignNames(names map[uint16]string) {
 // the given address directly by reading or writing. In a special case like
 // branching into a zeropage address the variable usage can be forced.
 func (v *Vars) AddReference(addressReference, usageAddress uint16, opcode instruction.Opcode, forceVariableUsage bool) {
-	var reads, writes bool
-	if opcode.ReadWritesMemory() {
-		reads = true
-		writes = true
-	} else {
-		reads = opcode.ReadsMemory()
-		writes = opcode.WritesMemory()
-	}
-
+	reads, writes := memoryAccess(opcode)
 	if !reads && !writes && !forceVariableUsage {
 		return
 	}
@@ -227,8 +219,9 @@ func (v *Vars) refreshAccess(info *variable) {
 		if opcode == nil {
 			continue
 		}
-		info.reads = info.reads || opcode.ReadsMemory() || opcode.ReadWritesMemory()
-		info.writes = info.writes || opcode.WritesMemory() || opcode.ReadWritesMemory()
+		reads, writes := memoryAccess(opcode)
+		info.reads = info.reads || reads
+		info.writes = info.writes || writes
 		info.indexedUsage = info.indexedUsage || v.arch.IsAddressingIndexed(opcode)
 	}
 }
@@ -298,4 +291,12 @@ func (v *Vars) generateVariableName(offsetInfo *offset.DisasmOffset, indexedUsag
 	default:
 		return fmt.Sprintf(variableNaming, address)
 	}
+}
+
+// memoryAccess reports whether the opcode reads or writes its memory operand.
+func memoryAccess(opcode instruction.Opcode) (reads, writes bool) {
+	if opcode.ReadWritesMemory() {
+		return true, true
+	}
+	return opcode.ReadsMemory(), opcode.WritesMemory()
 }

@@ -27,7 +27,10 @@ func TestExecutedCodeSample(t *testing.T) {
 		opcodes:  set.NewFromSlice([]int{3, 0}),
 		operands: set.NewFromSlice([]int{4, 1}),
 		frames:   120,
-		views:    []mapper.InstructionLocation{{ROMOffset: 0, Address: 0x8000}},
+		views: []mapper.InstructionLocation{{
+			ROMOffset: 0,
+			Address:   0x8000,
+		}},
 		operandViews: []mapper.InstructionLocation{
 			{
 				ROMOffset: 1,
@@ -41,7 +44,10 @@ func TestExecutedCodeSample(t *testing.T) {
 	assert.Equal(t, []int{1, 4}, operands)
 	assert.Equal(t, uint64(120), frames)
 	views := dis.ExecutedViews()
-	assert.Equal(t, []mapper.InstructionLocation{{ROMOffset: 0, Address: 0x8000}}, views)
+	assert.Equal(t, []mapper.InstructionLocation{{
+		ROMOffset: 0,
+		Address:   0x8000,
+	}}, views)
 	views[0].Address = 0xa000
 	assert.Equal(t, uint16(0x8000), dis.ExecutedViews()[0].Address)
 	operandViews := dis.ExecutedOperandViews()
@@ -56,11 +62,16 @@ func TestExecutedCodeSample(t *testing.T) {
 }
 
 func TestExecutedOpcodeKeepsCPUAddress(t *testing.T) {
-	cart := &cartridge.Cartridge{PRG: make([]byte, 0x4000)}
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	cart := &cartridge.Cartridge{
+		PRG: make([]byte, 0x4000),
+	}
+	dis := newNESTestProgram(t, cart)
 	dis.executed = &executedCode{
 		opcodes: set.NewFromSlice([]int{4}),
-		views:   []mapper.InstructionLocation{{ROMOffset: 4, Address: 0x8004}},
+		views: []mapper.InstructionLocation{{
+			ROMOffset: 4,
+			Address:   0x8004,
+		}},
 	}
 	assert.True(t, dis.IsExecutedOpcode(0x8004))
 	assert.False(t, dis.IsExecutedOpcode(0xc004))
@@ -72,12 +83,17 @@ func TestExecutedOpcodeKeepsCPUAddress(t *testing.T) {
 }
 
 func TestExecutedAliasKeepsOtherViewOperandProtected(t *testing.T) {
-	cart := &cartridge.Cartridge{PRG: make([]byte, 0x4000)}
+	cart := &cartridge.Cartridge{
+		PRG: make([]byte, 0x4000),
+	}
 	copy(cart.PRG[3:], []byte{0xa9, 0xea, 0x60})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis := newNESTestProgram(t, cart)
 	dis.executed = &executedCode{
 		opcodes: set.NewFromSlice([]int{4}),
-		views:   []mapper.InstructionLocation{{ROMOffset: 4, Address: 0x8004}},
+		views: []mapper.InstructionLocation{{
+			ROMOffset: 4,
+			Address:   0x8004,
+		}},
 	}
 	dis.protectedOperands = set.NewFromSlice([]uint16{0x8004, 0xc004})
 	assert.False(t, dis.IsProtectedOperand(0x8004))
@@ -85,14 +101,14 @@ func TestExecutedAliasKeepsOtherViewOperandProtected(t *testing.T) {
 }
 
 func TestExecutedOpcodeKeepsPhysicalBank(t *testing.T) {
-	cart := &cartridge.Cartridge{
-		Mapper: 9,
-		PRG:    make([]byte, 0x10000),
-	}
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	cart := newBankedCartridge(mmc2Mapper)
+	dis := newNESTestProgram(t, cart)
 	dis.executed = &executedCode{
 		opcodes: set.NewFromSlice([]int{4}),
-		views:   []mapper.InstructionLocation{{ROMOffset: 4, Address: 0x8004}},
+		views: []mapper.InstructionLocation{{
+			ROMOffset: 4,
+			Address:   0x8004,
+		}},
 	}
 	for _, bank := range []byte{0, 2} {
 		state, handled := dis.mapper.Write(dis.mapper.PowerOn(), 0xa000, bank)
@@ -280,10 +296,7 @@ func TestDisasmCutsInstructionOverExecutedOpcode(t *testing.T) {
 func TestViewAnalysisSkipsCallToExecutedOperand(t *testing.T) {
 	// The exploration found calls to $E001 and $E003 in code of a guessed
 	// bank. $E001 is the operand byte of an executed instruction.
-	cart := &cartridge.Cartridge{
-		Mapper: 4,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(mmc3Mapper)
 	opts := options.NewDisassembler(assembler.Ca65, arch.NES.String())
 	dis := testProgram(t, opts, cart, nil)
 	dis.executed = &executedCode{
@@ -297,8 +310,7 @@ func TestViewAnalysisSkipsCallToExecutedOperand(t *testing.T) {
 		Calls:   []uint16{0xe001, 0xe003},
 	}
 
-	next, err := dis.newViewAnalysis(t.Context(), view, newExplorationIndex(mapper.Exploration{}), nil)
-	assert.NoError(t, err)
+	next := newTestViewAnalysis(t, dis, view)
 	assert.False(t, next.branchDestinations.Contains(0xe001))
 	assert.True(t, next.branchDestinations.Contains(0xe003))
 }

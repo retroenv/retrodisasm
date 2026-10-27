@@ -107,7 +107,9 @@ func TestRAMInputReads(t *testing.T) {
 		{name: "absolute jump", opcode: 0x4c, operand: 0x10},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			regs := registers{x: fullyKnown(1)}
+			regs := registers{
+				x: fullyKnown(1),
+			}
 			ins := flowInstruction{
 				op:      cpu6502.Opcodes[test.opcode],
 				operand: test.operand,
@@ -132,7 +134,9 @@ func TestRAMInputCallEffects(t *testing.T) {
 	caller := registers{}
 	caller.ram.write(0x10, fullyKnown(2))
 	caller.ram.supplied.zero[1] = 1
-	inputs := ramInputs{zero: [4]uint64{1 << 0x10}}
+	inputs := ramInputs{
+		zero: [4]uint64{1 << 0x10},
+	}
 	function := mapper.InstructionLocation{
 		ROMOffset: -1,
 		Address:   0xe100,
@@ -184,8 +188,12 @@ func TestRAMInputVariants(t *testing.T) {
 	assert.Equal(t, keys[0], ex.widenRAMInputs(keys[0]))
 	assert.Equal(t, keys[1], ex.widenRAMInputs(keys[1]))
 	assert.Equal(t, keys[2], keys[3])
-	assert.Equal(t, knownByte{mask: 0xfc}, keys[2].registers.ram.read(0x10))
-	assert.Equal(t, knownByte{mask: 0xf8}, keys[4].registers.ram.read(0x10))
+	assert.Equal(t, knownByte{
+		mask: 0xfc,
+	}, keys[2].registers.ram.read(0x10))
+	assert.Equal(t, knownByte{
+		mask: 0xf8,
+	}, keys[4].registers.ram.read(0x10))
 }
 
 func TestRAMInputsKeepFullZeroPage(t *testing.T) {

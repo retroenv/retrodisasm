@@ -21,6 +21,54 @@ import (
 	"github.com/retroenv/retrogolib/set"
 )
 
+// Opcodes of the fixed instruction patterns that the table, callback, and
+// helper recognizers compare byte by byte.
+const (
+	opcodeAdcImmediate = 0x69
+	opcodeAndImmediate = 0x29
+	opcodeBcc          = 0x90
+	opcodeBitAbsolute  = 0x2c
+	opcodeBitZeroPage  = 0x24
+	opcodeClc          = 0x18
+	opcodeDex          = 0xca
+	opcodeDey          = 0x88
+	opcodeEorImmediate = 0x49
+	opcodeInx          = 0xe8
+	opcodeIny          = 0xc8
+	opcodeJmpAbsolute  = 0x4c
+	opcodeJmpIndirect  = 0x6c
+	opcodeLdaAbsolute  = 0xad
+	opcodeLdaAbsoluteX = 0xbd
+	opcodeLdaAbsoluteY = 0xb9
+	opcodeLdaImmediate = 0xa9
+	opcodeLdaZeroPage  = 0xa5
+	opcodeLdxAbsolute  = 0xae
+	opcodeLdxAbsoluteY = 0xbe
+	opcodeLdxImmediate = 0xa2
+	opcodeLdxZeroPage  = 0xa6
+	opcodeLdyAbsolute  = 0xac
+	opcodeLdyAbsoluteX = 0xbc
+	opcodeLdyImmediate = 0xa0
+	opcodeLdyZeroPage  = 0xa4
+	opcodeOraImmediate = 0x09
+	opcodePha          = 0x48
+	opcodePla          = 0x68
+	opcodeStaAbsolute  = 0x8d
+	opcodeStaZeroPage  = 0x85
+	opcodeStxAbsolute  = 0x8e
+	opcodeStxZeroPage  = 0x86
+	opcodeStyAbsolute  = 0x8c
+	opcodeStyZeroPage  = 0x84
+	opcodeTax          = 0xaa
+	opcodeTay          = 0xa8
+	opcodeTxa          = 0x8a
+	opcodeTya          = 0x98
+
+	// absoluteStoreOffset is the distance from a zero-page store opcode to
+	// the absolute store opcode of the same register.
+	absoluteStoreOffset = opcodeStaAbsolute - opcodeStaZeroPage
+)
+
 // addressResolver maps a CPU address to its physical ROM offset.
 type addressResolver interface {
 	// Resolve returns the physical ROM offset of a CPU address.
@@ -100,15 +148,23 @@ type Arch6502 struct {
 
 	// exploredEntries is set for the analysis of a bank view. The mapping
 	// exploration supplies its entry points, also the interrupt handlers.
-	exploredEntries      bool
-	tableHelpers         map[callTableKey]callTableHelper
-	callbackUses         set.Set[callbackPointer]
-	ramInterruptUses     set.Set[callbackPointer]
-	ramPrograms          []mapper.RAMInterruptProgram
-	callbackStores       map[callbackPointer][]callbackTarget
-	callbackData         set.Set[callbackPointer]
-	callbackSources      map[callbackTarget][]callbackPointer
-	inlineOperands       set.Set[uint16]
+	exploredEntries bool
+
+	// The callback fields connect pointer assignments with indirect jumps
+	// that use the same physical RAM bytes.
+	callbackStores  map[callbackPointer][]callbackTarget
+	callbackUses    set.Set[callbackPointer]
+	callbackData    set.Set[callbackPointer]
+	callbackSources map[callbackTarget][]callbackPointer
+
+	// The RAM interrupt fields keep the RAM prefixes that interrupt vectors
+	// run before their indirect jump.
+	ramPrograms      []mapper.RAMInterruptProgram
+	ramInterruptUses set.Set[callbackPointer]
+
+	tableHelpers   map[callTableKey]callTableHelper
+	inlineOperands set.Set[uint16]
+
 	moduleSources        set.Set[uint16]
 	pendingModuleVectors []moduleVector
 }
@@ -344,4 +400,16 @@ func (ar *Arch6502) recordComplementaryBranch(pc uint16, offsetInfo *offset.Disa
 	})
 	// Track the second branch address so we don't continue parsing past it
 	ar.complementaryBranchSecondAddrs.Add(nextAddress)
+}
+
+// isEvidencedOpcode reports an instruction start that the emulator executed
+// or that the exploration reached with the current analysis strength.
+func (ar *Arch6502) isEvidencedOpcode(address uint16) bool {
+	checker, ok := ar.dis.(codeEvidence)
+	return ok && (checker.IsExecutedOpcode(address) || checker.IsExploredOpcode(address))
+}
+
+// relativeBranchTarget returns the target of a relative branch at address.
+func relativeBranchTarget(address uint16, offset byte) uint16 {
+	return address + 2 + uint16(int8(offset))
 }

@@ -8,10 +8,7 @@ import (
 
 // inferredInlineData keeps a reader's parameters out of the return queue.
 func (ar *Arch6502) inferredInlineData(address, from uint16) bool {
-	if info := ar.mapper.OffsetInfo(address); info != nil && info.CodeHint == program.CodeOffset {
-		return false
-	}
-	if evidence, ok := ar.dis.(codeEvidence); ok && evidence.IsExecutedOpcode(address) {
+	if ar.hasExplicitCode(address) {
 		return false
 	}
 	source := ar.mapper.OffsetInfo(from)

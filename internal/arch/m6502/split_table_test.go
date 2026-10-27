@@ -92,3 +92,12 @@ func splitTablePair(load, store byte, table, pointer uint16) []byte {
 	}
 	return code
 }
+
+// splitTableSources reads the separate table arrays of two load/store pairs.
+func splitTableSources(code []byte, pointer uint16) (splitJumpTable, bool) {
+	low, high, ok := pointerTableSources(code, pointer)
+	if !ok {
+		return splitJumpTable{}, false
+	}
+	return splitTableRanges(low, high)
+}

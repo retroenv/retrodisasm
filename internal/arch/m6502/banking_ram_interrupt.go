@@ -26,17 +26,15 @@ func (ex *mappingExplorer) seedRAMInterruptHint(entry mapper.Entry) {
 	if entry.Vector != cpu6502.NMIAddress && entry.Vector != cpu6502.IrqAddress {
 		return
 	}
-	low, lowOK := ex.mem.ReadSnapshot(entry.State, entry.Vector)
-	high, highOK := ex.mem.ReadSnapshot(entry.State, entry.Vector+1)
-	address := uint16(low) | uint16(high)<<8
-	if _, valid := ex.ramInterruptBytes(entry.State, address); !lowOK || !highOK || !valid {
+	address, mapped := ex.readVector(entry.State, entry.Vector)
+	if _, valid := ex.ramInterruptBytes(entry.State, address); !mapped || !valid {
 		return
 	}
 	target := ramInterruptTarget{
 		entry:   address,
 		address: entry.Address,
 	}
-	if len(entry.InterruptPrefix)+3 > ramInterruptCodeSize {
+	if len(entry.InterruptPrefix)+ramJumpSize > ramInterruptCodeSize {
 		return
 	}
 	copy(target.prefix[:], entry.InterruptPrefix)
@@ -82,12 +80,10 @@ func (ex *mappingExplorer) observeRAMInterrupt(work flowWork, ins flowInstructio
 		return false
 	}
 	for _, vector := range interruptVectors {
-		low, lowOK := ex.mem.ReadSnapshot(loc.state, vector)
-		high, highOK := ex.mem.ReadSnapshot(loc.state, vector+1)
-		if !lowOK || !highOK {
+		entry, mapped := ex.readVector(loc.state, vector)
+		if !mapped {
 			continue
 		}
-		entry := uint16(low) | uint16(high)<<8
 		if ex.observeInterruptPointers(loc, entry, written, after.ram) {
 			return true
 		}
@@ -105,15 +101,29 @@ func (ex *mappingExplorer) observeRAMInterrupt(work flowWork, ins flowInstructio
 func (ex *mappingExplorer) ramInterruptBytes(state mapper.Snapshot, entry uint16) ([3]uint16, bool) {
 	var bytes [3]uint16
 	for i := range bytes {
-		address := entry + uint16(i)
-		physical, access := memoryRAM(ex.mem, state, address)
-		if access != mapper.RAMRead|mapper.RAMWrite || ex.mem.IsRegister(address) {
+		physical, valid := ex.readWriteRAM(state, entry+uint16(i))
+		if !valid {
 			return bytes, false
 		}
 		bytes[i] = physical
 	}
 
 	return bytes, true
+}
+
+// readWriteRAM returns the RAM offset of a CPU address that the CPU can read
+// and write. A mapper register at the address makes the result invalid.
+func (ex *mappingExplorer) readWriteRAM(state mapper.Snapshot, address uint16) (uint16, bool) {
+	physical, access := memoryRAM(ex.mem, state, address)
+	return physical, access == mapper.RAMRead|mapper.RAMWrite && !ex.mem.IsRegister(address)
+}
+
+// readVector reads a little-endian ROM word, such as an interrupt vector.
+func (ex *mappingExplorer) readVector(state mapper.Snapshot, address uint16) (uint16, bool) {
+	low, lowOK := ex.mem.ReadSnapshot(state, address)
+	high, highOK := ex.mem.ReadSnapshot(state, address+1)
+
+	return uint16(low) | uint16(high)<<8, lowOK && highOK
 }
 
 func (ex *mappingExplorer) recordRAMInterrupt(loc flowLocation, entry uint16, ram ramConstants) bool {

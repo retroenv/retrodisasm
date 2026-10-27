@@ -9,23 +9,15 @@ import (
 	"github.com/retroenv/retrogolib/assert"
 )
 
+type inferredTransferCase struct {
+	name   string
+	code   []byte
+	hinted bool
+	want   bool
+}
+
 func TestInferredTransferRequiresExecutableMemory(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		code   []byte
-		hinted bool
-		want   bool
-	}{
-		{name: "PPU call", code: []byte{0x20, 6, 0x20}},
-		{name: "APU jump", code: []byte{0x4c, 0, 0x40}},
-		{name: "expansion I/O jump", code: []byte{0x4c, 0, 0x50}},
-		{name: "internal RAM call", code: []byte{0x20, 0, 2}, want: true},
-		{name: "mirrored RAM call", code: []byte{0x20, 0, 9}, want: true},
-		{name: "cartridge RAM jump", code: []byte{0x4c, 0, 0x60}, want: true},
-		{name: "PRG jump", code: []byte{0x4c, 0, 0x80}, want: true},
-		{name: "ordinary instruction", code: []byte{0xa9, 1, 0x60}, want: true},
-		{name: "explicit code hint", code: []byte{0x20, 6, 0x20}, hinted: true, want: true},
-	} {
+	for _, test := range inferredTransferCases() {
 		t.Run(test.name, func(t *testing.T) {
 			cart := &cartridge.Cartridge{
 				Mapper: 9,
@@ -42,5 +34,53 @@ func TestInferredTransferRequiresExecutableMemory(t *testing.T) {
 			}
 			assert.Equal(t, test.want, ar.AllowInferredEntry(0xe200, 0xe000))
 		})
+	}
+}
+
+func inferredTransferCases() []inferredTransferCase {
+	return []inferredTransferCase{
+		{
+			name: "PPU call",
+			code: []byte{0x20, 6, 0x20},
+		},
+		{
+			name: "APU jump",
+			code: []byte{0x4c, 0, 0x40},
+		},
+		{
+			name: "expansion I/O jump",
+			code: []byte{0x4c, 0, 0x50},
+		},
+		{
+			name: "internal RAM call",
+			code: []byte{0x20, 0, 2},
+			want: true,
+		},
+		{
+			name: "mirrored RAM call",
+			code: []byte{0x20, 0, 9},
+			want: true,
+		},
+		{
+			name: "cartridge RAM jump",
+			code: []byte{0x4c, 0, 0x60},
+			want: true,
+		},
+		{
+			name: "PRG jump",
+			code: []byte{0x4c, 0, 0x80},
+			want: true,
+		},
+		{
+			name: "ordinary instruction",
+			code: []byte{0xa9, 1, 0x60},
+			want: true,
+		},
+		{
+			name:   "explicit code hint",
+			code:   []byte{0x20, 6, 0x20},
+			hinted: true,
+			want:   true,
+		},
 	}
 }

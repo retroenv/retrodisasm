@@ -5,7 +5,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/assert"
 )
 
@@ -59,9 +58,7 @@ func TestAnalyzeBankPreservesOffsetsAndInput(t *testing.T) {
 	for i := range original {
 		original[i].Data = slices.Clone(original[i].Data)
 	}
-	expected := Analyze(&program.Program{
-		PRG: []*program.PRGBank{bank},
-	})
+	expected := Analyze(testProgram(bank))
 	actual := AnalyzeBank(bank, 0)
 	assert.True(t, len(actual.Warnings) > 0)
 	assert.True(t, len(actual.MissedExamples) > 0)

@@ -3,27 +3,21 @@ package disasm
 import (
 	"testing"
 
-	"github.com/retroenv/retrodisasm/internal/assembler"
 	"github.com/retroenv/retrodisasm/internal/mapper"
-	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
-	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
 
 func TestInlineReaderKeepsDeferredReturnData(t *testing.T) {
 	for _, hinted := range []bool{false, true} {
-		cart := &cartridge.Cartridge{
-			Mapper: 9,
-			PRG:    make([]byte, 0x10000),
-		}
+		cart := newBankedCartridge(mmc2Mapper)
 		copy(cart.PRG[0xe100:], []byte{0x20, 0, 0xe3, 0xa9, 0x42, 0xa9, 1, 0x60})
 		copy(cart.PRG[0xe300:], []byte{
 			0x68, 0x85, 0x20, 0x68, 0x85, 0x21,
 			0xa0, 1, 0xb1, 0x20, 0x85, 0x10, 0xc8, 0xb1, 0x20, 0x85, 0x11,
 			0xa5, 0x21, 0x48, 0xa5, 0x20, 0x18, 0x69, 2, 0x48, 0x60,
 		})
-		dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+		dis := newNESTestProgram(t, cart)
 		state := dis.mapper.PowerOn()
 		view := mapper.View{
 			Bank:        7,

@@ -9,7 +9,7 @@ import (
 
 func TestCamericaBankWritesKeepLastBankFixed(t *testing.T) {
 	for _, size := range []int{0x8000, 0x10000, 0x20000, 0x40000} {
-		mem := latchMapper(t, 71, size)
+		mem := newTestMapper(t, 71, size)
 		powerOn := mem.PowerOn()
 		assert.Equal(t, -1, mem.Mapping(powerOn)[4])
 		assert.Equal(t, size-0x4000, mem.Mapping(powerOn)[6])
@@ -37,7 +37,7 @@ func TestCamericaBankWritesKeepLastBankFixed(t *testing.T) {
 }
 
 func TestCamericaHasNoBusConflicts(t *testing.T) {
-	mem := latchMapper(t, 71, 0x40000)
+	mem := newTestMapper(t, 71, 0x40000)
 	mem.banks[len(mem.banks)-1].prg[0] = 0
 	var banks []int
 	for state := range mem.WriteCandidates(mem.PowerOn(), 0xc000, 7) {

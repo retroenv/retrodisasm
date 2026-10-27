@@ -4,10 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/retroenv/retrodisasm/internal/assembler"
-	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
-	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
 
@@ -26,12 +23,30 @@ func TestRTSTableRejectsUnprovenContinuation(t *testing.T) {
 		name   string
 		prefix []byte
 	}{
-		{name: "unknown high byte", prefix: []byte{0xa5, 0xe1, 0x48, 0xa9, 0x7f, 0x48}},
-		{name: "unknown low byte", prefix: []byte{0xa9, 0xe1, 0x48, 0xa5, 0x7f, 0x48}},
-		{name: "high byte is status", prefix: []byte{0xa9, 0xe1, 0x08, 0xa9, 0x7f, 0x48}},
-		{name: "low byte is status", prefix: []byte{0xa9, 0xe1, 0x48, 0xa9, 0x7f, 0x08}},
-		{name: "target in RAM", prefix: []byte{0xa9, 0x6f, 0x48, 0xa9, 0xff, 0x48}},
-		{name: "target in vectors", prefix: []byte{0xa9, 0xff, 0x48, 0xa9, 0xf9, 0x48}},
+		{
+			name:   "unknown high byte",
+			prefix: []byte{0xa5, 0xe1, 0x48, 0xa9, 0x7f, 0x48},
+		},
+		{
+			name:   "unknown low byte",
+			prefix: []byte{0xa9, 0xe1, 0x48, 0xa5, 0x7f, 0x48},
+		},
+		{
+			name:   "high byte is status",
+			prefix: []byte{0xa9, 0xe1, 0x08, 0xa9, 0x7f, 0x48},
+		},
+		{
+			name:   "low byte is status",
+			prefix: []byte{0xa9, 0xe1, 0x48, 0xa9, 0x7f, 0x08},
+		},
+		{
+			name:   "target in RAM",
+			prefix: []byte{0xa9, 0x6f, 0x48, 0xa9, 0xff, 0x48},
+		},
+		{
+			name:   "target in vectors",
+			prefix: []byte{0xa9, 0xff, 0x48, 0xa9, 0xf9, 0x48},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			assertRTSContinuation(t, 9, 0xb9, test.prefix, false)
@@ -41,10 +56,7 @@ func TestRTSTableRejectsUnprovenContinuation(t *testing.T) {
 
 func assertRTSContinuation(t *testing.T, id uint16, load byte, prefix []byte, want bool) {
 	t.Helper()
-	cart := &cartridge.Cartridge{
-		Mapper: id,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(id)
 	copy(cart.PRG[0xe000:], []byte{0x20, 0, 0xe1, 0xa9, 0x80, 0x40})
 	code := append([]byte{0xa6, 0, 0xa4, 1}, prefix...)
 	code = append(code, load, 4, 0xe2, 0x48, load, 0, 0xe2, 0x48, 0x60)
@@ -55,7 +67,7 @@ func assertRTSContinuation(t *testing.T, id uint16, load byte, prefix []byte, wa
 		copy(cart.PRG[0xe300+i*16:], []byte{0xa9, byte(i), 0x60})
 	}
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis := newNESTestProgram(t, cart)
 	app, err := dis.analyzeMappings(t.Context())
 	assert.NoError(t, err)
 	bank := app.PRG[len(app.PRG)-1]

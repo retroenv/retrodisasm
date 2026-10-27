@@ -9,7 +9,7 @@ import (
 
 func TestInvertedUNROMKeepsFirstBankFixed(t *testing.T) {
 	for _, size := range []int{0x8000, 0x10000, 0x20000} {
-		mem := latchMapper(t, 180, size)
+		mem := newTestMapper(t, 180, size)
 		powerOn := mem.PowerOn()
 		assert.Equal(t, 0, mem.Mapping(powerOn)[4])
 		assert.Equal(t, 0x2000, mem.Mapping(powerOn)[5])
@@ -34,7 +34,7 @@ func TestInvertedUNROMKeepsFirstBankFixed(t *testing.T) {
 }
 
 func TestInvertedUNROMBusConflictsAndInputs(t *testing.T) {
-	mem := latchMapper(t, 180, 0x20000)
+	mem := newTestMapper(t, 180, 0x20000)
 	mem.banks[0].prg[0x100] = 1
 	var banks []int
 	for state := range mem.WriteCandidates(mem.PowerOn(), 0x8100, 3) {

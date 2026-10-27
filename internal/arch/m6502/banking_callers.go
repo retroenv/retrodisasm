@@ -18,12 +18,13 @@ type bankCaller struct {
 type bankRequest struct {
 	entry       callEntry
 	path        branchPath
-	widened     mapper.Snapshot
-	missing     uint8
-	hasWidened  bool
 	branch      bool
 	call        bool
 	speculative bool
+
+	widened    mapper.Snapshot
+	hasWidened bool
+	missing    uint8
 }
 
 // bankRequestValues keeps the last snapshot and the join of all earlier requests.
@@ -74,17 +75,18 @@ func (ex *mappingExplorer) repeatBankRequest(d demand, missing uint8) bool {
 	loc := d.location
 	widened, known := ex.widened[ex.wideningKey(loc)]
 	key := bankRequest{
-		path: loc.path,
 		entry: callEntry{
 			state: loc.state,
 			pc:    loc.pc,
 		},
-		widened:     widened,
-		missing:     missing,
-		hasWidened:  known,
+		path:        loc.path,
 		branch:      loc.branch,
 		call:        ex.isCallEntry(loc),
 		speculative: loc.speculative,
+
+		widened:    widened,
+		hasWidened: known,
+		missing:    missing,
 	}
 	requests := ex.bankRequestCache(loc.context)
 	previous := requests[key]

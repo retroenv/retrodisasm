@@ -10,29 +10,27 @@ import (
 // input ROM used for static analysis.
 func unrom512Layout(cart *cartridge.Cartridge) (simpleModel, error) {
 	size := len(cart.PRG)
-	if size < 0x8000 || size > 0x80000 || size&(size-1) != 0 {
-		return simpleModel{}, fmt.Errorf("invalid UNROM-512 PRG size %d: expected a power of two from 32 to 512 KiB", size)
+	if err := checkPRGSize("UNROM-512", size, minPRGSize, 0x80000); err != nil {
+		return simpleModel{}, err
 	}
-	var submapper byte
-	if cart.NES2 != nil {
-		submapper = cart.NES2.Submapper
+	number := submapper(cart)
+	if number > 4 || number == 2 && cart.Battery != 0 {
+		return simpleModel{}, fmt.Errorf("unsupported UNROM-512 board: submapper %d, battery %d", number, cart.Battery)
 	}
 
-	if submapper > 4 || submapper == 2 && cart.Battery != 0 {
-		return simpleModel{}, fmt.Errorf("unsupported UNROM-512 board: submapper %d, battery %d", submapper, cart.Battery)
-	}
-	start := uint16(0x8000)
+	register := uint16(prgStartAddress)
 	conflicts := busConflictAND
-	if cart.Battery != 0 || submapper == 1 || submapper == 3 || submapper == 4 {
-		start = 0xc000
+	if cart.Battery != 0 || number == 1 || number == 3 || number == 4 {
+		register = upperRegister
 		conflicts = busConflictNone
 	}
 
 	return simpleModel{
-		size:          size,
-		mode:          switchLower,
-		bankMask:      0x1f,
-		registerStart: start,
-		conflicts:     conflicts,
+		size:         size,
+		mode:         switchLower,
+		bankMask:     0x1f,
+		registerMask: register,
+		registerBase: register,
+		conflicts:    conflicts,
 	}, nil
 }

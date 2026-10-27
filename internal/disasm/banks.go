@@ -17,11 +17,7 @@ import (
 
 // analyze runs the full analysis for the mapping state of this disassembler.
 func (dis *Disasm) analyze(ctx context.Context) (*program.Program, error) {
-	if err := dis.followCode(ctx); err != nil {
-		return nil, err
-	}
-
-	if err := dis.traceConfiguredCode(ctx); err != nil {
+	if err := dis.discover(ctx); err != nil {
 		return nil, err
 	}
 
@@ -321,17 +317,17 @@ func (dis *Disasm) newViewAnalysis(ctx context.Context, view mapper.View, index 
 		}
 	}
 
+	next.mappingStops = set.NewFromSlice(stops)
 	next.explored = index.code
 	next.entryOnly = index.entryOnly
 	next.knownExplored = index.knownCode
 	next.exploredPhysical = index.physicalCode
 	next.knownPhysical = index.knownPhysicalCode
 	next.explorationComplete = index.complete
-	next.mappingStops = set.NewFromSlice(stops)
-	next.executed = dis.executed
+	next.speculativeCalls = set.NewFromSlice(view.Calls)
 	next.deferInferred = true
 	next.deferPendingCode = true
-	next.speculativeCalls = set.NewFromSlice(view.Calls)
+	next.executed = dis.executed
 	if recorder, ok := next.arch.(ramInterruptRecorder); ok {
 		recorder.SetRAMInterrupts(view.RAMInterrupts)
 	}
@@ -412,17 +408,14 @@ func (dis *Disasm) followCodeHints(ctx context.Context, entries []uint16) error 
 	for _, address := range entries {
 		info := dis.mapper.OffsetInfo(address)
 		if info == nil || info.CodeHint == program.DataOffset ||
-			info.IsType(program.CodeOffset|program.CodeAsData|program.FunctionReference|program.JumpTable) &&
-				!dis.executedInstructionInOperand(address) {
+			info.IsType(parsedEntryTypes) && !dis.executedInstructionInOperand(address) {
 
 			continue
 		}
 		// An execution hint or an earlier known entry takes priority over
 		// inferred data. Function references own two bytes and keep their type.
 		info.ClearType(program.DataOffset)
-		dis.offsetsParsed.Remove(address)
-		dis.offsetsToParseAdded.Remove(address)
-		dis.AddAddressToParse(address, address, 0, nil, false)
+		dis.requeueEntry(address)
 		if dis.protectedOperands != nil {
 			// Parse each retained entry before adding the next entry.
 			if err := dis.followExecutionFlow(ctx); err != nil {
@@ -449,9 +442,7 @@ func (dis *Disasm) followSpeculativeCode(ctx context.Context, entries []uint16) 
 	defer func() { dis.protectedOperands = nil }()
 	for _, address := range entries {
 		info := dis.mapper.OffsetInfo(address)
-		if info == nil || info.CodeHint == program.DataOffset ||
-			info.IsType(program.CodeOffset|program.CodeAsData|program.FunctionReference|program.JumpTable) {
-
+		if info == nil || info.CodeHint == program.DataOffset || info.IsType(parsedEntryTypes) {
 			continue
 		}
 		if dis.speculativeCalls.Contains(address) {
@@ -459,9 +450,7 @@ func (dis *Disasm) followSpeculativeCode(ctx context.Context, entries []uint16) 
 			dis.branchDestinations.Add(address)
 		}
 
-		dis.offsetsParsed.Remove(address)
-		dis.offsetsToParseAdded.Remove(address)
-		dis.AddAddressToParse(address, address, 0, nil, false)
+		dis.requeueEntry(address)
 		// Finish this entry before another seed can claim its operands.
 		if err := dis.followExecutionFlow(ctx); err != nil {
 			return err
@@ -471,6 +460,14 @@ func (dis *Disasm) followSpeculativeCode(ctx context.Context, entries []uint16) 
 	dis.deferInferred = previousDefer
 
 	return dis.followExecutionFlow(ctx)
+}
+
+// requeueEntry removes the parse state of the address and queues it again
+// as a new entry.
+func (dis *Disasm) requeueEntry(address uint16) {
+	dis.offsetsParsed.Remove(address)
+	dis.offsetsToParseAdded.Remove(address)
+	dis.AddAddressToParse(address, address, 0, nil, false)
 }
 
 func (dis *Disasm) mappingCodeHint(address uint16) program.OffsetType {
@@ -495,6 +492,10 @@ const (
 
 	// emulationTimeout bounds the wall-clock time of the emulation.
 	emulationTimeout = 5 * time.Minute
+
+	// parsedEntryTypes mark an offset that a parsed record owns. An entry
+	// list does not queue such an offset again.
+	parsedEntryTypes = program.CodeOffset | program.CodeAsData | program.FunctionReference | program.JumpTable
 )
 
 // mappingRounds holds the results of the static analysis between the
@@ -624,9 +625,7 @@ func (ei *explorationIndex) viewStops(mapping mapper.Mapping) []uint16 {
 		}
 	}
 
-	slices.Sort(stops)
-
-	return slices.Compact(stops)
+	return sortedUnique(stops)
 }
 
 // newEntries returns the destinations of a view that the exploration did not

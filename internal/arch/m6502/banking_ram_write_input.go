@@ -1,9 +1,6 @@
 package m6502
 
-import (
-	"github.com/retroenv/retrodisasm/internal/mapper"
-	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
-)
+import "github.com/retroenv/retrodisasm/internal/mapper"
 
 // ramWriteIndexSource requests an index before an uncertain store clears RAM.
 // A caller can supply an index that excludes its saved values from the write.
@@ -11,31 +8,11 @@ func (ins flowInstruction) ramWriteIndexSource(mem *mapper.Mapper, state mapper.
 	if isUnofficialInstruction(ins.op.Instruction) || !ins.writesRAM() {
 		return noEntry
 	}
-	var index knownByte
-	zeroPage := false
-	switch ins.op.Addressing {
-	case cpu6502.ZeroPageXAddressing:
-		index = regs.x
-		zeroPage = true
-
-	case cpu6502.ZeroPageYAddressing:
-		index = regs.y
-		zeroPage = true
-
-	case cpu6502.AbsoluteXAddressing:
-		index = regs.x
-
-	case cpu6502.AbsoluteYAddressing:
-		index = regs.y
-
-	default:
-		return noEntry
-	}
-
+	index, wrap := ins.indexedSourceRegister(regs)
 	if index.known() || index.from == noEntry {
 		return noEntry
 	}
-	if zeroPage {
+	if wrap == indexedZeroPage {
 		return index.from
 	}
 	for value := range uint16(256) {

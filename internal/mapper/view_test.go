@@ -4,18 +4,13 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
 
 func TestResolvedUnknownBanksRemainGuesses(t *testing.T) {
 	for _, id := range []uint16{1, 2, 4, 7, 9, 10} {
 		t.Run(strconv.Itoa(int(id)), func(t *testing.T) {
-			mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
-				Mapper: id,
-				PRG:    make([]byte, 0x20000),
-			})
-			assert.NoError(t, err)
+			mem := newTestMapper(t, id, 0x20000)
 			state := mem.Snapshot()
 			alternatives := mem.ResolveGuess(mem.Inherit(state, 0), 0x8000)
 			assert.NotEmpty(t, alternatives)
@@ -38,7 +33,7 @@ func TestResolvedUnknownBanksRemainGuesses(t *testing.T) {
 }
 
 func TestCallStateKeepsBankGuesses(t *testing.T) {
-	mem := latchMapper(t, 9, 0x20000)
+	mem := newTestMapper(t, 9, 0x20000)
 	caller := mem.ResolveGuess(mem.PowerOn(), 0x8000)[2]
 	entry := mem.Inherit(caller, 0)
 	bound := mem.Bind(entry, caller, entry.Inherited())
@@ -62,7 +57,7 @@ func TestCallStateKeepsBankGuesses(t *testing.T) {
 }
 
 func TestBoundReadRegisters(t *testing.T) {
-	mem := latchMapper(t, 9, 0x10000)
+	mem := newTestMapper(t, 9, 0x10000)
 	caller, handled := mem.Write(mem.PowerOn(), 0xa000, 1)
 	assert.True(t, handled)
 	entry := mem.Inherit(caller, 0)
@@ -75,7 +70,7 @@ func TestBoundReadRegisters(t *testing.T) {
 }
 
 func TestViewHandlersRequireKnownBanks(t *testing.T) {
-	mem := latchMapper(t, 9, 0x10000)
+	mem := newTestMapper(t, 9, 0x10000)
 	state := mem.ResolveGuess(mem.PowerOn(), 0x8000)[2]
 	views := mem.NewViewBuilder()
 	views.Add(state, 0x8000, HandlerLocation)
@@ -93,7 +88,7 @@ func TestViewHandlersRequireKnownBanks(t *testing.T) {
 }
 
 func TestSpeculativeViewEntriesKeepStrongerEvidence(t *testing.T) {
-	mem := latchMapper(t, 9, 0x10000)
+	mem := newTestMapper(t, 9, 0x10000)
 	state := mem.Snapshot()
 	views := mem.NewViewBuilder()
 	views.Add(state, 0xe010, SpeculativeLocation)
@@ -107,7 +102,7 @@ func TestSpeculativeViewEntriesKeepStrongerEvidence(t *testing.T) {
 }
 
 func TestGuessedViewEntriesCanBecomeKnown(t *testing.T) {
-	mem := latchMapper(t, 9, 0x10000)
+	mem := newTestMapper(t, 9, 0x10000)
 	state := mem.ResolveGuess(mem.PowerOn(), 0x8000)[2]
 	views := mem.NewViewBuilder()
 	views.Add(state, 0x8000, EntryLocation)
@@ -128,7 +123,7 @@ func TestGuessedViewEntriesCanBecomeKnown(t *testing.T) {
 }
 
 func TestResolveBoundMarksUnknownCallerBanksAsGuesses(t *testing.T) {
-	mem := latchMapper(t, 9, 0x20000)
+	mem := newTestMapper(t, 9, 0x20000)
 	caller := mem.PowerOn()
 	entry := mem.Bind(mem.Inherit(caller, 0), caller, 1)
 	candidates := mem.ResolveBound(entry, 0x8000, 1)
@@ -149,7 +144,7 @@ func TestResolveBoundMarksUnknownCallerBanksAsGuesses(t *testing.T) {
 }
 
 func TestForgetGuessesKeepsCallerRegister(t *testing.T) {
-	mem := latchMapper(t, 9, 0x20000)
+	mem := newTestMapper(t, 9, 0x20000)
 	caller := mem.ResolveGuess(mem.PowerOn(), 0x8000)[2]
 	bound := mem.Bind(mem.Inherit(caller, 0), caller, 1)
 	forgotten := mem.ForgetGuesses(bound, 0xe000)
@@ -167,7 +162,7 @@ func TestForgetGuessesKeepsCallerRegister(t *testing.T) {
 }
 
 func TestWidenKeepsCallerRegister(t *testing.T) {
-	mem := latchMapper(t, 9, 0x20000)
+	mem := newTestMapper(t, 9, 0x20000)
 	caller, handled := mem.Write(mem.PowerOn(), 0xa000, 2)
 	assert.True(t, handled)
 	other, handled := mem.Write(caller, 0xa000, 3)

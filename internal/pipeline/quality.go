@@ -19,34 +19,14 @@ func (p *Pipeline) writeQualityReport(ctx context.Context, dis *disasm.Disasm, a
 	cart *cartridge.Cartridge, opts options.Program) error {
 
 	report := quality.Analyze(app)
-	opcodes, operands, frames := dis.ExecutedCode()
-	views := dis.ExecutedViews()
-	operandViews := dis.ExecutedOperandViews()
-	hinted := dis.HasExecutionHints()
-	if opts.QualityFrames != 0 {
-		sample, err := emulation.Run(ctx, cart, emulation.Options{
-			Frames:  opts.QualityFrames,
-			Timeout: time.Minute,
-		})
-		if err != nil {
-			return fmt.Errorf("measuring execution coverage: %w", err)
-		}
-		opcodes = sample.Code
-		views = sample.Views
-		operands = sample.Operands
-		operandViews = sample.OperandViews
-		frames = sample.Frames
+	sample, err := qualitySample(ctx, dis, cart, opts.QualityFrames)
+	if err != nil {
+		return err
 	}
 
-	if frames != 0 || opts.QualityFrames != 0 {
-		coverage := quality.Measure(app, quality.Sample{
-			Frames:       frames,
-			Opcodes:      opcodes,
-			Operands:     operands,
-			Views:        views,
-			OperandViews: operandViews,
-		})
-		coverage.Hinted = hinted
+	if sample.Frames != 0 || opts.QualityFrames != 0 {
+		coverage := quality.Measure(app, sample)
+		coverage.Hinted = dis.HasExecutionHints()
 		report.Coverage = &coverage
 	}
 
@@ -54,6 +34,45 @@ func (p *Pipeline) writeQualityReport(ctx context.Context, dis *disasm.Disasm, a
 		return fmt.Errorf("report output: %w", err)
 	}
 	return nil
+}
+
+// qualitySample returns the execution sample of the quality report. When
+// frames is not zero, a separate emulation run supplies the sample.
+// Otherwise, the execution hints of the disassembler supply the sample.
+func qualitySample(ctx context.Context, dis *disasm.Disasm, cart *cartridge.Cartridge,
+	frames uint64) (quality.Sample, error) {
+
+	if frames == 0 {
+		opcodes, operands, executedFrames := dis.ExecutedCode()
+		return quality.Sample{
+			Frames:       executedFrames,
+			Opcodes:      opcodes,
+			Operands:     operands,
+			Views:        dis.ExecutedViews(),
+			OperandViews: dis.ExecutedOperandViews(),
+		}, nil
+	}
+
+	result, err := emulation.Run(ctx, cart, emulation.Options{
+		Frames:  frames,
+		Timeout: time.Minute,
+	})
+	if err != nil {
+		return quality.Sample{}, fmt.Errorf("measuring execution coverage: %w", err)
+	}
+	return executionSample(result), nil
+}
+
+// executionSample converts the result of an emulation run to a quality
+// sample.
+func executionSample(result emulation.Result) quality.Sample {
+	return quality.Sample{
+		Frames:       result.Frames,
+		Opcodes:      result.Code,
+		Operands:     result.Operands,
+		Views:        result.Views,
+		OperandViews: result.OperandViews,
+	}
 }
 
 func validateQualitySampling(opts options.Program, system arch.System) error {

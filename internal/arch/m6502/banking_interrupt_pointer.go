@@ -42,16 +42,13 @@ func (ex *mappingExplorer) observeInterruptPointer(loc flowLocation, entry, writ
 	if ex.requireRAMInterruptInputs(loc, pointer.bytes[:], ram) {
 		return true
 	}
-	low := ram.read(pointer.bytes[0])
-	high := ram.read(pointer.bytes[1])
+	address, known := knownWord(ram.read(pointer.bytes[0]), ram.read(pointer.bytes[1]))
 	target := indirectInterruptTarget{
 		entry:   entry,
 		pointer: pointer.address,
-		address: uint16(low.value) | uint16(high.value)<<8,
+		address: address,
 	}
-	if low.known() && high.known() && ex.isExecutable(target.address) &&
-		!slices.Contains(ex.indirectInterrupts, target) {
-
+	if known && ex.isExecutable(target.address) && !slices.Contains(ex.indirectInterrupts, target) {
 		ex.indirectInterrupts = append(ex.indirectInterrupts, target)
 	}
 
@@ -88,9 +85,7 @@ func (ex *mappingExplorer) findInterruptPointer(state mapper.Snapshot, pc uint16
 		if ins.op.Instruction.Name == cpu6502.JmpName && ins.op.Addressing == cpu6502.IndirectAddressing {
 			return ex.interruptRAMPointer(state, ins.operand)
 		}
-		if ins.op.Addressing == cpu6502.RelativeAddressing || ins.op.Instruction.Name == cpu6502.JsrName ||
-			cpu6502.NotExecutingFollowingOpcodeInstructions.Contains(ins.op.Instruction.Name) {
-
+		if ins.endsLinearPrefix() {
 			return interruptPointer{}
 		}
 		after, valid := ex.interruptPrefixWrite(state, ins, regs)
@@ -126,11 +121,12 @@ func (ex *mappingExplorer) interruptPrefixWrite(state mapper.Snapshot, ins flowI
 }
 
 func (ex *mappingExplorer) interruptRAMPointer(state mapper.Snapshot, address uint16) interruptPointer {
-	pointer := interruptPointer{address: address}
-	high := address&0xff00 | uint16(byte(address+1))
-	for i, at := range []uint16{address, high} {
-		physical, access := memoryRAM(ex.mem, state, at)
-		if access != mapper.RAMRead|mapper.RAMWrite || ex.mem.IsRegister(at) {
+	pointer := interruptPointer{
+		address: address,
+	}
+	for i, at := range []uint16{address, samePageNext(address)} {
+		physical, valid := ex.readWriteRAM(state, at)
+		if !valid {
 			return interruptPointer{}
 		}
 		pointer.bytes[i] = physical
@@ -172,15 +168,14 @@ func (ex *mappingExplorer) interruptPointerPath(target indirectInterruptTarget) 
 	if path, exists := ex.interruptPaths[target]; exists {
 		return path
 	}
-	base := ex.nextLoopPath + loopPathSpan
-	if base < ex.nextLoopPath || base > ^branchPath(0)-(loopPathSpan-1) {
+	base, reserved := ex.allocateLoopPaths()
+	if !reserved {
 		return 0
 	}
 	if ex.interruptPaths == nil {
 		ex.interruptPaths = make(map[indirectInterruptTarget]branchPath)
 	}
 
-	ex.nextLoopPath = base
 	ex.interruptPaths[target] = base
 
 	return base

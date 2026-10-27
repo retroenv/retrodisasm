@@ -7,9 +7,9 @@ func HasExpansionRegister(mapperID, address uint16) bool {
 	}
 	switch mapperID {
 	case 79:
-		return address&0xe100 == 0x4100
+		return address&nina003ControlMask == nina003ControlBase
 	case 111:
-		return gtromRegister(address)
+		return address&gtromControlMask == gtromControlBase
 	default:
 		return false
 	}

@@ -10,7 +10,10 @@ const (
 	mmc3RAM
 )
 
-const mmc3SwapMode = 0x40
+const (
+	mmc3SwapMode = 0x40
+	mmc3BankSize = 0x2000
+)
 
 type mmc3 struct {
 	size int
@@ -44,15 +47,15 @@ func (mm mmc3) WriteReads(address uint16, _, _ byte) uint8 {
 	return 0
 }
 
-func (mm mmc3) BankSize() int { return 0x2000 }
+func (mm mmc3) BankSize() int { return mmc3BankSize }
 
 func (mm mmc3) BusConflicts() busConflict { return busConflictNone }
 
 func (mm mmc3) Origin(bank int) uint16 {
 	switch bank {
-	case mm.size/0x2000 - 1:
+	case mm.size/mmc3BankSize - 1:
 		return 0xe000
-	case mm.size/0x2000 - 2:
+	case mm.size/mmc3BankSize - 2:
 		return 0xc000
 	default:
 		return 0x8000
@@ -71,10 +74,10 @@ func (mm mmc3) PowerOn() Snapshot {
 }
 
 func (mm mmc3) Resolve(state Snapshot, address uint16) []Snapshot {
-	count := mm.size / 0x2000
+	count := mm.size / mmc3BankSize
 
 	if address >= 0xa000 && address < 0xc000 {
-		return mm.resolveRegister(state, mmc3R7, count)
+		return resolveRegister(state, mmc3R7, count)
 	}
 
 	modes := []byte{0, mmc3SwapMode}
@@ -88,7 +91,7 @@ func (mm mmc3) Resolve(state Snapshot, address uint16) []Snapshot {
 		// The swap mode selects whether the window holds R6 or the
 		// second-last bank.
 		if (address < 0xa000) == (mode == 0) {
-			states = append(states, mm.resolveRegister(candidate, mmc3R6, count)...)
+			states = append(states, resolveRegister(candidate, mmc3R6, count)...)
 		} else {
 			states = append(states, candidate)
 		}
@@ -97,22 +100,10 @@ func (mm mmc3) Resolve(state Snapshot, address uint16) []Snapshot {
 	return states
 }
 
-func (mm mmc3) resolveRegister(state Snapshot, register, count int) []Snapshot {
-	if state.known(register) {
-		return []Snapshot{state}
-	}
-	states := make([]Snapshot, 0, count)
-	for bank := range count {
-		states = append(states, state.with(register, byte(bank)))
-	}
-
-	return states
-}
-
 func (mm mmc3) Seed(index int) Snapshot {
 	// Cover each independently selectable bank without a Cartesian product.
 	// Register writes discover combinations that the traced program requests.
-	count := mm.size / 0x2000
+	count := mm.size / mmc3BankSize
 	state := Snapshot{registers: [8]byte{0, 0, 1}}
 	if index < count {
 		state.registers[mmc3R6] = byte(index)
@@ -123,12 +114,22 @@ func (mm mmc3) Seed(index int) Snapshot {
 	return state.withUnknown(mmc3RAM)
 }
 
-func (mm mmc3) SeedCount() int { return 2 * (mm.size / 0x2000) }
+func (mm mmc3) SeedCount() int { return 2 * (mm.size / mmc3BankSize) }
 
 func (mm mmc3) Windows(state Snapshot) windowSet {
-	windows := windowSet{{0xe000, 0x2000, mm.size - 0x2000}}
+	windows := windowSet{
+		{
+			address:   0xe000,
+			size:      mmc3BankSize,
+			romOffset: mm.size - mmc3BankSize,
+		},
+	}
 	if state.known(mmc3R7) {
-		windows[1] = window{0xa000, 0x2000, int(state.registers[mmc3R7]) * 0x2000}
+		windows[1] = window{
+			address:   0xa000,
+			size:      mmc3BankSize,
+			romOffset: int(state.registers[mmc3R7]) * mmc3BankSize,
+		}
 	}
 
 	if !state.known(mmc3Swap) {
@@ -141,9 +142,17 @@ func (mm mmc3) Windows(state Snapshot) windowSet {
 		switchable, fixedAddress = fixedAddress, switchable
 	}
 
-	windows[2] = window{fixedAddress, 0x2000, mm.size - 0x4000}
+	windows[2] = window{
+		address:   fixedAddress,
+		size:      mmc3BankSize,
+		romOffset: mm.size - 2*mmc3BankSize,
+	}
 	if state.known(mmc3R6) {
-		windows[3] = window{switchable, 0x2000, int(state.registers[mmc3R6]) * 0x2000}
+		windows[3] = window{
+			address:   switchable,
+			size:      mmc3BankSize,
+			romOffset: int(state.registers[mmc3R6]) * mmc3BankSize,
+		}
 	}
 
 	return windows
@@ -159,8 +168,8 @@ func (mm mmc3) Write(state Snapshot, address uint16, value byte) (Snapshot, bool
 		state = state.with(mmc3Swap, value&mmc3SwapMode)
 
 	case 0x8001:
-		value &= byte(mm.size/0x2000 - 1)
-		if register, ok := mm.dataTarget(state); ok {
+		value &= byte(mm.size/mmc3BankSize - 1)
+		if register, ok := mmc3DataTarget(state); ok {
 			state = state.with(register, value)
 		}
 
@@ -198,11 +207,11 @@ func (mm mmc3) WritePartial(state Snapshot, address uint16, value, mask byte) (S
 		}
 
 	case 0x8001:
-		bits := byte(mm.size/0x2000 - 1)
+		bits := byte(mm.size/mmc3BankSize - 1)
 		if mask&bits == bits {
 			return mm.Write(state, address, value)
 		}
-		if register, ok := mm.dataTarget(state); ok {
+		if register, ok := mmc3DataTarget(state); ok {
 			state = state.withUnknown(register)
 		}
 
@@ -213,8 +222,8 @@ func (mm mmc3) WritePartial(state Snapshot, address uint16, value, mask byte) (S
 	return state, true
 }
 
-// dataTarget returns the PRG register that a bank data write changes.
-func (mm mmc3) dataTarget(state Snapshot) (int, bool) {
+// mmc3DataTarget returns the PRG register that a bank data write changes.
+func mmc3DataTarget(state Snapshot) (int, bool) {
 	if !state.known(mmc3Target) {
 		return 0, false
 	}

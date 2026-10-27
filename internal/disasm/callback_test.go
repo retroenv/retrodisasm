@@ -11,16 +11,13 @@ import (
 )
 
 func TestInterruptCallbackStoredByMain(t *testing.T) {
-	cart := &cartridge.Cartridge{
-		Mapper: 9,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(mmc2Mapper)
 	// Main supplies the pointer. NMI starts with a separate RAM state.
 	copy(cart.PRG[0xe000:], []byte{0xa9, 0, 0x85, 0x19, 0xa9, 0xe1, 0x85, 0x1a, 0x4c, 8, 0xe0})
 	copy(cart.PRG[0xe080:], []byte{0xa9, 0xe0, 0x48, 0xa9, 0x88, 0x48, 0x6c, 0x19, 0, 0x40})
 	cart.PRG[0xe100] = 0x60
 	copy(cart.PRG[0xfffa:], []byte{0x80, 0xe0, 0, 0xe0, 0x89, 0xe0})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis := newNESTestProgram(t, cart)
 	app, err := dis.analyzeMappings(t.Context())
 	assert.NoError(t, err)
 	assert.Equal(t, "rti", app.PRG[7].Offsets[0x89].Code)
@@ -40,10 +37,7 @@ func TestStaticLiteralCallbackWithoutBanking(t *testing.T) {
 }
 
 func TestStackedSplitCallKeepsTargets(t *testing.T) {
-	cart := &cartridge.Cartridge{
-		Mapper: 9,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(mmc2Mapper)
 	// This is a shared data pointer. Its table supplies both target bytes
 	// immediately before the software call pushes its return address.
 	copy(cart.PRG[0xe000:], []byte{
@@ -55,7 +49,7 @@ func TestStackedSplitCallKeepsTargets(t *testing.T) {
 	cart.PRG[0xe300] = 0x60
 	cart.PRG[0xe310] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis := newNESTestProgram(t, cart)
 	app, err := dis.analyzeMappings(t.Context())
 	assert.NoError(t, err)
 	assert.Equal(t, "rti", app.PRG[7].Offsets[0x17].Code)
@@ -63,6 +57,7 @@ func TestStackedSplitCallKeepsTargets(t *testing.T) {
 	assert.Equal(t, "rts", app.PRG[7].Offsets[0x310].Code)
 }
 
+//nolint:funlen // The test table has one field on each line.
 func TestStackedCallWithRegisterPreparation(t *testing.T) {
 	for _, test := range []struct {
 		name    string
@@ -70,25 +65,68 @@ func TestStackedCallWithRegisterPreparation(t *testing.T) {
 		after   []byte
 		keep    bool
 	}{
-		{name: "load Y", after: []byte{0xa4, 0x1e}, keep: true},
-		{name: "load X", after: []byte{0xae, 0, 3}, keep: true},
-		{name: "change A", after: []byte{0xa9, 3, 0x69, 1}, keep: true},
-		{name: "change index and flags", after: []byte{0xe8, 0x18, 0x98}, keep: true},
-		{name: "between pushes", between: []byte{0xa0, 4, 0xe8}, keep: true},
-		{name: "both positions", between: []byte{0xaa}, after: []byte{0xa4, 0x1e}, keep: true},
-		{name: "pointer write", after: []byte{0x85, 0x19}},
-		{name: "memory modify", after: []byte{0xe6, 0x19}},
-		{name: "push", after: []byte{0x48}},
-		{name: "pop", after: []byte{0x68}},
-		{name: "stack pointer", after: []byte{0x9a}},
-		{name: "call", after: []byte{0x20, 0x80, 0xe1}},
-		{name: "branch", after: []byte{0xd0, 0}},
+		{
+			name:  "load Y",
+			after: []byte{0xa4, 0x1e},
+			keep:  true,
+		},
+		{
+			name:  "load X",
+			after: []byte{0xae, 0, 3},
+			keep:  true,
+		},
+		{
+			name:  "change A",
+			after: []byte{0xa9, 3, 0x69, 1},
+			keep:  true,
+		},
+		{
+			name:  "change index and flags",
+			after: []byte{0xe8, 0x18, 0x98},
+			keep:  true,
+		},
+		{
+			name:    "between pushes",
+			between: []byte{0xa0, 4, 0xe8},
+			keep:    true,
+		},
+		{
+			name:    "both positions",
+			between: []byte{0xaa},
+			after:   []byte{0xa4, 0x1e},
+			keep:    true,
+		},
+		{
+			name:  "pointer write",
+			after: []byte{0x85, 0x19},
+		},
+		{
+			name:  "memory modify",
+			after: []byte{0xe6, 0x19},
+		},
+		{
+			name:  "push",
+			after: []byte{0x48},
+		},
+		{
+			name:  "pop",
+			after: []byte{0x68},
+		},
+		{
+			name:  "stack pointer",
+			after: []byte{0x9a},
+		},
+		{
+			name:  "call",
+			after: []byte{0x20, 0x80, 0xe1},
+		},
+		{
+			name:  "branch",
+			after: []byte{0xd0, 0},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			cart := &cartridge.Cartridge{
-				Mapper: 9,
-				PRG:    make([]byte, 0x10000),
-			}
+			cart := newBankedCartridge(mmc2Mapper)
 			code := make([]byte, 0, 24+len(test.between)+len(test.after))
 			code = append(code, 0xa6, 0x10, 0xb1, 0x19, 0xbd, 0, 0xe2, 0x85, 0x19, 0xbd, 2, 0xe2, 0x85, 0x1a)
 			code = append(code, 0xa9, 0xe0, 0x48)
@@ -106,7 +144,7 @@ func TestStackedCallWithRegisterPreparation(t *testing.T) {
 			cart.PRG[0xe300] = 0x60
 			cart.PRG[0xe310] = 0x60
 			copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+			dis := newNESTestProgram(t, cart)
 			app, err := dis.analyzeMappings(t.Context())
 			assert.NoError(t, err)
 			bank := app.PRG[7]
@@ -117,6 +155,7 @@ func TestStackedCallWithRegisterPreparation(t *testing.T) {
 	}
 }
 
+//nolint:funlen // The test table has one field on each line.
 func TestCallbackPointerBytes(t *testing.T) {
 	for _, test := range []struct {
 		name      string
@@ -124,21 +163,57 @@ func TestCallbackPointerBytes(t *testing.T) {
 		pointer   uint16
 		keep      bool
 	}{
-		{name: "zero page", low: 0x19, high: 0x1a, pointer: 0x19, keep: true},
-		{name: "RAM mirrors", low: 0x819, high: 0x101a, pointer: 0x1819, keep: true},
-		{name: "page wrap", low: 0x2ff, high: 0x200, pointer: 0xaff, keep: true},
-		{name: "cartridge RAM", low: 0x6019, high: 0x601a, pointer: 0x6019, keep: true},
-		{name: "wrong high byte", low: 0x19, high: 0x1b, pointer: 0x19},
-		{name: "no page wrap", low: 0x2ff, high: 0x300, pointer: 0x2ff},
-		{name: "I/O", low: 0x2000, high: 0x2001, pointer: 0x2000},
+		{
+			name:    "zero page",
+			low:     0x19,
+			high:    0x1a,
+			pointer: 0x19,
+			keep:    true,
+		},
+		{
+			name:    "RAM mirrors",
+			low:     0x819,
+			high:    0x101a,
+			pointer: 0x1819,
+			keep:    true,
+		},
+		{
+			name:    "page wrap",
+			low:     0x2ff,
+			high:    0x200,
+			pointer: 0xaff,
+			keep:    true,
+		},
+		{
+			name:    "cartridge RAM",
+			low:     0x6019,
+			high:    0x601a,
+			pointer: 0x6019,
+			keep:    true,
+		},
+		{
+			name:    "wrong high byte",
+			low:     0x19,
+			high:    0x1b,
+			pointer: 0x19,
+		},
+		{
+			name:    "no page wrap",
+			low:     0x2ff,
+			high:    0x300,
+			pointer: 0x2ff,
+		},
+		{
+			name:    "I/O",
+			low:     0x2000,
+			high:    0x2001,
+			pointer: 0x2000,
+		},
 	} {
 		for _, highFirst := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/high-first=%t", test.name, highFirst), func(t *testing.T) {
-				cart := &cartridge.Cartridge{
-					Mapper: 9,
-					PRG:    make([]byte, 0x10000),
-					RAM:    1,
-				}
+				cart := newBankedCartridge(mmc2Mapper)
+				cart.RAM = 1
 				low := []byte{0xa2, 0, 0x8e, byte(test.low), byte(test.low >> 8)}
 				high := []byte{0xa0, 0xe1, 0x8c, byte(test.high), byte(test.high >> 8)}
 				if highFirst {
@@ -148,7 +223,7 @@ func TestCallbackPointerBytes(t *testing.T) {
 				copy(cart.PRG[0xe080:], []byte{0x6c, byte(test.pointer), byte(test.pointer >> 8)})
 				cart.PRG[0xe100] = 0x60
 				copy(cart.PRG[0xfffa:], []byte{0x80, 0xe0, 0, 0xe0, 0x80, 0xe0})
-				dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+				dis := newNESTestProgram(t, cart)
 				app, err := dis.analyzeMappings(t.Context())
 				assert.NoError(t, err)
 				assert.Equal(t, test.keep, app.PRG[7].Offsets[0x100].Code == "rts")
@@ -158,24 +233,18 @@ func TestCallbackPointerBytes(t *testing.T) {
 }
 
 func TestCallbackRequiresAnIndirectUse(t *testing.T) {
-	cart := &cartridge.Cartridge{
-		Mapper: 9,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(mmc2Mapper)
 	copy(cart.PRG[0xe000:], []byte{0xa9, 0, 0x85, 0x19, 0xa9, 0xe1, 0x85, 0x1a, 0x4c, 8, 0xe0})
 	cart.PRG[0xe100] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis := newNESTestProgram(t, cart)
 	app, err := dis.analyzeMappings(t.Context())
 	assert.NoError(t, err)
 	assert.Equal(t, "", app.PRG[7].Offsets[0x100].Code)
 }
 
 func TestCallbackExcludesSharedDataPointers(t *testing.T) {
-	cart := &cartridge.Cartridge{
-		Mapper: 9,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(mmc2Mapper)
 	// Main reads a data byte that has the RTS encoding. NMI reuses the
 	// pointer for a different address. Only its local target is code.
 	copy(cart.PRG[0xe000:], []byte{
@@ -186,7 +255,7 @@ func TestCallbackExcludesSharedDataPointers(t *testing.T) {
 	cart.PRG[0xe100] = 0x60
 	cart.PRG[0xe200] = 0x40
 	copy(cart.PRG[0xfffa:], []byte{0x80, 0xe0, 0, 0xe0, 0x80, 0xe0})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis := newNESTestProgram(t, cart)
 	app, err := dis.analyzeMappings(t.Context())
 	assert.NoError(t, err)
 	assert.Equal(t, "", app.PRG[7].Offsets[0x100].Code)
@@ -196,10 +265,7 @@ func TestCallbackExcludesSharedDataPointers(t *testing.T) {
 func TestCallbackDoesNotSplitKnownInstruction(t *testing.T) {
 	for _, target := range []uint16{0xe101, 0xe200} {
 		t.Run(fmt.Sprintf("target=%04x", target), func(t *testing.T) {
-			cart := &cartridge.Cartridge{
-				Mapper: 9,
-				PRG:    make([]byte, 0x10000),
-			}
+			cart := newBankedCartridge(mmc2Mapper)
 			// The RAM pair can also hold data. Its value points at an operand that
 			// is a valid RTS opcode. A known call owns the complete LDA instruction.
 			copy(cart.PRG[0xe000:], []byte{
@@ -210,7 +276,7 @@ func TestCallbackDoesNotSplitKnownInstruction(t *testing.T) {
 			copy(cart.PRG[0xe100:], []byte{0xa9, 0x60, 0x60})
 			copy(cart.PRG[0xe200:], []byte{0x4c, 1, 0xe1})
 			copy(cart.PRG[0xfffa:], []byte{0x80, 0xe0, 0, 0xe0, 0x80, 0xe0})
-			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+			dis := newNESTestProgram(t, cart)
 			app, err := dis.analyzeMappings(t.Context())
 			assert.NoError(t, err)
 			assert.Equal(t, "lda #$60", app.PRG[7].Offsets[0x100].Code)

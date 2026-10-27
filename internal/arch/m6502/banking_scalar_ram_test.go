@@ -29,11 +29,21 @@ func TestScalarRAMInputs(t *testing.T) {
 		{0xe7, nil},
 	} {
 		regs := registers{
-			a:     knownByte{from: entryRAM + 0x10},
-			x:     knownByte{from: entryRAM + 0x11},
-			y:     knownByte{from: entryRAM + 0x12},
-			nz:    knownByte{from: entryRAM + 0x13},
-			carry: knownByte{from: entryRAM + 0x14},
+			a: knownByte{
+				from: entryRAM + 0x10,
+			},
+			x: knownByte{
+				from: entryRAM + 0x11,
+			},
+			y: knownByte{
+				from: entryRAM + 0x12,
+			},
+			nz: knownByte{
+				from: entryRAM + 0x13,
+			},
+			carry: knownByte{
+				from: entryRAM + 0x14,
+			},
 		}
 		regs.ram.sources = true
 		ins := flowInstruction{
@@ -50,5 +60,9 @@ func TestScalarRAMInputs(t *testing.T) {
 		op:      cpu6502.Opcodes[0x29],
 		operand: 3,
 	}
-	assert.Equal(t, valueInputs{}, ins.scalarRAMInputs(nil, mapper.Snapshot{}, registers{a: knownByte{from: entryA}}))
+	assert.Equal(t, valueInputs{}, ins.scalarRAMInputs(nil, mapper.Snapshot{}, registers{
+		a: knownByte{
+			from: entryA,
+		},
+	}))
 }

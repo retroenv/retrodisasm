@@ -24,27 +24,46 @@ func (ar *Arch6502) jumpTableContext(address uint16, jump *offset.DisasmOffset) 
 }
 
 func (ar *Arch6502) backwardJumpContext(address, context uint16) ([]*offset.DisasmOffset, []uint16) {
-	lower := ar.codeBaseAddress
-	if int(address)-int(lower) > jumpEngineMaxContextSize {
-		lower = address - jumpEngineMaxContextSize
-	}
+	return ar.previousInstructions(address, ar.backwardScanLimit(address, 0),
+		func(_ uint16, info *offset.DisasmOffset) bool {
+			return info.Context == context && localTableSource(info)
+		})
+}
+
+// previousInstructions collects the decoded instructions before end in
+// program order. The backward scan stops at lower or at the first
+// instruction that keep rejects. keep receives the end of the instruction.
+func (ar *Arch6502) previousInstructions(end, lower uint16,
+	keep func(end uint16, info *offset.DisasmOffset) bool) ([]*offset.DisasmOffset, []uint16) {
 
 	var instructions []*offset.DisasmOffset
 	var addresses []uint16
-	for address > lower {
-		start, info := ar.previousCallInstruction(address, lower)
-		if info == nil || info.Context != context || !localTableSource(info) {
+	for end > lower {
+		start, info := ar.previousCallInstruction(end, lower)
+		if info == nil || !keep(end, info) {
 			break
 		}
 		instructions = append(instructions, info)
 		addresses = append(addresses, start)
-		address = start
+		end = start
 	}
 
 	slices.Reverse(instructions)
 	slices.Reverse(addresses)
 
 	return instructions, addresses
+}
+
+// backwardScanLimit returns the lowest address of a backward scan from
+// address. The scan stays in the code range, at or after context, and in
+// the jump engine context size.
+func (ar *Arch6502) backwardScanLimit(address, context uint16) uint16 {
+	lower := max(ar.codeBaseAddress, context)
+	if int(address)-int(lower) > jumpEngineMaxContextSize {
+		lower = address - jumpEngineMaxContextSize
+	}
+
+	return lower
 }
 
 // contextWritesJumpPointer requires separate arrays or little-endian words.
@@ -58,10 +77,7 @@ func (ar *Arch6502) contextWritesJumpPointer(context []*offset.DisasmOffset, jum
 	}
 
 	pointer := binary.LittleEndian.Uint16(jump[1:])
-	lowRAM, lowWritable := ar.callbackRAMAddress(pointer)
-	highPointer := pointer&0xff00 | uint16(byte(pointer+1))
-	highRAM, highWritable := ar.callbackRAMAddress(highPointer)
-	if !lowWritable || !highWritable || lowRAM == highRAM {
+	if _, ramPointer := ar.jumpPointerRAM(pointer); !ramPointer {
 		return false
 	}
 	low, high, valid := pointerTableSources(code, pointer)

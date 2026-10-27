@@ -12,11 +12,17 @@ type tableValue struct {
 	version uint8
 }
 
+// splitCallerState follows the register and pointer values of a caller and
+// its table helper.
 type splitCallerState struct {
-	mem      *mapper.Mapper
-	state    mapper.Snapshot
-	pointer  [2]uint16
-	bytes    [2]tableValue
+	mem   *mapper.Mapper
+	state mapper.Snapshot
+
+	// pointer holds the physical RAM bytes of the jump pointer, and bytes
+	// holds the table loads that the code stored to them.
+	pointer [2]uint16
+	bytes   [2]tableValue
+
 	values   [4]tableValue
 	versions [4]uint8
 }
@@ -26,14 +32,13 @@ func newSplitCallerState(mem *mapper.Mapper, pointer uint16) (splitCallerState, 
 		mem:   mem,
 		state: mem.Snapshot(),
 	}
-	high := pointer&0xff00 | uint16(byte(pointer+1))
-	for i, address := range []uint16{pointer, high} {
+	for i, address := range []uint16{pointer, samePageNext(pointer)} {
 		physical, access := mem.RAM(trace.state, address)
 		if access&(mapper.RAMRead|mapper.RAMUnknown) == 0 {
 			return splitCallerState{}, false
 		}
 		// JSR can replace either pointer byte in the stack page.
-		if physical >= 0x100 && physical < 0x200 {
+		if isStackRAM(physical) {
 			return splitCallerState{}, false
 		}
 		trace.pointer[i] = physical

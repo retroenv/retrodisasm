@@ -12,7 +12,7 @@ func (ex *mappingExplorer) wideningKey(loc flowLocation) widenKey {
 	}
 	if loc.context == rootContext && !loc.speculative {
 		key.physical = -1
-		if _, known := ex.mem.ReadSnapshot(loc.state.WithoutGuesses(), loc.pc); known {
+		if ex.knownCode(loc.state, loc.pc) {
 			key.physical = physicalOffset(ex.views.Mapping(loc.state), loc.pc)
 		}
 	}

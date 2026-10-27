@@ -22,50 +22,32 @@ func (gt gtrom) ReadBankLatch(state Snapshot, address, mask uint16) (Snapshot, b
 		return state, false
 	}
 
-	return gt.simpleModel.WritePartial(state, 0x8000, 0, 0)
-}
-
-// Write decodes both control ranges. Only bits 0-3 select PRG ROM.
-func (gt gtrom) Write(state Snapshot, address uint16, value byte) (Snapshot, bool) {
-	if !gtromRegister(address) {
-		return state, false
-	}
-
-	return gt.simpleModel.Write(state, 0x8000, value)
-}
-
-func (gt gtrom) WritePartial(state Snapshot, address uint16, value, mask byte) (Snapshot, bool) {
-	if !gtromRegister(address) {
-		return state, false
-	}
-
-	return gt.simpleModel.WritePartial(state, 0x8000, value, mask)
+	return gt.WritePartial(state, gtromControlBase, 0, 0)
 }
 
 // gtromLayout follows the control latch described in the GTROM board reference.
+// The latch decodes both control ranges. Only bits 0-3 select PRG ROM.
 // https://www.nesdev.org/wiki/GTROM
 func gtromLayout(cart *cartridge.Cartridge) (gtrom, error) {
 	size := len(cart.PRG)
-	if size < 0x8000 || size > 0x80000 || size&(size-1) != 0 {
-		return gtrom{}, fmt.Errorf("invalid GTROM PRG size %d: expected a power of two from 32 to 512 KiB", size)
+	if err := checkPRGSize("GTROM", size, minPRGSize, 0x80000); err != nil {
+		return gtrom{}, err
 	}
 	if len(cart.CHR) != 0 {
 		return gtrom{}, fmt.Errorf("invalid GTROM CHR size %d: expected CHR RAM", len(cart.CHR))
 	}
-	if cart.NES2 != nil && cart.NES2.Submapper != 0 {
-		return gtrom{}, fmt.Errorf("unsupported GTROM submapper %d", cart.NES2.Submapper)
+	if err := checkSubmapper("GTROM", cart, 0); err != nil {
+		return gtrom{}, err
 	}
 
 	return gtrom{
 		simpleModel: simpleModel{
-			size:      size,
-			mode:      switchWhole,
-			bankMask:  15,
-			conflicts: busConflictNone,
+			size:         size,
+			mode:         switchWhole,
+			bankMask:     15,
+			registerMask: gtromControlMask,
+			registerBase: gtromControlBase,
+			conflicts:    busConflictNone,
 		},
 	}, nil
-}
-
-func gtromRegister(address uint16) bool {
-	return address&gtromControlMask == gtromControlBase
 }

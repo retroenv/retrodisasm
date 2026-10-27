@@ -17,12 +17,13 @@ const (
 
 // Mapper manages memory banking and address mapping for ROM disassembly.
 type Mapper struct {
-	banks   []*bank
+	banks []*bank
+	views []*bank
+	void  *bank // PRG windows that unknown registers select
+
 	layout  model
 	state   Snapshot
-	views   []*bank
-	void    *bank // PRG windows that unknown registers select
-	ramSize uint16
+	ramSize uint16 // cartridge RAM size, zero without modeled RAM
 
 	addressShifts   int
 	bankWindowSize  int

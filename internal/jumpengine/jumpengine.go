@@ -48,6 +48,12 @@ type architecture interface {
 	ReadOpParam(addressing int, address uint16) (any, []byte, error)
 }
 
+// executionEvidence is an optional disasm interface that reports opcodes that
+// an emulator executed.
+type executionEvidence interface {
+	IsExecutedOpcode(address uint16) bool
+}
+
 // jumpEngineCaller stores info about a caller of a jump engine, which is followed by a list of function addresses
 type jumpEngineCaller struct {
 	entries           int  // count of referenced functions in the table
@@ -65,8 +71,9 @@ type JumpEngine struct {
 	jumpEngines            set.Set[uint16]     // set of all jump engine functions addresses
 	jumpEngineCallers      []*jumpEngineCaller // jump engine caller tables to process
 	jumpEngineCallersAdded map[uint16]*jumpEngineCaller
-	inlineCalls            map[uint16]uint16 // function address to inline operand size
-	inlineCallers          set.Set[uint16]
+
+	inlineCalls   map[uint16]uint16 // function address to inline operand size
+	inlineCallers set.Set[uint16]   // processed callers of inline call functions
 }
 
 func New(logger *log.Logger, ar architecture) *JumpEngine {
@@ -76,8 +83,9 @@ func New(logger *log.Logger, ar architecture) *JumpEngine {
 		jumpEngines:            set.New[uint16](),
 		jumpEngineCallers:      []*jumpEngineCaller{},
 		jumpEngineCallersAdded: map[uint16]*jumpEngineCaller{},
-		inlineCalls:            make(map[uint16]uint16),
-		inlineCallers:          set.New[uint16](),
+
+		inlineCalls:   make(map[uint16]uint16),
+		inlineCallers: set.New[uint16](),
 	}
 }
 
@@ -406,8 +414,4 @@ func (j *JumpEngine) processJumpEngineEntry(address uint16, jumpEngine *jumpEngi
 	j.dis.AddAddressToParse(destination, destination, address, nil, true)
 
 	return true, nil
-}
-
-type executionEvidence interface {
-	IsExecutedOpcode(address uint16) bool
 }

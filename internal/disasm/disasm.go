@@ -104,43 +104,50 @@ type Disasm struct {
 
 	functionReturnsToParse      []uint16
 	functionReturnsToParseAdded set.Set[uint16]
-	inferredEntries             []inferredEntry
-	inferredEntriesAdded        set.Set[inferredEntry]
-	deferPendingCode            bool // finish primary entries before module exports
-	deferInferred               bool // finish current seeds before inferred callees claim operands
+
+	// Inferred entries wait until the ordinary code is parsed.
+	inferredEntries      []inferredEntry
+	inferredEntriesAdded set.Set[inferredEntry]
+	deferPendingCode     bool // finish primary entries before module exports
+	deferInferred        bool // finish current seeds before inferred callees claim operands
 
 	// Mapping state, used to analyze each explored bank mapping independently.
 	mapper          *mapper.Mapper
 	newArchitecture func() architecture
 	mappingStops    set.Set[uint16]
 	cdlFlags        []codedatalog.PrgFlag
+
 	// explored holds the instructions that the mapping exploration decoded,
 	// by ROM offset and CPU address. It is nil if no exploration ran.
 	explored            set.Set[uint64]
 	entryOnly           set.Set[uint64]
+	knownExplored       set.Set[uint64]
+	exploredPhysical    set.Set[int]
+	knownPhysical       set.Set[int]
 	explorationComplete bool
 	// explorationEntries are branch destinations that the mapping explorer
 	// did not reach, for example through jump tables. The explorer explores
 	// them in the next round.
 	explorationEntries set.Set[explorationEntry]
-	knownExplored      set.Set[uint64]
-	exploredPhysical   set.Set[int]
-	knownPhysical      set.Set[int]
-	speculativeFlow    bool
+
 	// emulated are the code starts that an emulator executed. The analysis
 	// follows them after the code that it reaches from the other entries.
 	emulated []uint16
 	// Retained starts come from earlier exploration rounds. They fill gaps
 	// after the current entries and do not split their instructions.
 	retained []uint16
-	// Speculative starts are parsed after other entries. Protected operands
-	// belong to the code parsed before these starts.
-	speculative       []uint16
-	speculativeCalls  set.Set[uint16]
-	protectedOperands set.Set[uint16]
+	// Speculative starts are parsed after other entries.
+	speculative      []uint16
+	speculativeCalls set.Set[uint16]
 	// Earlier guesses fill gaps after the current speculative paths.
 	retainedSpeculative []uint16
-	historicalFlow      bool // earlier guesses do not supply new exploration entries.
+
+	// Protected operands belong to the code parsed before a speculative or
+	// retained start.
+	protectedOperands set.Set[uint16]
+	speculativeFlow   bool
+	historicalFlow    bool // earlier guesses do not supply new exploration entries.
+
 	// executed holds the instructions that an emulator executed, by ROM
 	// offset. It is nil if no emulation ran.
 	executed *executedCode

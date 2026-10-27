@@ -8,7 +8,9 @@ import (
 
 // RAM widening must keep saved pointers and common bits outside zero page.
 func TestRAMInputFallbackKeepsCommonBits(t *testing.T) {
-	ex := &mappingExplorer{ramVariants: make(map[callKey]*ramInputVariants)}
+	ex := &mappingExplorer{
+		ramVariants: make(map[callKey]*ramInputVariants),
+	}
 	key := callKey{
 		entry: callEntry{
 			pc:          0xe100,

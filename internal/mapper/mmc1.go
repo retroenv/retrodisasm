@@ -11,6 +11,9 @@ const (
 	mmc1RAMCHR1
 )
 
+// mmc1BankSize is the size of one PRG bank. The 32 KiB mode maps two banks.
+const mmc1BankSize = 0x4000
+
 // mmc1Modes are the control register values with different PRG layouts:
 // one 32 KiB bank, a fixed first bank, and a fixed last bank.
 var mmc1Modes = []byte{0x00, 0x08, 0x0c}
@@ -49,12 +52,12 @@ func (mm mmc1) WriteReads(address uint16, value, mask byte) uint8 {
 	return 1<<mmc1Shift | 1<<mmc1Count
 }
 
-func (mm mmc1) BankSize() int { return 0x4000 }
+func (mm mmc1) BankSize() int { return mmc1BankSize }
 
 func (mm mmc1) BusConflicts() busConflict { return busConflictNone }
 
 func (mm mmc1) Origin(bank int) uint16 {
-	if bank == mm.size/0x4000-1 {
+	if bank == mm.size/mmc1BankSize-1 {
 		return 0xc000
 	}
 	return 0x8000
@@ -88,7 +91,7 @@ func (mm mmc1) Resolve(state Snapshot, address uint16) []Snapshot {
 			step = 2 // 32 KiB mode ignores the low bank bit
 		}
 
-		for bank := 0; bank < mm.size/0x4000; bank += step {
+		for bank := 0; bank < mm.size/mmc1BankSize; bank += step {
 			states = append(states, candidate.with(mmc1PRG, byte(bank)))
 		}
 	}
@@ -110,14 +113,14 @@ func (mm mmc1) Seed(index int) Snapshot {
 	return mm.ramPowerOn(Snapshot{registers: [8]byte{0x0c, byte(index)}})
 }
 
-func (mm mmc1) SeedCount() int { return mm.size / 0x4000 }
+func (mm mmc1) SeedCount() int { return mm.size / mmc1BankSize }
 
 func (mm mmc1) Windows(state Snapshot) windowSet {
 	if !state.known(mmc1Control) {
 		return windowSet{}
 	}
 
-	bank := int(state.registers[mmc1PRG]&0x0f) % (mm.size / 0x4000)
+	bank := int(state.registers[mmc1PRG]&0x0f) % (mm.size / mmc1BankSize)
 	known := state.known(mmc1PRG)
 
 	switch (state.registers[mmc1Control] >> 2) & 3 {
@@ -125,20 +128,48 @@ func (mm mmc1) Windows(state Snapshot) windowSet {
 		if !known {
 			return windowSet{}
 		}
-		return windowSet{{0x8000, 0x8000, (bank &^ 1) * 0x4000}}
+		return windowSet{
+			{
+				address:   0x8000,
+				size:      0x8000,
+				romOffset: (bank &^ 1) * mmc1BankSize,
+			},
+		}
 
 	case 2:
-		if !known {
-			return windowSet{{0x8000, 0x4000, 0}}
+		first := window{
+			address: 0x8000,
+			size:    mmc1BankSize,
 		}
-		return windowSet{{0x8000, 0x4000, 0}, {0xc000, 0x4000, bank * 0x4000}}
+		if !known {
+			return windowSet{first}
+		}
+		return windowSet{
+			first,
+			{
+				address:   0xc000,
+				size:      mmc1BankSize,
+				romOffset: bank * mmc1BankSize,
+			},
+		}
 
 	default:
-		last := window{0xc000, 0x4000, mm.size - 0x4000}
+		last := window{
+			address:   0xc000,
+			size:      mmc1BankSize,
+			romOffset: mm.size - mmc1BankSize,
+		}
 		if !known {
 			return windowSet{last}
 		}
-		return windowSet{{0x8000, 0x4000, bank * 0x4000}, last}
+		return windowSet{
+			{
+				address:   0x8000,
+				size:      mmc1BankSize,
+				romOffset: bank * mmc1BankSize,
+			},
+			last,
+		}
 	}
 }
 
@@ -196,7 +227,7 @@ func (mm mmc1) shift(state Snapshot, address uint16) Snapshot {
 
 	case 0xe000:
 		register = mmc1PRG
-		value &= byte(mm.size/0x4000 - 1)
+		value &= byte(mm.size/mmc1BankSize - 1)
 	}
 
 	if register >= 0 {

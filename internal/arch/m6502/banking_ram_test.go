@@ -23,7 +23,9 @@ func TestRAMConstantsJoinAndCapacity(t *testing.T) {
 		mask:  0xfe,
 	}, joined.read(0x14))
 	assert.Equal(t, fullyKnown(0xe7), joined.read(0x15))
-	assert.Equal(t, ramConstants{written: left.written}, left.join(ramConstants{}))
+	assert.Equal(t, ramConstants{
+		written: left.written,
+	}, left.join(ramConstants{}))
 	left.write(0x14, knownByte{})
 	assert.Equal(t, knownByte{}, left.read(0x14))
 	assert.Equal(t, fullyKnown(0xe7), left.read(0x15))
@@ -34,7 +36,9 @@ func TestRAMConstantsJoinAndCapacity(t *testing.T) {
 }
 
 func TestRAMConstantsWritesAndCalls(t *testing.T) {
-	regs := registers{a: fullyKnown(0x42)}
+	regs := registers{
+		a: fullyKnown(0x42),
+	}
 	store := flowInstruction{
 		op:      cpu6502.Opcodes[0x85],
 		operand: 0x14,

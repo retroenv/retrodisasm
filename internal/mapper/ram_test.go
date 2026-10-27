@@ -26,8 +26,14 @@ func TestRAMPermissions(t *testing.T) {
 	}{
 		{value: 0},
 		{value: 0x40},
-		{value: 0x80, want: RAMRead | RAMWrite},
-		{value: 0xc0, want: RAMRead},
+		{
+			value: 0x80,
+			want:  RAMRead | RAMWrite,
+		},
+		{
+			value: 0xc0,
+			want:  RAMRead,
+		},
 	} {
 		state, handled := mem.Write(state, 0xbfff, test.value)
 		assert.True(t, handled)
@@ -107,38 +113,61 @@ func TestSNROMRAMEnableUsesCHRRegisters(t *testing.T) {
 	check(0)
 }
 
-func TestCartridgeRAMSizeAndMirrors(t *testing.T) {
+func TestCartridgeRAMSize(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		cart cartridge.Cartridge
 		want uint16
 	}{
-		{name: "legacy MMC3", cart: cartridge.Cartridge{Mapper: 4}, want: 0x2000},
-		{name: "explicit RAM", cart: cartridge.Cartridge{
-			Mapper: 9,
-			RAM:    1,
-		}, want: 0x2000},
-		{name: "no RAM", cart: cartridge.Cartridge{
-			Mapper: 4,
-			NES2:   &cartridge.NES2Metadata{},
-		}},
-		{name: "large RAM", cart: cartridge.Cartridge{
-			Mapper: 1,
-			RAM:    2,
-		}},
-		{name: "unsupported board", cart: cartridge.Cartridge{
-			Mapper: 4,
-			NES2:   &cartridge.NES2Metadata{Submapper: 1},
-		}},
-		{name: "GxROM", cart: cartridge.Cartridge{
-			Mapper: 66,
-			RAM:    1,
-		}},
+		{
+			name: "legacy MMC3",
+			cart: cartridge.Cartridge{Mapper: 4},
+			want: 0x2000,
+		},
+		{
+			name: "explicit RAM",
+			cart: cartridge.Cartridge{
+				Mapper: 9,
+				RAM:    1,
+			},
+			want: 0x2000,
+		},
+		{
+			name: "no RAM",
+			cart: cartridge.Cartridge{
+				Mapper: 4,
+				NES2:   &cartridge.NES2Metadata{},
+			},
+		},
+		{
+			name: "large RAM",
+			cart: cartridge.Cartridge{
+				Mapper: 1,
+				RAM:    2,
+			},
+		},
+		{
+			name: "unsupported board",
+			cart: cartridge.Cartridge{
+				Mapper: 4,
+				NES2:   &cartridge.NES2Metadata{Submapper: 1},
+			},
+		},
+		{
+			name: "GxROM",
+			cart: cartridge.Cartridge{
+				Mapper: 66,
+				RAM:    1,
+			},
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			assert.Equal(t, test.want, cartridgeRAMSize(&test.cart))
 		})
 	}
+}
+
+func TestCartridgeRAMMirrors(t *testing.T) {
 	mem := &Mapper{
 		layout: mmc2{
 			size:     0x8000,

@@ -14,6 +14,8 @@ import (
 	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+	"github.com/retroenv/retrogolib/arch/system/nes"
+	"github.com/retroenv/retrogolib/arch/system/nes/register"
 )
 
 // Reason tells why an instruction looks like data.
@@ -56,6 +58,19 @@ const (
 	maxExamples = 20
 )
 
+// tracedCode matches the output records of traced code. The output writes
+// these records as instructions or as raw bytes.
+const tracedCode = program.CodeOffset | program.CodeAsData
+
+// NES CPU memory map values that the access checks use.
+const (
+	ppuRegisterEnd    = 0x4000 // the PPU registers repeat up to this address
+	ppuRegisterMask   = 7      // the PPU registers repeat every 8 bytes
+	cpuTestStart      = 0x4018 // the unused CPU test area starts here
+	expansionStart    = 0x4020 // the cartridge expansion area starts here
+	cartridgeRAMStart = 0x6000 // the cartridge RAM area starts here
+)
+
 // Report contains the quality signals at physical PRG ROM locations.
 // Aliases do not add duplicate bytes, instructions, or warnings.
 type Report struct {
@@ -69,6 +84,13 @@ type Report struct {
 	Suspicious int
 	Reasons    map[Reason]int
 
+	// Warnings contains all physical locations and reasons. Aliases of the
+	// same ROM location do not add duplicate warnings. Examples are the
+	// first suspicious instructions, ordered by bank and address. The
+	// Examples list is bounded.
+	Warnings []Warning
+	Examples []Example
+
 	// MissedCodeBytes is the size of the data runs that decode to plausible
 	// code: valid instructions that access hardware registers or call code,
 	// and that end with a return or jump.
@@ -76,14 +98,9 @@ type Report struct {
 	MissedCodeRuns  int
 	MissedExamples  []MissedExample
 
-	// Examples are the first suspicious instructions, ordered by bank and
-	// address.
-	Examples []Example
+	// Coverage is the measurement of an execution sample. It is nil when
+	// no sample is available.
 	Coverage *Coverage
-
-	// Warnings contains all physical locations and reasons. Aliases of the
-	// same ROM location do not add duplicate warnings. Examples is bounded.
-	Warnings []Warning
 }
 
 // Warning identifies a heuristic signal at a physical PRG ROM location.
@@ -188,6 +205,11 @@ type codeCandidate struct {
 	hardware     bool
 }
 
+// firstExamples returns the first values of a list, up to maxExamples.
+func firstExamples[T any](values []T) []T {
+	return values[:min(len(values), maxExamples)]
+}
+
 func analyzeInstructions(app *program.Program) Report {
 	analysis := inspectPhysical(app)
 	return analysis.report()
@@ -232,7 +254,7 @@ func indirectAccessReasons(ins instruction, mapperID uint16) []Reason {
 	if len(ins.data) < 3 {
 		return nil
 	}
-	pointer := uint16(ins.data[1]) | uint16(ins.data[2])<<8
+	pointer := operandWord(ins.data)
 	high := pointer&0xff00 | (pointer+1)&0xff
 	var reasons []Reason
 	for _, address := range [2]uint16{pointer, high} {
@@ -268,8 +290,8 @@ func instructionAccessReason(ins instruction, address, mapperID uint16) (Reason,
 // accessReason returns the reason that a data access of the instruction looks
 // like data.
 func accessReason(name string, address, mapperID uint16) (Reason, bool) {
-	if address >= 0x2000 && address < 0x4000 {
-		address = 0x2000 | address&7
+	if address >= register.PPU_CTRL && address < ppuRegisterEnd {
+		address = register.PPU_CTRL | address&ppuRegisterMask
 	}
 
 	switch {
@@ -277,9 +299,9 @@ func accessReason(name string, address, mapperID uint16) (Reason, bool) {
 		return UnusedAddress, true
 	case reads(name) && writeOnlyRegister(address):
 		return WriteOnlyRead, true
-	case writes(name) && address == 0x2002:
+	case writes(name) && address == register.PPU_STATUS:
 		return ReadOnlyWrite, true
-	case writes(name) && address >= 0x8000 && mapperID == 0:
+	case writes(name) && address >= nes.CodeBaseAddress && mapperID == 0:
 		return ROMWrite, true
 	}
 
@@ -345,7 +367,7 @@ func bankData(bank *program.PRGBank) ([]byte, []bool) {
 	for i, info := range bank.Offsets {
 		end := min(len(bank.Offsets), i+len(info.Data))
 		copy(data[i:end], info.Data)
-		if !info.IsType(program.CodeOffset | program.CodeAsData) {
+		if !info.IsType(tracedCode) {
 			for j := i; j < end; j++ {
 				untraced[j] = true
 			}
@@ -353,7 +375,7 @@ func bankData(bank *program.PRGBank) ([]byte, []bool) {
 	}
 
 	for i, info := range bank.Offsets {
-		if info.IsType(program.CodeOffset | program.CodeAsData) {
+		if info.IsType(tracedCode) {
 			for j := i; j < min(len(bank.Offsets), i+max(1, len(info.Data))); j++ {
 				untraced[j] = false
 			}
@@ -389,7 +411,7 @@ func codeCandidates(data []byte, start, mapperID uint16) []codeCandidate {
 			instructions: 1,
 			hardware:     opcode.Instruction.Name == cpu6502.JsrName,
 		}
-		if address, ok := dataAddress(ins); ok && address >= 0x2000 && address < 0x4018 {
+		if address, ok := dataAddress(ins); ok && address >= register.PPU_CTRL && address < cpuTestStart {
 			candidate.hardware = true
 		}
 
@@ -422,7 +444,13 @@ func dataAddress(ins instruction) (uint16, bool) {
 	if name == cpu6502.JmpName || name == cpu6502.JsrName || len(ins.data) < 3 {
 		return 0, false
 	}
-	return uint16(ins.data[1]) | uint16(ins.data[2])<<8, true
+	return operandWord(ins.data), true
+}
+
+// operandWord returns the little-endian 16-bit operand of a 3-byte
+// instruction.
+func operandWord(data []byte) uint16 {
+	return uint16(data[1]) | uint16(data[2])<<8
 }
 
 // transferTarget returns the destination of a branch, jmp, or jsr.
@@ -432,7 +460,7 @@ func transferTarget(ins instruction) (uint16, bool) {
 		return ins.address + 2 + uint16(int8(ins.data[1])), true
 	case ins.opcode.Addressing == cpu6502.AbsoluteAddressing && len(ins.data) == 3 &&
 		(ins.opcode.Instruction.Name == cpu6502.JmpName || ins.opcode.Instruction.Name == cpu6502.JsrName):
-		return uint16(ins.data[1]) | uint16(ins.data[2])<<8, true
+		return operandWord(ins.data), true
 	}
 
 	return 0, false
@@ -440,9 +468,9 @@ func transferTarget(ins instruction) (uint16, bool) {
 
 func unusedAddress(address, mapperID uint16) bool {
 	switch {
-	case address >= 0x4018 && address < 0x4020:
+	case address >= cpuTestStart && address < expansionStart:
 		return true
-	case address >= 0x4020 && address < 0x6000:
+	case address >= expansionStart && address < cartridgeRAMStart:
 		// MMC5 and Namco 163 have registers in this area.
 		return mapperID != 5 && mapperID != 19 && !mapper.HasExpansionRegister(mapperID, address)
 	}
@@ -452,11 +480,12 @@ func unusedAddress(address, mapperID uint16) bool {
 
 func writeOnlyRegister(address uint16) bool {
 	switch address {
-	case 0x2000, 0x2001, 0x2003, 0x2005, 0x2006, 0x4014:
+	case register.PPU_CTRL, register.PPU_MASK, register.OAM_ADDR, register.PPU_SCROLL, register.PPU_ADDR,
+		register.OAM_DMA:
 		return true
 	}
 
-	return address >= 0x4000 && address < 0x4014
+	return address >= register.APU_PL1_VOL && address < register.OAM_DMA
 }
 
 func reads(name string) bool {

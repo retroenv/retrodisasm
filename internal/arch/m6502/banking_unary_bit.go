@@ -30,11 +30,11 @@ func (source valueSource) bitSource(bit byte) valueSource {
 		source &= sourceFieldMask
 	}
 
-	if source < entryA || source >= entryRAM+ramAddressCount {
+	if !source.isInput() {
 		return source.computedDependency()
 	}
 
-	return unarySource | source | valueSource(bit)<<unaryArgumentShift | valueSource(unaryBit)<<unaryOperationShift
+	return unaryValue(source, unaryBit, bit)
 }
 
 func (b knownByte) bit(index byte) knownByte {

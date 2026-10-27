@@ -9,24 +9,22 @@ import (
 )
 
 func TestQuattroBlockSwitchOutput(t *testing.T) {
-	for _, format := range []string{"ca65", "asm6", "nesasm", "retroasm"} {
-		for _, split := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/split=%t", format, split), func(t *testing.T) {
-				cart := quattroCartridge()
-				app, opts, _ := disassembleBanked(t, cart, format, split)
-				assert.Len(t, app.PRG, 16)
-				for block := range 4 {
-					lower := app.PRG[block*4+1]
-					upper := app.PRG[block*4+3]
-					assert.Equal(t, uint16(0x8000), lower.BaseAddress)
-					assert.Equal(t, uint16(0xc000), upper.BaseAddress)
-					assert.Equal(t, fmt.Sprintf("lda #$%02X", 0x40+block), lower.Offsets[0].Code)
-					assert.Equal(t, fmt.Sprintf("lda #$%02X", 0x50+block), upper.Offsets[13].Code)
-				}
+	for format, split := range bankedOutputs() {
+		t.Run(outputName(format, split), func(t *testing.T) {
+			cart := quattroCartridge()
+			app, opts, _ := disassembleBanked(t, cart, format, split)
+			assert.Len(t, app.PRG, 16)
+			for block := range 4 {
+				lower := app.PRG[block*4+1]
+				upper := app.PRG[block*4+3]
+				assert.Equal(t, uint16(0x8000), lower.BaseAddress)
+				assert.Equal(t, uint16(0xc000), upper.BaseAddress)
+				assert.Equal(t, fmt.Sprintf("lda #$%02X", 0x40+block), lower.Offsets[0].Code)
+				assert.Equal(t, fmt.Sprintf("lda #$%02X", 0x50+block), upper.Offsets[13].Code)
+			}
 
-				verifyBankedOutput(t, format, opts, cart, app)
-			})
-		}
+			verifyBankedOutput(t, format, opts, cart, app)
+		})
 	}
 }
 

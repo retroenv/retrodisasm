@@ -31,37 +31,69 @@ type loopPaths struct {
 }
 
 func (ex *mappingExplorer) loopBranchPath(loc, next flowLocation, regs registers, branch flowInstruction) branchPath {
-	physical, mapped := ex.views.Mapping(loc.state).Physical(loc.pc)
+	origin, mapped := ex.loopOriginOf(loc)
 	if !mapped {
 		return unknownLoopPath
 	}
-	origin := loopOrigin{
+	paths := ex.originLoopPaths(origin)
+	if paths == nil {
+		return unknownLoopPath
+	}
+
+	target := branch.branchTarget(next.pc)
+	index := ex.loopPointerIndex(loc, target, regs)
+
+	return paths.base + branchPath(paths.indexKey(index))*2
+}
+
+// loopOriginOf returns the loop origin of the instruction at the location.
+// The boolean is false when the location has no physical ROM offset.
+func (ex *mappingExplorer) loopOriginOf(loc flowLocation) (loopOrigin, bool) {
+	physical, mapped := ex.views.Mapping(loc.state).Physical(loc.pc)
+	if !mapped {
+		return loopOrigin{}, false
+	}
+
+	return loopOrigin{
 		context:     loc.context,
 		physical:    physical,
 		pc:          loc.pc,
 		speculative: loc.speculative,
+	}, true
+}
+
+// originLoopPaths returns the index paths of a loop origin. It allocates a
+// path span for a new origin. It returns nil when no path IDs remain.
+func (ex *mappingExplorer) originLoopPaths(origin loopOrigin) *loopPaths {
+	if paths := ex.loopPaths[origin]; paths != nil {
+		return paths
 	}
-	paths := ex.loopPaths[origin]
-	if paths == nil {
-		base := ex.nextLoopPath + loopPathSpan
-		if base < ex.nextLoopPath || base > ^branchPath(0)-(loopPathSpan-1) {
-			return unknownLoopPath
-		}
-		if ex.loopPaths == nil {
-			ex.loopPaths = make(map[loopOrigin]*loopPaths)
-		}
-
-		ex.nextLoopPath = base
-		paths = &loopPaths{
-			base: base,
-		}
-		ex.loopPaths[origin] = paths
+	base, ok := ex.allocateLoopPaths()
+	if !ok {
+		return nil
+	}
+	if ex.loopPaths == nil {
+		ex.loopPaths = make(map[loopOrigin]*loopPaths)
 	}
 
-	target := next.pc + uint16(int16(int8(branch.operand)))
-	index := ex.loopPointerIndex(loc, target, regs)
+	paths := &loopPaths{
+		base: base,
+	}
+	ex.loopPaths[origin] = paths
 
-	return paths.base + branchPath(paths.indexKey(index))*2
+	return paths
+}
+
+// allocateLoopPaths reserves a span of loopPathSpan path IDs. It returns
+// false when the span would overflow the path ID range.
+func (ex *mappingExplorer) allocateLoopPaths() (branchPath, bool) {
+	base := ex.nextLoopPath + loopPathSpan
+	if base < ex.nextLoopPath || base > ^branchPath(0)-(loopPathSpan-1) {
+		return 0, false
+	}
+	ex.nextLoopPath = base
+
+	return base, true
 }
 
 func (ex *mappingExplorer) loopPointerIndex(loc flowLocation, target uint16, regs registers) knownByte {

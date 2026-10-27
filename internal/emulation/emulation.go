@@ -5,6 +5,7 @@
 package emulation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -33,16 +34,38 @@ const (
 	// menuFrames is the number of frames at the start of a run in which the
 	// menu scripts press Start. Most games pause on Start after the menus.
 	menuFrames = 20 * 60
+	// firstInputFrame is the first frame with input, after one second.
+	firstInputFrame = 60
+	// startInterval is the number of frames between Start presses.
+	startInterval = 120
+	// buttonFrames is the number of frames between button changes of the
+	// scripts that do not use random values.
+	buttonFrames = 30
+	// randomButtonFrames is the number of frames between random button
+	// changes.
+	randomButtonFrames = 6
 )
 
 // inputScripts are the controller inputs of the runs. Each script reaches
 // code that the other scripts do not reach, for example other menu entries,
 // game modes, or levels.
 var inputScripts = []func(frames uint64) []nes.InputEvent{
-	inputScript,
-	menuInputScript,
+	buttonInputScript(false),
+	buttonInputScript(true),
 	randomInputScript(false),
 	randomInputScript(true),
+}
+
+// gameButtons are the buttons of the scripts that do not use random values.
+var gameButtons = []controller.Button{
+	controller.Right,
+	controller.Right | controller.A,
+	controller.A,
+	controller.Left | controller.B,
+	controller.Down,
+	controller.Up | controller.A,
+	controller.Right | controller.B,
+	0,
 }
 
 // Options bounds an emulator run.
@@ -107,21 +130,74 @@ type prgMapper interface {
 	PRGROMOffset(address uint16) (int, bool)
 }
 
-// recorder collects the executed locations in the pre-execution hook.
-type recorder struct {
-	prg     prgMapper
-	rom     []byte
-	mapping mapper.Mapping
-	valid   bool // the mapping is set
-	next    uint16
-	direct  bool // the previous instruction is a direct transfer in its window
-	recheck bool // the previous instruction can change the mapping
-
+// executed holds the executed locations of one or more runs.
+type executed struct {
 	starts       set.Set[Location]
 	code         set.Set[int]
 	views        set.Set[mapper.InstructionLocation]
 	operands     set.Set[int]
 	operandViews set.Set[mapper.InstructionLocation]
+}
+
+// recorder collects the executed locations in the pre-execution hook.
+type recorder struct {
+	executed
+
+	prg prgMapper
+	rom []byte
+
+	mapping mapper.Mapping
+	valid   bool // the mapping is set
+
+	next    uint16
+	direct  bool // the previous instruction is a direct transfer in its window
+	recheck bool // the previous instruction can change the mapping
+}
+
+func newExecuted() executed {
+	return executed{
+		starts:       set.New[Location](),
+		code:         set.New[int](),
+		views:        set.New[mapper.InstructionLocation](),
+		operands:     set.New[int](),
+		operandViews: set.New[mapper.InstructionLocation](),
+	}
+}
+
+// add adds the locations of a result.
+func (ex executed) add(result Result) {
+	for _, start := range result.Starts {
+		ex.starts.Add(start)
+	}
+
+	for _, offset := range result.Code {
+		ex.code.Add(offset)
+	}
+
+	for _, view := range result.Views {
+		ex.views.Add(view)
+	}
+
+	for _, offset := range result.Operands {
+		ex.operands.Add(offset)
+	}
+
+	for _, view := range result.OperandViews {
+		ex.operandViews.Add(view)
+	}
+}
+
+// result returns the sorted locations. Operands that a run also executed as
+// opcodes are not part of the result.
+func (ex executed) result(frames uint64) Result {
+	return Result{
+		Starts:       set.SortedFunc(ex.starts, compareLocations),
+		Code:         set.Sorted(ex.code),
+		Views:        set.SortedFunc(ex.views, mapper.InstructionLocation.Compare),
+		Operands:     withoutCode(ex.operands, ex.code, cmp.Compare[int]),
+		OperandViews: withoutCode(ex.operandViews, ex.views, mapper.InstructionLocation.Compare),
+		Frames:       frames,
+	}
 }
 
 // hook records the instruction at the program counter. An emulator error
@@ -229,12 +305,8 @@ func runScript(ctx context.Context, cart *cartridge.Cartridge, opts Options,
 
 func run(ctx context.Context, cart *cartridge.Cartridge, opts Options, inputs []nes.InputEvent) (Result, error) {
 	rec := &recorder{
-		rom:          cart.PRG,
-		starts:       set.New[Location](),
-		code:         set.New[int](),
-		views:        set.New[mapper.InstructionLocation](),
-		operands:     set.New[int](),
-		operandViews: set.New[mapper.InstructionLocation](),
+		executed: newExecuted(),
+		rom:      cart.PRG,
 	}
 	// The emulator can write to the cartridge memory, for example to CHR RAM.
 	// It runs on a copy, so that the output keeps the ROM data.
@@ -268,14 +340,7 @@ func run(ctx context.Context, cart *cartridge.Cartridge, opts Options, inputs []
 		return Result{}, fmt.Errorf("running emulator: %s", outcome.Error)
 	}
 
-	return Result{
-		Starts:       set.SortedFunc(rec.starts, compareLocations),
-		Code:         set.Sorted(rec.code),
-		Views:        set.SortedFunc(rec.views, mapper.InstructionLocation.Compare),
-		Operands:     operandsWithoutCode(rec.operands, rec.code),
-		OperandViews: operandViewsWithoutCode(rec.operandViews, rec.views),
-		Frames:       outcome.CompletedFrames,
-	}, nil
+	return rec.result(outcome.CompletedFrames), nil
 }
 
 // isTransfer reports whether the instruction can continue at another address
@@ -313,53 +378,26 @@ func instructionSize(addressing cpu6502.AddressingMode) int {
 	}
 }
 
-// gameButtons are the buttons of the scripts that do not use random values.
-var gameButtons = []controller.Button{
-	controller.Right,
-	controller.Right | controller.A,
-	controller.A,
-	controller.Left | controller.B,
-	controller.Down,
-	controller.Up | controller.A,
-	controller.Right | controller.B,
-	0,
-}
-
-// inputScript returns an input that presses Start for a few frames every two
-// seconds. In between, the other buttons change every half second.
-func inputScript(frames uint64) []nes.InputEvent {
-	var events []nes.InputEvent
-	for frame := uint64(60); frame+startFrames < frames; frame += 30 {
-		if frame%120 == 0 {
-			events = append(events, press(frame, controller.Start)...)
-			continue
+// buttonInputScript returns an input that presses Start for a few frames
+// every two seconds. With menuOnly, the input presses Start only in the menus
+// at the start of a run, so that the game does not pause later. In between,
+// the other buttons change every half second.
+func buttonInputScript(menuOnly bool) func(frames uint64) []nes.InputEvent {
+	return func(frames uint64) []nes.InputEvent {
+		var events []nes.InputEvent
+		for frame := uint64(firstInputFrame); frame+startFrames < frames; frame += buttonFrames {
+			if (!menuOnly || frame < menuFrames) && frame%startInterval == 0 {
+				events = append(events, press(frame, controller.Start)...)
+				continue
+			}
+			events = append(events, nes.InputEvent{
+				Frame:   frame,
+				Buttons: gameButtons[(frame/buttonFrames)%uint64(len(gameButtons))],
+			})
 		}
-		events = append(events, nes.InputEvent{
-			Frame:   frame,
-			Buttons: gameButtons[(frame/30)%uint64(len(gameButtons))],
-		})
+
+		return events
 	}
-
-	return events
-}
-
-// menuInputScript returns an input that presses Start only in the menus at
-// the start of a run, so that the game does not pause later. In between, and
-// after the menus, the other buttons change every half second.
-func menuInputScript(frames uint64) []nes.InputEvent {
-	var events []nes.InputEvent
-	for frame := uint64(60); frame+startFrames < frames; frame += 30 {
-		if frame < menuFrames && frame%120 == 0 {
-			events = append(events, press(frame, controller.Start)...)
-			continue
-		}
-		events = append(events, nes.InputEvent{
-			Frame:   frame,
-			Buttons: gameButtons[(frame/30)%uint64(len(gameButtons))],
-		})
-	}
-
-	return events
 }
 
 // randomInputScript returns an input that presses Start in the menus and
@@ -371,9 +409,9 @@ func randomInputScript(menuSelection bool) func(frames uint64) []nes.InputEvent 
 	return func(frames uint64) []nes.InputEvent {
 		rng := rand.New(rand.NewPCG(1, 2))
 		var events []nes.InputEvent
-		for frame := uint64(60); frame+startFrames < frames; frame += 6 {
+		for frame := uint64(firstInputFrame); frame+startFrames < frames; frame += randomButtonFrames {
 			switch {
-			case frame < menuFrames && frame%120 == 0:
+			case frame < menuFrames && frame%startInterval == 0:
 				events = append(events, press(frame, controller.Start)...)
 
 			case menuSelection && frame < menuFrames && frame%240 == 90:
@@ -419,58 +457,28 @@ func press(frame uint64, button controller.Button) []nes.InputEvent {
 
 // mergeResults returns the code of all results.
 func mergeResults(results []Result) Result {
-	starts := set.New[Location]()
-	code := set.New[int]()
-	views := set.New[mapper.InstructionLocation]()
-	operands := set.New[int]()
-	operandViews := set.New[mapper.InstructionLocation]()
+	merged := newExecuted()
 	var frames uint64
 	for _, result := range results {
-		for _, start := range result.Starts {
-			starts.Add(start)
-		}
-
-		for _, offset := range result.Code {
-			code.Add(offset)
-		}
-
-		for _, view := range result.Views {
-			views.Add(view)
-		}
-
-		for _, offset := range result.Operands {
-			operands.Add(offset)
-		}
-
-		for _, view := range result.OperandViews {
-			operandViews.Add(view)
-		}
-
+		merged.add(result)
 		frames = max(frames, result.Frames)
 	}
 
-	return Result{
-		Starts:       set.SortedFunc(starts, compareLocations),
-		Code:         set.Sorted(code),
-		Views:        set.SortedFunc(views, mapper.InstructionLocation.Compare),
-		Operands:     operandsWithoutCode(operands, code),
-		OperandViews: operandViewsWithoutCode(operandViews, views),
-		Frames:       frames,
-	}
+	return merged.result(frames)
 }
 
-// operandsWithoutCode returns the sorted operand offsets that are no opcode
-// offsets. A program can execute an operand byte as an opcode, for example
+// withoutCode returns the sorted operand locations that are no opcode
+// locations. A program can execute an operand byte as an opcode, for example
 // after a branch into an instruction.
-func operandsWithoutCode(operands, code set.Set[int]) []int {
-	var result []int
-	for offset := range operands {
-		if !code.Contains(offset) {
-			result = append(result, offset)
+func withoutCode[T comparable](operands, code set.Set[T], compare func(a, b T) int) []T {
+	var result []T
+	for operand := range operands {
+		if !code.Contains(operand) {
+			result = append(result, operand)
 		}
 	}
 
-	slices.Sort(result)
+	slices.SortFunc(result, compare)
 
 	return result
 }

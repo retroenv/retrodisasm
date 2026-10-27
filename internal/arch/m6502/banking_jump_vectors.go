@@ -16,10 +16,8 @@ func (ex *mappingExplorer) followAdjacentJumpVectors(loc, next flowLocation, reg
 	if loc.speculative || jump.op.Addressing != cpu6502.IndirectAddressing {
 		return
 	}
-	highAddress := jump.operand&0xff00 | uint16(byte(jump.operand+1))
-	lowRAM, lowAccess := memoryRAM(ex.mem, loc.state, jump.operand)
-	highRAM, highAccess := memoryRAM(ex.mem, loc.state, highAddress)
-	if lowAccess != mapper.RAMRead|mapper.RAMWrite || highAccess != mapper.RAMRead|mapper.RAMWrite {
+	lowRAM, highRAM, writable := indirectRAMPointer(ex.mem, loc.state, jump.operand)
+	if !writable {
 		return
 	}
 	vectors := ex.adjacentJumpVectors(loc.state, next.pc)
@@ -27,7 +25,7 @@ func (ex *mappingExplorer) followAdjacentJumpVectors(loc, next flowLocation, reg
 		return
 	}
 	low := regs.readMemory(ex.mem, loc.state, jump.operand)
-	high := regs.readMemory(ex.mem, loc.state, highAddress)
+	high := regs.readMemory(ex.mem, loc.state, samePageNext(jump.operand))
 	for index, vector := range vectors {
 		target := vector.address
 		if !sameModuleBank(ex.mem, loc.state, loc.pc, vector.target) ||
@@ -52,21 +50,35 @@ func (ex *mappingExplorer) followAdjacentJumpVectors(loc, next flowLocation, reg
 
 func (ex *mappingExplorer) adjacentJumpVectors(state mapper.Snapshot, start uint16) []jumpVector {
 	var vectors []jumpVector
-	for pc := start; int(pc) < int(start)+0x100 && pc/windowSize == start/windowSize; pc += 3 {
-		ins, valid := readFlowInstruction(ex.mem, state, pc)
-		if !valid || ins.op.Instruction.Name != cpu6502.JmpName ||
-			ins.op.Addressing != cpu6502.AbsoluteAddressing || !ex.isExecutable(ins.operand) ||
-			!ex.plausibleCode(state, ins.operand) {
-
+	for pc := start; int(pc) < int(start)+moduleVectorBytes && pc/windowSize == start/windowSize; pc += 3 {
+		vector, valid := readJumpStub(ex.mem, state, pc)
+		if !valid || !ex.isExecutable(vector.target) || !ex.plausibleCode(state, vector.target) {
 			break
 		}
-		vectors = append(vectors, jumpVector{
-			address: pc,
-			target:  ins.operand,
-		})
+		vectors = append(vectors, vector)
 	}
 
 	return vectors
+}
+
+// readJumpStub reads a JMP instruction with an absolute target at pc.
+func readJumpStub(mem *mapper.Mapper, state mapper.Snapshot, pc uint16) (jumpVector, bool) {
+	ins, valid := readFlowInstruction(mem, state, pc)
+	vector := jumpVector{
+		address: pc,
+		target:  ins.operand,
+	}
+
+	return vector, valid && ins.op.Instruction.Name == cpu6502.JmpName && ins.op.Addressing == cpu6502.AbsoluteAddressing
+}
+
+// indirectRAMPointer resolves the two pointer bytes that an indirect JMP
+// reads. Both bytes must be readable and writable CPU RAM.
+func indirectRAMPointer(mem *mapper.Mapper, state mapper.Snapshot, pointer uint16) (uint16, uint16, bool) {
+	low, lowAccess := memoryRAM(mem, state, pointer)
+	high, highAccess := memoryRAM(mem, state, samePageNext(pointer))
+
+	return low, high, lowAccess == mapper.RAMRead|mapper.RAMWrite && highAccess == mapper.RAMRead|mapper.RAMWrite
 }
 
 // sameModuleBank requires the dispatcher and handler to share bank selectors.

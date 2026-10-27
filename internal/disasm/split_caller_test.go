@@ -4,10 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/retroenv/retrodisasm/internal/assembler"
-	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
-	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
 
@@ -104,10 +101,7 @@ func TestCallerSplitJumpTableRejectsChangedSources(t *testing.T) {
 
 func assertCallerSplitTable(t *testing.T, caller, helper []byte, want bool) {
 	t.Helper()
-	cart := &cartridge.Cartridge{
-		Mapper: 9,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(mmc2Mapper)
 	code := append([]byte{0xa6, 0, 0xa4, 1}, caller...)
 	code = append(code, 0x20, 0x80, 0xe1, 0xa9, 0x80, 0x40)
 	copy(cart.PRG[0xe000:], code)
@@ -117,7 +111,7 @@ func assertCallerSplitTable(t *testing.T, caller, helper []byte, want bool) {
 		copy(cart.PRG[0xe300+i*16:], []byte{0xa9, byte(i), 0x60})
 	}
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis := newNESTestProgram(t, cart)
 	app, err := dis.analyzeMappings(t.Context())
 	assert.NoError(t, err)
 	bank := app.PRG[7]

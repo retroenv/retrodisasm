@@ -40,11 +40,7 @@ func (ar *Arch6502) allowInferredOpcode(address, from uint16) bool {
 	if ins == nil || !ins.Unofficial && ins.Name != cpu6502.KilName {
 		return true
 	}
-	if ar.mapper.OffsetInfo(address).CodeHint == program.CodeOffset {
-		return true
-	}
-	checker, known := ar.dis.(codeEvidence)
-	if known && (checker.IsExecutedOpcode(address) || checker.IsExploredOpcode(address)) {
+	if ar.mapper.OffsetInfo(address).CodeHint == program.CodeOffset || ar.isEvidencedOpcode(address) {
 		return true
 	}
 	source := ar.mapper.OffsetInfo(from)
@@ -55,8 +51,7 @@ func (ar *Arch6502) allowInferredOpcode(address, from uint16) bool {
 		return true
 	}
 
-	return source.CodeHint == program.CodeOffset ||
-		known && (checker.IsExecutedOpcode(from) || checker.IsExploredOpcode(from))
+	return source.CodeHint == program.CodeOffset || ar.isEvidencedOpcode(from)
 }
 
 // directTransferInMappedBank excludes proof across a possible bank change.
@@ -94,17 +89,9 @@ func (ar *Arch6502) recordCallbackUse(address uint16, jump *offset.DisasmOffset)
 		}
 	}
 
-	pointerAddress := binary.LittleEndian.Uint16(jump.Data[1:])
-	low, lowRAM := ar.callbackRAMAddress(pointerAddress)
-	high, highRAM := ar.callbackRAMAddress(pointerAddress&0xff00 | uint16(byte(pointerAddress+1)))
-	if !lowRAM || !highRAM || low == high {
-		return
+	if pointer, ok := ar.jumpPointerRAM(binary.LittleEndian.Uint16(jump.Data[1:])); ok {
+		ar.useCallbackPointer(pointer)
 	}
-	pointer := callbackPointer{
-		low:  low,
-		high: high,
-	}
-	ar.useCallbackPointer(pointer)
 }
 
 func (ar *Arch6502) useCallbackPointer(pointer callbackPointer) {
@@ -132,12 +119,11 @@ func (ar *Arch6502) recordCallbackAssignment(address uint16, store *offset.Disas
 	ar.recordCallbackTableAssignment(address, store)
 	ar.recordParallelCallbackAssignment(address, store)
 	for _, firstStoreSize := range []int{2, 3} {
-		prefix := 4 + firstStoreSize
-		if int(address) < int(max(ar.codeBaseAddress, store.Context))+prefix {
+		_, code, ok := ar.precedingInstructions(address, store.Context, []int{2, firstStoreSize, 2},
+			sequenceNoCodeAsData)
+		if !ok {
 			continue
 		}
-		previous := address - uint16(prefix)
-		code := ar.callbackAssignmentBytes(previous, firstStoreSize)
 		code = append(code, store.Data...)
 		first, value1, rest, ok := literalStore(code)
 		if !ok {
@@ -151,34 +137,45 @@ func (ar *Arch6502) recordCallbackAssignment(address uint16, store *offset.Disas
 	}
 }
 
+// addLiteralCallbackPair records the stored word for both byte orders.
 func (ar *Arch6502) addLiteralCallbackPair(first, second uint16, value1, value2 byte, from uint16) {
-	low, lowRAM := ar.callbackRAMAddress(first)
-	high, highRAM := ar.callbackRAMAddress(second)
-	if !lowRAM || !highRAM || low == high {
+	pointer, ok := ar.callbackRAMPointer(first, second)
+	if !ok {
 		return
 	}
-	ar.addCallbackStore(callbackPointer{
-		low:  low,
-		high: high,
-	}, uint16(value1)|uint16(value2)<<8, from)
-	ar.addCallbackStore(callbackPointer{
-		low:  high,
-		high: low,
-	}, uint16(value2)|uint16(value1)<<8, from)
+	ar.addCallbackStore(pointer, uint16(value1)|uint16(value2)<<8, from)
+	ar.addCallbackStore(pointer.reversed(), uint16(value2)|uint16(value1)<<8, from)
 }
 
-func (ar *Arch6502) callbackAssignmentBytes(address uint16, storeSize int) []byte {
+// precedingInstructions reads complete decoded instructions that end at end.
+// sizes holds the size of each instruction in program order. The result is
+// the start address and the instruction bytes.
+func (ar *Arch6502) precedingInstructions(end, context uint16, sizes []int, rules sequenceRule) (uint16, []byte, bool) {
+	total := 0
+	for _, size := range sizes {
+		total += size
+	}
+
+	if int(end) < int(max(ar.codeBaseAddress, context))+total {
+		return 0, nil, false
+	}
+
+	start := end - uint16(total)
+	address := start
 	var code []byte
-	for _, size := range []int{2, storeSize, 2} {
+	for _, size := range sizes {
 		info := ar.mapper.OffsetInfo(address)
-		if info == nil || info.Opcode == nil || len(info.Data) != size || info.IsType(program.CodeAsData) {
-			return nil
+		if info == nil || info.Opcode == nil || len(info.Data) != size ||
+			rules&sequenceSameContext != 0 && info.Context != context ||
+			rules&sequenceNoCodeAsData != 0 && info.IsType(program.CodeAsData) {
+
+			return 0, nil, false
 		}
 		code = append(code, info.Data...)
 		address += uint16(size)
 	}
 
-	return code
+	return start, code, true
 }
 
 func (ar *Arch6502) callbackRAMAddress(address uint16) (uint16, bool) {
@@ -192,6 +189,23 @@ func (ar *Arch6502) callbackRAMAddress(address uint16) (uint16, bool) {
 	physical, access := mem.RAM(mem.Snapshot(), address)
 
 	return physical, access == mapper.RAMRead|mapper.RAMWrite
+}
+
+// callbackRAMPointer resolves two pointer bytes to separate writable RAM bytes.
+func (ar *Arch6502) callbackRAMPointer(low, high uint16) (callbackPointer, bool) {
+	lowRAM, lowOK := ar.callbackRAMAddress(low)
+	highRAM, highOK := ar.callbackRAMAddress(high)
+	pointer := callbackPointer{
+		low:  lowRAM,
+		high: highRAM,
+	}
+
+	return pointer, lowOK && highOK && lowRAM != highRAM
+}
+
+// jumpPointerRAM resolves the two pointer bytes that an indirect JMP reads.
+func (ar *Arch6502) jumpPointerRAM(pointer uint16) (callbackPointer, bool) {
+	return ar.callbackRAMPointer(pointer, samePageNext(pointer))
 }
 
 func (ar *Arch6502) addCallbackStore(pointer callbackPointer, address, from uint16) {
@@ -227,6 +241,16 @@ func (ar *Arch6502) queueCallbackTarget(pointer callbackPointer, target callback
 	ar.dis.AddInferredAddressToParse(target.address, target.from)
 }
 
+// sequenceRule selects the checks for each instruction of a fixed sequence.
+type sequenceRule uint8
+
+const (
+	// sequenceSameContext requires the code context of the sequence end.
+	sequenceSameContext sequenceRule = 1 << iota
+	// sequenceNoCodeAsData rejects instructions that are output as data.
+	sequenceNoCodeAsData
+)
+
 type callbackRAM interface {
 	RAM(state mapper.Snapshot, address uint16) (uint16, mapper.RAMAccess)
 	Snapshot() mapper.Snapshot
@@ -242,6 +266,14 @@ type callbackTarget struct {
 	address, from uint16
 }
 
+// reversed returns the pointer with its two bytes swapped.
+func (ptr callbackPointer) reversed() callbackPointer {
+	return callbackPointer{
+		low:  ptr.high,
+		high: ptr.low,
+	}
+}
+
 // literalStore returns one immediate load and its matching direct store.
 // Indexed stores and loads from memory do not supply a literal address byte.
 func literalStore(code []byte) (address uint16, value byte, remaining []byte, ok bool) {
@@ -250,37 +282,27 @@ func literalStore(code []byte) (address uint16, value byte, remaining []byte, ok
 	}
 	var store byte
 	switch code[0] {
-	case 0xa9:
-		store = 0x85
-	case 0xa2:
-		store = 0x86
-	case 0xa0:
-		store = 0x84
+	case opcodeLdaImmediate:
+		store = opcodeStaZeroPage
+	case opcodeLdxImmediate:
+		store = opcodeStxZeroPage
+	case opcodeLdyImmediate:
+		store = opcodeStyZeroPage
 	default:
 		return 0, 0, nil, false
 	}
 
-	address = uint16(code[3])
-	size := 4
-	switch code[2] {
-	case store:
-	case store + 8:
-		if len(code) < 5 {
-			return 0, 0, nil, false
-		}
-		address |= uint16(code[4]) << 8
-		size++
-
-	default:
+	address, size, ok := directStore(code, 2, store)
+	if !ok {
 		return 0, 0, nil, false
 	}
-
 	return address, code[1], code[size:], true
 }
 
 func literalStoreOpcode(opcode byte) bool {
 	switch opcode {
-	case 0x85, 0x86, 0x84, 0x8d, 0x8e, 0x8c:
+	case opcodeStaZeroPage, opcodeStxZeroPage, opcodeStyZeroPage,
+		opcodeStaAbsolute, opcodeStxAbsolute, opcodeStyAbsolute:
 		return true
 	}
 

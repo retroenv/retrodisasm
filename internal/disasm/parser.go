@@ -90,10 +90,20 @@ func (dis *Disasm) DeleteFunctionReturnToParse(address uint16) {
 	dis.functionReturnsToParseAdded.Remove(address)
 }
 
-// IsExploredOpcode reports code reached in this physical bank and CPU address.
-// Guessed paths supply evidence only during speculative analysis.
+// IsExploredOpcode reports whether the mapping exploration decoded an
+// instruction at the address in the mapped bank. Guessed paths supply
+// evidence only during speculative analysis.
 func (dis *Disasm) IsExploredOpcode(address uint16) bool {
-	return dis.isExplored(address)
+	if dis.unreachableAddresses.Contains(address) {
+		return false
+	}
+	physical, ok := dis.mapper.Resolve(address)
+	code := dis.explored
+	if !dis.speculativeFlow && dis.knownExplored != nil {
+		code = dis.knownExplored
+	}
+
+	return ok && code.Contains(codeKey(physical, address))
 }
 
 // IsProtectedOperand keeps instruction operands out of both the parse queue
@@ -152,7 +162,7 @@ func (dis *Disasm) followsExploredFlow(address, from uint16, current instruction
 	}
 	if !dis.hasExploredFlow(from) {
 		info := dis.mapper.OffsetInfo(address)
-		if !current.IsCall() || dis.isExplored(address) || dis.IsExecutedOpcode(address) ||
+		if !current.IsCall() || dis.IsExploredOpcode(address) || dis.IsExecutedOpcode(address) ||
 			info.CodeHint == program.CodeOffset {
 
 			return true
@@ -164,7 +174,7 @@ func (dis *Disasm) followsExploredFlow(address, from uint16, current instruction
 
 		return false
 	}
-	if dis.isExplored(address) {
+	if dis.IsExploredOpcode(address) {
 		return true
 	}
 	return dis.followConditionalTarget(address, from, current)
@@ -207,14 +217,14 @@ func (dis *Disasm) addExplorationEntry(address, from uint16, table bool) {
 	if dis.historicalFlow || dis.explored == nil || address < dis.codeBaseAddress || address >= dis.arch.LastCodeAddress() {
 		return
 	}
-	if dis.isExplored(address) || !table && dis.hasExploredFlow(from) {
+	if dis.IsExploredOpcode(address) || !table && dis.hasExploredFlow(from) {
 		return
 	}
 	dis.explorationEntries.Add(explorationEntry{
 		address:     address,
 		from:        from,
 		table:       table,
-		speculative: dis.speculativeFlow || !table && !dis.isExplored(from) && dis.needsInferredTarget(address, from),
+		speculative: dis.speculativeFlow || !table && !dis.IsExploredOpcode(from) && dis.needsInferredTarget(address, from),
 	})
 }
 
@@ -222,22 +232,7 @@ func (dis *Disasm) addExplorationEntry(address, from uint16, table bool) {
 // A marker still supplies a boundary for operand protection.
 func (dis *Disasm) hasExploredFlow(address uint16) bool {
 	physical, mapped := dis.mapper.Resolve(address)
-	return mapped && dis.isExplored(address) && !dis.entryOnly.Contains(codeKey(physical, address))
-}
-
-// isExplored reports whether the mapping exploration decoded an instruction
-// at the address in the mapped bank.
-func (dis *Disasm) isExplored(address uint16) bool {
-	if dis.unreachableAddresses.Contains(address) {
-		return false
-	}
-	physical, ok := dis.mapper.Resolve(address)
-	code := dis.explored
-	if !dis.speculativeFlow && dis.knownExplored != nil {
-		code = dis.knownExplored
-	}
-
-	return ok && code.Contains(codeKey(physical, address))
+	return mapped && dis.IsExploredOpcode(address) && !dis.entryOnly.Contains(codeKey(physical, address))
 }
 
 // unexploredEntries returns the recorded destinations, without destinations
@@ -519,7 +514,7 @@ func (dis *Disasm) promoteInferredEntry() bool {
 		if source == nil || source.Code == "" || source.IsType(program.CodeAsData) {
 			continue
 		}
-		if validator, ok := dis.arch.(inferredEntryValidator); ok && !validator.AllowInferredEntry(entry.address, entry.from) {
+		if dis.needsInferredTarget(entry.address, entry.from) {
 			continue
 		}
 		dis.protectParsedOperands()

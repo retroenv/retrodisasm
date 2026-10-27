@@ -5,10 +5,10 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
+// loopCursor identifies a known ROM read position of one loop origin.
 type loopCursor struct {
 	origin   loopOrigin
 	position int
-	register valueSource
 }
 
 // inlineLoopPath keeps known ROM read positions separate in a return-address
@@ -22,62 +22,38 @@ func (ex *mappingExplorer) inlineLoopPath(loc, next flowLocation, regs registers
 		return next.path
 	}
 
-	return ex.cursorLoopPath(loc, cursor, noEntry, next.path)
+	return ex.cursorLoopPath(loc, cursor, next.path)
 }
 
-func (ex *mappingExplorer) cursorLoopPath(loc flowLocation, position int, register valueSource,
-	fallback branchPath) branchPath {
-
-	physical, mapped := ex.views.Mapping(loc.state).Physical(loc.pc)
+func (ex *mappingExplorer) cursorLoopPath(loc flowLocation, position int, fallback branchPath) branchPath {
+	origin, mapped := ex.loopOriginOf(loc)
 	if !mapped {
 		return fallback
 	}
 	key := loopCursor{
-		origin: loopOrigin{
-			context:     loc.context,
-			physical:    physical,
-			pc:          loc.pc,
-			speculative: loc.speculative,
-		},
+		origin:   origin,
 		position: position,
-		register: register,
-	}
-	if register != noEntry {
-		return ex.counterIndexPath(key.origin, byte(position), fallback)
 	}
 	if path, exists := ex.loopCursorPaths[key]; exists {
 		return path
 	}
-	base := ex.nextLoopPath + loopPathSpan
-	if base < ex.nextLoopPath || base > ^branchPath(0)-(loopPathSpan-1) {
+	base, ok := ex.allocateLoopPaths()
+	if !ok {
 		return fallback
 	}
 	if ex.loopCursorPaths == nil {
 		ex.loopCursorPaths = make(map[loopCursor]branchPath)
 	}
 
-	ex.nextLoopPath = base
 	ex.loopCursorPaths[key] = base
 
 	return ex.localLoopPath(base, loc.context)
 }
 
 func (ex *mappingExplorer) counterIndexPath(origin loopOrigin, value byte, fallback branchPath) branchPath {
-	paths := ex.loopPaths[origin]
+	paths := ex.originLoopPaths(origin)
 	if paths == nil {
-		base := ex.nextLoopPath + loopPathSpan
-		if base < ex.nextLoopPath || base > ^branchPath(0)-(loopPathSpan-1) {
-			return fallback
-		}
-		if ex.loopPaths == nil {
-			ex.loopPaths = make(map[loopOrigin]*loopPaths)
-		}
-
-		ex.nextLoopPath = base
-		paths = &loopPaths{
-			base: base,
-		}
-		ex.loopPaths[origin] = paths
+		return fallback
 	}
 
 	path := paths.base + (branchPath(value)+1)*2
@@ -106,16 +82,11 @@ func (ex *mappingExplorer) counterLoopPath(loc, next flowLocation, regs register
 		return next.path
 	}
 	var value knownByte
-	var register valueSource
 	switch step.op.Instruction.Name {
 	case cpu6502.InxName, cpu6502.DexName:
 		value = regs.x
-		register = entryX
-
 	case cpu6502.InyName, cpu6502.DeyName:
 		value = regs.y
-		register = entryY
-
 	default:
 		return next.path
 	}
@@ -123,8 +94,12 @@ func (ex *mappingExplorer) counterLoopPath(loc, next flowLocation, regs register
 	if !value.known() || !ex.counterRAMLoop(loc, next.pc) {
 		return next.path
 	}
+	origin, mapped := ex.loopOriginOf(loc)
+	if !mapped {
+		return next.path
+	}
 
-	return ex.cursorLoopPath(loc, int(value.value), register, next.path)
+	return ex.counterIndexPath(origin, value.value, next.path)
 }
 
 func (ex *mappingExplorer) counterLoopStep(loc flowLocation) (flowInstruction, bool) {

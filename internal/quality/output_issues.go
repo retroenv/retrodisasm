@@ -15,6 +15,7 @@ import (
 // OutputForm identifies the output at an executed start that is not decoded.
 type OutputForm string
 
+// Output forms at executed starts that are not decoded.
 const (
 	OutputMissingView OutputForm = "no-output-view"
 	OutputEmpty       OutputForm = "no-output-record"
@@ -43,7 +44,7 @@ type OutputIssue struct {
 }
 
 func (c Coverage) writeOutputIssues(w io.Writer) error {
-	for _, issue := range c.OutputIssues[:min(len(c.OutputIssues), maxExamples)] {
+	for _, issue := range firstExamples(c.OutputIssues) {
 		address := ""
 		if issue.ExecutedView {
 			address = fmt.Sprintf(" CPU $%04X", issue.Address)
@@ -117,7 +118,11 @@ func requestedOutputIssues(coverage *Coverage) set.Set[outputIssueKey] {
 	for _, locations := range [][]int{coverage.Raw, coverage.Missing} {
 		for _, physical := range locations {
 			if !viewLocations.Contains(physical) {
-				requests.Add(outputIssueKey{location: mapper.InstructionLocation{ROMOffset: physical}})
+				requests.Add(outputIssueKey{
+					location: mapper.InstructionLocation{
+						ROMOffset: physical,
+					},
+				})
 			}
 		}
 	}
@@ -184,7 +189,7 @@ func recordOutputForm(info program.Offset, interior bool) OutputForm {
 	case info.IsType(program.FunctionReference | program.JumpTable):
 		return OutputTable
 
-	case info.IsType(program.CodeOffset | program.CodeAsData):
+	case info.IsType(tracedCode):
 		if interior {
 			return OutputOperand
 		}
@@ -196,19 +201,10 @@ func recordOutputForm(info program.Offset, interior bool) OutputForm {
 }
 
 func compareOutputIssues(first, second OutputIssue) int {
-	if order := cmp.Or(cmp.Compare(first.ROMOffset, second.ROMOffset), cmp.Compare(first.Address, second.Address)); order != 0 {
-		return order
-	}
-	if first.ExecutedView != second.ExecutedView {
-		if first.ExecutedView {
-			return 1
-		}
-		return -1
-	}
-
-	return cmp.Or(cmp.Compare(first.Form, second.Form), cmp.Compare(first.OwnerROMOffset, second.OwnerROMOffset),
-		cmp.Compare(first.OwnerAddress, second.OwnerAddress), cmp.Compare(first.OwnerSize, second.OwnerSize),
-		slices.Compare(first.Bytes, second.Bytes))
+	return cmp.Or(cmp.Compare(first.ROMOffset, second.ROMOffset), cmp.Compare(first.Address, second.Address),
+		compareBool(first.ExecutedView, second.ExecutedView), cmp.Compare(first.Form, second.Form),
+		cmp.Compare(first.OwnerROMOffset, second.OwnerROMOffset), cmp.Compare(first.OwnerAddress, second.OwnerAddress),
+		cmp.Compare(first.OwnerSize, second.OwnerSize), slices.Compare(first.Bytes, second.Bytes))
 }
 
 func lossOutputDetails(issues []OutputIssue, change Comparison) []OutputIssue {

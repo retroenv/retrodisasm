@@ -13,12 +13,5 @@ func (c Coverage) writeOperandViews(w io.Writer) error {
 		len(c.Sample.OperandViews), len(c.ConflictViews)); err != nil {
 		return fmt.Errorf("writing operand CPU views: %w", err)
 	}
-	for _, loc := range c.ConflictViews[:min(len(c.ConflictViews), maxExamples)] {
-		if _, err := fmt.Fprintf(w, "quality:   operand conflict CPU view ROM $%06X CPU $%04X\n",
-			loc.ROMOffset, loc.Address); err != nil {
-			return fmt.Errorf("writing operand CPU view: %w", err)
-		}
-	}
-
-	return nil
+	return writeViewExamples(w, "operand conflict CPU view", c.ConflictViews)
 }

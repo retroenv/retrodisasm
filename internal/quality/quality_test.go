@@ -2,9 +2,11 @@ package quality
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/assert"
 )
@@ -38,6 +40,20 @@ func testBank(items ...testItem) *program.PRGBank {
 	return bank
 }
 
+// decodedTestBank returns a test bank with instruction text at each
+// instruction start. The output then writes these starts as decoded code.
+func decodedTestBank(items ...testItem) *program.PRGBank {
+	bank := testBank(items...)
+	for index := range bank.Offsets {
+		info := &bank.Offsets[index]
+		if info.IsType(program.CodeOffset) && len(info.Data) != 0 {
+			info.Code = "instruction"
+		}
+	}
+
+	return bank
+}
+
 type testItem struct {
 	data []byte
 	typ  program.OffsetType
@@ -56,6 +72,52 @@ func data(bytes ...byte) testItem {
 	}
 }
 
+// testProgram returns a program without mapper registers.
+func testProgram(banks ...*program.PRGBank) *program.Program {
+	return &program.Program{
+		PRG: banks,
+	}
+}
+
+// aliasBank returns a copy of the bank at another CPU address. The copy has
+// its own output records. The physical ROM range does not change.
+func aliasBank(bank *program.PRGBank, address uint16) *program.PRGBank {
+	alias := *bank
+	alias.BaseAddress = address
+	alias.Offsets = slices.Clone(bank.Offsets)
+	return &alias
+}
+
+// opcodeSample returns a sample of executed opcodes at physical offsets.
+func opcodeSample(opcodes ...int) Sample {
+	return Sample{
+		Opcodes: opcodes,
+	}
+}
+
+// viewSample returns a sample of executed opcodes at CPU addresses.
+func viewSample(views ...mapper.InstructionLocation) Sample {
+	return Sample{
+		Views: views,
+	}
+}
+
+// cpuView returns a physical offset with its CPU address.
+func cpuView(romOffset int, address uint16) mapper.InstructionLocation {
+	return mapper.InstructionLocation{
+		ROMOffset: romOffset,
+		Address:   address,
+	}
+}
+
+// warningAt returns a warning at a physical offset.
+func warningAt(romOffset int, reason Reason) Warning {
+	return Warning{
+		ROMOffset: romOffset,
+		Reason:    reason,
+	}
+}
+
 func TestAnalyzeCleanCode(t *testing.T) {
 	bank := testBank(
 		code(0xa9, 0x00),       // $8000 lda #$00
@@ -66,9 +128,7 @@ func TestAnalyzeCleanCode(t *testing.T) {
 		code(0x60),             // $800D rts
 	)
 	bank.Offsets[0x0a].SetType(program.CodeAsData)
-	report := Analyze(&program.Program{
-		PRG: []*program.PRGBank{bank},
-	})
+	report := Analyze(testProgram(bank))
 
 	assert.Equal(t, 6, report.Instructions)
 	assert.Equal(t, 14, report.CodeBytes)
@@ -97,9 +157,7 @@ func TestAnalyzeSuspiciousCode(t *testing.T) {
 	bank.Offsets[0x1a].SetType(program.CodeAsData)
 	bank.Offsets[0x1b].Data = nil
 	bank.Offsets[0x1b].SetType(program.CodeAsData)
-	report := Analyze(&program.Program{
-		PRG: []*program.PRGBank{bank},
-	})
+	report := Analyze(testProgram(bank))
 
 	assert.Equal(t, 13, report.Instructions)
 	assert.Equal(t, 0, report.DataBytes)
@@ -138,9 +196,7 @@ func TestAnalyzeMissedCode(t *testing.T) {
 		code(0x60), // $8016 rts
 		data(0xa9, 0x01, 0xa9, 0x02, 0xa9, 0x03, 0xa9, 0x04, 0x60),
 	)
-	report := Analyze(&program.Program{
-		PRG: []*program.PRGBank{bank},
-	})
+	report := Analyze(testProgram(bank))
 
 	// The second data run has no plausible code. The third run has valid
 	// instructions, but no hardware access or call.
@@ -184,7 +240,7 @@ func TestAnalyzePPUMirrors(t *testing.T) {
 		code(0x8d, 0xfa, 0x3f), // Write a read-only status mirror.
 		code(0xad, 0xf8, 0x3f), // Read a write-only control mirror.
 	)
-	report := Analyze(&program.Program{PRG: []*program.PRGBank{bank}})
+	report := Analyze(testProgram(bank))
 	assert.Equal(t, 0, report.Reasons[UnusedAddress])
 	assert.Equal(t, 1, report.Reasons[ReadOnlyWrite])
 	assert.Equal(t, 1, report.Reasons[WriteOnlyRead])
@@ -197,7 +253,7 @@ func TestAnalyzePackedDataRun(t *testing.T) {
 	for i := 1; i < len(bank.Offsets); i++ {
 		bank.Offsets[i].Data = nil
 	}
-	report := Analyze(&program.Program{PRG: []*program.PRGBank{bank}})
+	report := Analyze(testProgram(bank))
 	assert.Len(t, encoded, report.DataBytes)
 	assert.Len(t, encoded, report.MissedCodeBytes)
 	assert.Equal(t, 1, report.MissedCodeRuns)
@@ -205,14 +261,14 @@ func TestAnalyzePackedDataRun(t *testing.T) {
 
 func TestAnalyzeCodeAfterDataPadding(t *testing.T) {
 	bank := testBank(data(0xff, 0xff, 0xff, 0xa9, 0x80, 0x8d, 0, 0x20, 0x20, 0, 0x80, 0xa2, 0, 0x60))
-	report := Analyze(&program.Program{PRG: []*program.PRGBank{bank}})
+	report := Analyze(testProgram(bank))
 	assert.Equal(t, 11, report.MissedCodeBytes)
 	assert.Equal(t, 1, report.MissedCodeRuns)
 }
 
 func TestAnalyzeCodeEndingInIndirectJump(t *testing.T) {
 	bank := testBank(data(0xa9, 0x80, 0x8d, 0, 0x20, 0xa2, 0, 0xa0, 0, 0x6c, 0x10, 0))
-	report := Analyze(&program.Program{PRG: []*program.PRGBank{bank}})
+	report := Analyze(testProgram(bank))
 	assert.Equal(t, 12, report.MissedCodeBytes)
 	assert.Equal(t, 1, report.MissedCodeRuns)
 }
@@ -220,7 +276,7 @@ func TestAnalyzeCodeEndingInIndirectJump(t *testing.T) {
 func TestAnalyzeLongCodeCandidate(t *testing.T) {
 	encoded := append([]byte{0xa9, 0, 0x8d, 0, 0x20}, bytes.Repeat([]byte{0xea}, 128)...)
 	encoded = append(encoded, 0x60)
-	report := Analyze(&program.Program{PRG: []*program.PRGBank{testBank(data(encoded...))}})
+	report := Analyze(testProgram(testBank(data(encoded...))))
 	assert.Len(t, encoded, report.MissedCodeBytes)
 	assert.Equal(t, 1, report.MissedCodeRuns)
 }
@@ -229,7 +285,7 @@ func TestMissedCodeRequiresInstructionTargets(t *testing.T) {
 	for _, branch := range []byte{0xf8, 0xff, 1} {
 		// The branch targets an operand of LDA, BNE, or STA.
 		encoded := []byte{0xa9, 1, 0x8d, 0, 0x20, 0xa2, 0, 0xd0, branch, 0x8d, 0, 0x20, 0x60}
-		report := Analyze(&program.Program{PRG: []*program.PRGBank{testBank(data(encoded...))}})
+		report := Analyze(testProgram(testBank(data(encoded...))))
 		assert.Equal(t, 0, report.MissedCodeRuns)
 	}
 }
@@ -237,7 +293,7 @@ func TestMissedCodeRequiresInstructionTargets(t *testing.T) {
 func TestMissedCodeKeepsSuffixAfterInvalidTarget(t *testing.T) {
 	encoded := []byte{0xa9, 1, 0x8d, 0, 0x20, 0xd0, 0xff,
 		0xa9, 2, 0x8d, 0, 0x20, 0xa2, 0, 0x60}
-	report := Analyze(&program.Program{PRG: []*program.PRGBank{testBank(data(encoded...))}})
+	report := Analyze(testProgram(testBank(data(encoded...))))
 	assert.Equal(t, 8, report.MissedCodeBytes)
 	assert.Equal(t, 1, report.MissedCodeRuns)
 	assert.Equal(t, []MissedExample{{Address: 0x8007, ROMOffset: 7, Bytes: 8, Instructions: 4}}, report.MissedExamples)
@@ -246,7 +302,7 @@ func TestMissedCodeKeepsSuffixAfterInvalidTarget(t *testing.T) {
 func TestMissedCodeAcceptsInstructionTargets(t *testing.T) {
 	for _, branch := range []byte{0xf7, 0xf9, 0, 3, 0x40} {
 		encoded := []byte{0xa9, 1, 0x8d, 0, 0x20, 0xa2, 0, 0xd0, branch, 0x8d, 0, 0x20, 0x60}
-		report := Analyze(&program.Program{PRG: []*program.PRGBank{testBank(data(encoded...))}})
+		report := Analyze(testProgram(testBank(data(encoded...))))
 		assert.Len(t, encoded, report.MissedCodeBytes)
 		assert.Equal(t, 1, report.MissedCodeRuns)
 	}
@@ -254,14 +310,14 @@ func TestMissedCodeAcceptsInstructionTargets(t *testing.T) {
 
 func TestMissedCodeRequiresMinimumCandidateSize(t *testing.T) {
 	encoded := []byte{0xff, 0xff, 0x8d, 0, 0x20, 0xea, 0xea, 0x60, 0xff, 0xff}
-	report := Analyze(&program.Program{PRG: []*program.PRGBank{testBank(data(encoded...))}})
+	report := Analyze(testProgram(testBank(data(encoded...))))
 	assert.Equal(t, 0, report.MissedCodeRuns)
 }
 
 func TestMissedCodeRejectsCallAndJumpIntoOperand(t *testing.T) {
 	for _, opcode := range []byte{0x20, 0x4c} {
 		encoded := []byte{0xa9, 1, 0x8d, 0, 0x20, 0xa2, 0, opcode, 1, 0x80, 0x60}
-		report := Analyze(&program.Program{PRG: []*program.PRGBank{testBank(data(encoded...))}})
+		report := Analyze(testProgram(testBank(data(encoded...))))
 		assert.Equal(t, 0, report.MissedCodeRuns)
 	}
 }
@@ -271,7 +327,7 @@ func TestMissedCodeReportsBoundedLocations(t *testing.T) {
 	bank := testBank(data(bytes.Repeat(encoded, maxExamples+1)...))
 	bank.ID = 7
 	bank.ROMOffset = 0x20000
-	report := Analyze(&program.Program{PRG: []*program.PRGBank{bank}})
+	report := Analyze(testProgram(bank))
 	assert.Equal(t, maxExamples+1, report.MissedCodeRuns)
 	assert.Len(t, report.MissedExamples, maxExamples)
 	assert.Equal(t, MissedExample{
@@ -350,9 +406,7 @@ func TestAnalyzeModifyHardwareAccess(t *testing.T) {
 	for _, opcode := range []byte{0xee, 0xce, 0x0e, 0x4e, 0x2e, 0x6e} {
 		for _, address := range []byte{0, 2} {
 			bank := testBank(code(opcode, address, 0x20))
-			report := Analyze(&program.Program{
-				PRG: []*program.PRGBank{bank},
-			})
+			report := Analyze(testProgram(bank))
 			reason := WriteOnlyRead
 			if address == 2 {
 				reason = ReadOnlyWrite
@@ -363,8 +417,6 @@ func TestAnalyzeModifyHardwareAccess(t *testing.T) {
 	}
 	// An unknown index can select the readable and writable PPU data register.
 	bank := testBank(code(0x7e, 0, 0x20))
-	report := Analyze(&program.Program{
-		PRG: []*program.PRGBank{bank},
-	})
+	report := Analyze(testProgram(bank))
 	assert.Equal(t, 0, report.Suspicious)
 }

@@ -1,40 +1,60 @@
 package m6502
 
+import (
+	"iter"
+
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+)
+
 func (ex *mappingExplorer) splitDispatchIndex(loc flowLocation, table splitDispatch, regs registers) knownByte {
 	if table.indexStep == 0 {
-		return table.index(regs)
+		return tableLoadIndex(regs, table.load)
 	}
 
-	loc.pc = table.start
 	var index knownByte
 	found := false
-	for _, branch := range []bool{false, true} {
-		loc.branch = branch
-		for _, speculative := range []bool{false, true} {
-			loc.speculative = speculative
-			before, ok := ex.seen[loc]
-			if !ok {
-				continue
-			}
-			value := table.index(before)
-			if found {
-				index = joinKnown(index, value)
-			} else {
-				index = value
-				found = true
-			}
+	for before := range ex.seenVariants(loc, table.start) {
+		value := tableLoadIndex(before, table.load)
+		if found {
+			index = joinKnown(index, value)
+		} else {
+			index = value
+			found = true
 		}
 	}
 
 	return steppedTableIndex(index, table.indexStep)
 }
 
-func (table splitDispatch) index(regs registers) knownByte {
-	if table.load == 0xb9 || table.load == 0xbe {
+// seenVariants yields the recorded registers of each flow at pc in the
+// state of loc. The flows differ only in their branch and speculative flags.
+func (ex *mappingExplorer) seenVariants(loc flowLocation, pc uint16) iter.Seq[registers] {
+	return func(yield func(registers) bool) {
+		loc.pc = pc
+		for _, branch := range []bool{false, true} {
+			loc.branch = branch
+			for _, speculative := range []bool{false, true} {
+				loc.speculative = speculative
+				regs, found := ex.seen[loc]
+				if found && !yield(regs) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// tableLoadIndex returns the index register of an indexed table load.
+func tableLoadIndex(regs registers, load byte) knownByte {
+	if loadIndexesY(load) {
 		return regs.y
 	}
-
 	return regs.x
+}
+
+// loadIndexesY reports whether an indexed table load uses the Y register.
+func loadIndexesY(load byte) bool {
+	return cpu6502.Opcodes[load].Addressing == cpu6502.AbsoluteYAddressing
 }
 
 func steppedTableIndex(index knownByte, step int8) knownByte {
@@ -72,7 +92,7 @@ func steppedPointerTableSources(code []byte, pointer uint16) (uint16, uint16, in
 		first++
 	}
 
-	highPointer := pointer&0xff00 | uint16(byte(pointer+1))
+	highPointer := samePageNext(pointer)
 	if dest1 == highPointer && dest2 == pointer {
 		first, second = second, first
 		dest1, dest2 = dest2, dest1
@@ -96,13 +116,13 @@ func pointerTableStep(load byte, code []byte) ([]byte, int8, bool) {
 	}
 	var increment, decrement byte
 	switch load {
-	case 0xbd, 0xbc:
-		increment = 0xe8
-		decrement = 0xca
+	case opcodeLdaAbsoluteX, opcodeLdyAbsoluteX:
+		increment = opcodeInx
+		decrement = opcodeDex
 
-	case 0xb9, 0xbe:
-		increment = 0xc8
-		decrement = 0x88
+	case opcodeLdaAbsoluteY, opcodeLdxAbsoluteY:
+		increment = opcodeIny
+		decrement = opcodeDey
 
 	default:
 		return nil, 0, false

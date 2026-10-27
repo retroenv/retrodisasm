@@ -5,15 +5,21 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
+// splitDispatch describes the table loads and pointer stores before an
+// indirect jump.
 type splitDispatch struct {
 	table       splitJumpTable
-	start       uint16
-	load        byte
-	lastHigh    bool
-	lowRAM      uint16
-	highRAM     uint16
 	interleaved bool
 	indexStep   int8
+
+	// start is the address of the first load. load is its opcode, and
+	// lastHigh is set when the last store writes the pointer high byte.
+	start    uint16
+	load     byte
+	lastHigh bool
+
+	lowRAM  uint16
+	highRAM uint16
 }
 
 type splitDispatchEntry struct {
@@ -30,7 +36,7 @@ func (ex *mappingExplorer) followSplitDispatch(loc, next flowLocation, regs regi
 		return
 	}
 	table, found := ex.splitDispatchSource(loc, jump.operand)
-	if !found || !regs.ram.written.contains(table.lowRAM) || !regs.ram.written.contains(table.highRAM) {
+	if !found || !table.storesWritten(regs) {
 		return
 	}
 	if table.interleaved && loc.speculative {
@@ -54,12 +60,8 @@ func (ex *mappingExplorer) followSplitDispatch(loc, next flowLocation, regs regi
 }
 
 func (ex *mappingExplorer) splitDispatchSource(loc flowLocation, pointer uint16) (splitDispatch, bool) {
-	high := pointer&0xff00 | uint16(byte(pointer+1))
-	lowRAM, lowAccess := memoryRAM(ex.mem, loc.state, pointer)
-	highRAM, highAccess := memoryRAM(ex.mem, loc.state, high)
-	if lowAccess != mapper.RAMRead|mapper.RAMWrite || highAccess != mapper.RAMRead|mapper.RAMWrite ||
-		lowRAM == highRAM || ex.mem.IsRegister(pointer) || ex.mem.IsRegister(high) {
-
+	lowRAM, highRAM, writable := indirectRAMPointer(ex.mem, loc.state, pointer)
+	if !writable || lowRAM == highRAM || ex.mem.IsRegister(pointer) || ex.mem.IsRegister(samePageNext(pointer)) {
 		return splitDispatch{}, false
 	}
 	for size := 10; size <= 13 && int(loc.pc) >= prgStartAddress+size; size++ {
@@ -107,15 +109,8 @@ func (ex *mappingExplorer) splitDispatchCode(loc flowLocation, start uint16) ([]
 }
 
 func (ex *mappingExplorer) hasSplitDispatchInstruction(loc flowLocation, address uint16) bool {
-	loc.pc = address
-	for _, branch := range []bool{false, true} {
-		loc.branch = branch
-		for _, speculative := range []bool{false, true} {
-			loc.speculative = speculative
-			if _, found := ex.seen[loc]; found {
-				return true
-			}
-		}
+	for range ex.seenVariants(loc, address) {
+		return true
 	}
 
 	return false
@@ -124,20 +119,33 @@ func (ex *mappingExplorer) hasSplitDispatchInstruction(loc flowLocation, address
 func (ex *mappingExplorer) splitDispatchEntries(state mapper.Snapshot, table splitJumpTable) []splitDispatchEntry {
 	var entries []splitDispatchEntry
 	for i := range table.count {
-		low, lowOK := ex.mem.ReadSnapshot(state, table.low+i)
-		high, highOK := ex.mem.ReadSnapshot(state, table.high+i)
-		target := uint16(low) | uint16(high)<<8
-		if !lowOK || !highOK || !ex.isExecutable(target) || table.contains(target) {
+		entry, valid := ex.readSplitDispatchEntry(state, table.low+i, table.high+i)
+		if !valid || table.contains(entry.target) {
 			break
 		}
-		entries = append(entries, splitDispatchEntry{
-			target: target,
-			low:    low,
-			high:   high,
-		})
+		entries = append(entries, entry)
 	}
 
 	return entries
+}
+
+// readSplitDispatchEntry reads one table entry. The target must be
+// executable.
+func (ex *mappingExplorer) readSplitDispatchEntry(state mapper.Snapshot, low, high uint16) (splitDispatchEntry, bool) {
+	lowByte, lowOK := ex.mem.ReadSnapshot(state, low)
+	highByte, highOK := ex.mem.ReadSnapshot(state, high)
+	entry := splitDispatchEntry{
+		target: uint16(lowByte) | uint16(highByte)<<8,
+		low:    lowByte,
+		high:   highByte,
+	}
+
+	return entry, lowOK && highOK && ex.isExecutable(entry.target)
+}
+
+// storesWritten reports whether this call context wrote both pointer bytes.
+func (table splitDispatch) storesWritten(regs registers) bool {
+	return regs.ram.written.contains(table.lowRAM) && regs.ram.written.contains(table.highRAM)
 }
 
 func (table splitDispatch) registers(regs registers, index byte, entry splitDispatchEntry) registers {
@@ -147,7 +155,7 @@ func (table splitDispatch) registers(regs registers, index byte, entry splitDisp
 		index++
 	}
 
-	if table.load == 0xb9 || table.load == 0xbe {
+	if loadIndexesY(table.load) {
 		regs.y = fullyKnown(index)
 	} else {
 		regs.x = fullyKnown(index)
@@ -159,11 +167,11 @@ func (table splitDispatch) registers(regs registers, index byte, entry splitDisp
 	}
 
 	switch table.load {
-	case 0xbd, 0xb9:
+	case opcodeLdaAbsoluteX, opcodeLdaAbsoluteY:
 		regs.a = value
-	case 0xbe:
+	case opcodeLdxAbsoluteY:
 		regs.x = value
-	case 0xbc:
+	case opcodeLdyAbsoluteX:
 		regs.y = value
 	}
 

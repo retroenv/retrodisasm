@@ -1,6 +1,7 @@
 package disasm
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -78,9 +79,7 @@ func (rounds *mappingRounds) retainEntries(exploration *mapper.Exploration) {
 // That change must not remove a previously reached entry in a known bank.
 // Known instruction addresses also keep their evidence against inferred data.
 func (vd viewDiscovery) retainEntries(view mapper.View) mapper.View {
-	view.Handlers = slices.Concat(view.Handlers, vd.view.Handlers)
-	slices.Sort(view.Handlers)
-	view.Handlers = slices.Compact(view.Handlers)
+	view.Handlers = sortedUnique(slices.Concat(view.Handlers, vd.view.Handlers))
 	view.RAMInterrupts = slices.Concat(view.RAMInterrupts, vd.view.RAMInterrupts)
 	slices.SortFunc(view.RAMInterrupts, mapper.CompareRAMInterruptPrograms)
 	view.RAMInterrupts = slices.Compact(view.RAMInterrupts)
@@ -91,15 +90,10 @@ func (vd viewDiscovery) retainEntries(view mapper.View) mapper.View {
 		}
 	}
 
-	slices.Sort(view.Retained)
-	view.Retained = slices.Compact(view.Retained)
-	view.KnownCode = slices.Concat(view.KnownCode, vd.view.KnownCode)
-	slices.Sort(view.KnownCode)
-	view.KnownCode = slices.Compact(view.KnownCode)
+	view.Retained = sortedUnique(view.Retained)
+	view.KnownCode = sortedUnique(slices.Concat(view.KnownCode, vd.view.KnownCode))
 	view.Known = len(view.KnownCode)
-	view.Code = slices.Concat(view.Code, view.KnownCode)
-	slices.Sort(view.Code)
-	view.Code = slices.Compact(view.Code)
+	view.Code = sortedUnique(slices.Concat(view.Code, view.KnownCode))
 	previous := slices.Concat(vd.view.Speculative, vd.view.RetainedSpeculative)
 	view.RetainedSpeculative = retainSpeculativeEntries(view, previous)
 
@@ -118,7 +112,11 @@ func retainSpeculativeEntries(view mapper.View, previous []uint16) []uint16 {
 		}
 	}
 
-	slices.Sort(entries)
+	return sortedUnique(entries)
+}
 
-	return slices.Compact(entries)
+// sortedUnique sorts the values and removes the duplicates in place.
+func sortedUnique[S ~[]E, E cmp.Ordered](values S) S {
+	slices.Sort(values)
+	return slices.Compact(values)
 }

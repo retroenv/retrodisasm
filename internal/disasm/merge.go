@@ -24,12 +24,13 @@ type bankLabel struct {
 type programMerger struct {
 	app      *program.Program
 	physical []*program.PRGBank
-	views    map[mapper.ViewKey]*program.PRGBank
-	known    map[mapper.ViewKey]int // explored instructions of each view in a known bank
-	hints    map[mapper.ViewKey]int // instructions of each view that an emulator executed
-	vectors  int                    // ROM offset of the interrupt vectors at power-on, or -1
-	labels   map[mapper.ViewKey][]bankLabel
-	origins  map[int][]uint16 // origins of each physical bank in order of discovery
+	vectors  int // ROM offset of the interrupt vectors at power-on, or -1
+
+	views   map[mapper.ViewKey]*program.PRGBank
+	known   map[mapper.ViewKey]int // explored instructions of each view in a known bank
+	hints   map[mapper.ViewKey]int // instructions of each view that an emulator executed
+	labels  map[mapper.ViewKey][]bankLabel
+	origins map[int][]uint16 // origins of each physical bank in order of discovery
 
 	constants map[int]map[string]uint16 // bank constants by physical bank
 	variables map[int]map[string]uint16 // bank variables by physical bank
@@ -43,10 +44,11 @@ type viewScore struct {
 
 func newProgramMerger() *programMerger {
 	return &programMerger{
+		vectors: -1,
+
 		views:     make(map[mapper.ViewKey]*program.PRGBank),
 		known:     make(map[mapper.ViewKey]int),
 		hints:     make(map[mapper.ViewKey]int),
-		vectors:   -1,
 		labels:    make(map[mapper.ViewKey][]bankLabel),
 		origins:   make(map[int][]uint16),
 		constants: make(map[int]map[string]uint16),
@@ -68,10 +70,7 @@ func (pm *programMerger) add(next *program.Program, owned mapper.ViewKey, known,
 	}
 
 	for _, bank := range next.PRG {
-		key := mapper.ViewKey{
-			Bank:   bank.ID,
-			Origin: bank.BaseAddress,
-		}
+		key := viewKey(bank.ID, bank.BaseAddress)
 		copyInto(pm.constants, bank.ID, bank.Constants)
 		copyInto(pm.variables, bank.ID, bank.Variables)
 
@@ -126,10 +125,7 @@ func (pm *programMerger) result(prg []byte) *program.Program {
 		}
 
 		for _, origin := range pm.origins[canonical.ID] {
-			key := mapper.ViewKey{
-				Bank:   canonical.ID,
-				Origin: origin,
-			}
+			key := viewKey(canonical.ID, origin)
 			if origin == base.BaseAddress {
 				applyLabels(base, pm.labels[key])
 				continue
@@ -167,21 +163,17 @@ func (pm *programMerger) result(prg []byte) *program.Program {
 // canonical origin. A cleaner view can replace it if it keeps the decoded
 // instructions and has no less bank evidence.
 func (pm *programMerger) baseView(canonical *program.PRGBank) *program.PRGBank {
-	key := mapper.ViewKey{
-		Bank:   canonical.ID,
-		Origin: canonical.BaseAddress,
-	}
+	key := viewKey(canonical.ID, canonical.BaseAddress)
 	base := pm.views[key]
-	score := viewScore{code: -1}
+	score := viewScore{
+		code: -1,
+	}
 	if base != nil {
 		score = pm.viewScore(key, base)
 	}
 
 	for _, origin := range pm.origins[canonical.ID] {
-		key := mapper.ViewKey{
-			Bank:   canonical.ID,
-			Origin: origin,
-		}
+		key := viewKey(canonical.ID, origin)
 		view := pm.views[key]
 		if view == nil {
 			continue
@@ -238,6 +230,14 @@ func holdsVectors(app *program.Program, owned mapper.ViewKey) bool {
 // the end of the address space.
 func bankHoldsVectors(bank *program.PRGBank) bool {
 	return bank.HasVectors && int(bank.BaseAddress)+len(bank.Offsets) == 0x10000
+}
+
+// viewKey returns the key of the view of the physical bank at the CPU origin.
+func viewKey(bank int, origin uint16) mapper.ViewKey {
+	return mapper.ViewKey{
+		Bank:   bank,
+		Origin: origin,
+	}
 }
 
 // collectLabels returns the labels and aliases of a bank.

@@ -92,7 +92,7 @@ func (m *Mapper) ResolveState(state Snapshot, address uint16) []Snapshot {
 	}
 	// The supported NES layouts map PRG ROM only at $8000 and above.
 	// RAM and I/O reads do not need a PRG bank from the caller.
-	if address < 0x8000 {
+	if address < prgStartAddress {
 		return nil
 	}
 	return m.layout.Resolve(state, address)
@@ -261,7 +261,7 @@ func (m *Mapper) Bind(state, caller Snapshot, mask uint8) Snapshot {
 // BoundReadRegisters returns caller-supplied registers that select the ROM
 // at address. These values can differ between callers of one analysis.
 func (m *Mapper) BoundReadRegisters(state Snapshot, address uint16) uint8 {
-	if m.layout == nil || address < 0x8000 {
+	if m.layout == nil || address < prgStartAddress {
 		return 0
 	}
 	return state.bound & m.layout.ReadRegisters(state, address)
@@ -270,7 +270,7 @@ func (m *Mapper) BoundReadRegisters(state Snapshot, address uint16) uint8 {
 // Depends returns the inherited registers that select the window of the
 // address. The value of the caller is necessary to read the address.
 func (m *Mapper) Depends(state Snapshot, address uint16) uint8 {
-	if state.inherited == 0 || m.layout == nil || address < 0x8000 {
+	if state.inherited == 0 || m.layout == nil || address < prgStartAddress {
 		return 0
 	}
 	if _, mapped := m.ReadSnapshot(state, address); mapped {
@@ -445,7 +445,7 @@ func (m *Mapper) selectMapping(mapping Mapping) {
 	}
 
 	for address := 0; address < 0x10000; address += m.bankWindowSize {
-		romOffset := mapping[address/0x2000]
+		romOffset := mapping[address/mappingWindowSize]
 		if romOffset < 0 {
 			continue
 		}
@@ -529,6 +529,45 @@ func (s Snapshot) withUnknown(register int) Snapshot {
 	return s
 }
 
+// withUnknownRegisters returns the state with undefined values for the
+// registers in mask.
+func (s Snapshot) withUnknownRegisters(mask uint8) Snapshot {
+	for register := range len(s.registers) {
+		if mask&(1<<register) != 0 {
+			s = s.withUnknown(register)
+		}
+	}
+
+	return s
+}
+
+// keepRegisters returns a state with the known values of the registers in
+// mask. Other registers are unknown. The result has no register flags.
+func (s Snapshot) keepRegisters(mask uint8) Snapshot {
+	kept := Snapshot{}
+	for register := range len(s.registers) {
+		if mask&(1<<register) == 0 || !s.known(register) {
+			kept = kept.withUnknown(register)
+		} else {
+			kept = kept.with(register, s.registers[register])
+		}
+	}
+
+	return kept
+}
+
+// withKnownRegisters returns the state with the known values of other in
+// place of the registers in mask.
+func (s Snapshot) withKnownRegisters(mask uint8, other Snapshot) Snapshot {
+	for register := range len(s.registers) {
+		if mask&(1<<register) != 0 && other.known(register) {
+			s = s.with(register, other.registers[register])
+		}
+	}
+
+	return s
+}
+
 // CompareSnapshots orders two states by their registers and register flags.
 func CompareSnapshots(a, b Snapshot) int {
 	return cmp.Or(
@@ -538,4 +577,18 @@ func CompareSnapshots(a, b Snapshot) int {
 		cmp.Compare(a.bound, b.bound),
 		cmp.Compare(a.guessed, b.guessed),
 	)
+}
+
+// resolveRegister returns one state for each value of an unknown register
+// that selects one of count banks. A known register gives only the state.
+func resolveRegister(state Snapshot, register, count int) []Snapshot {
+	if state.known(register) {
+		return []Snapshot{state}
+	}
+	states := make([]Snapshot, 0, count)
+	for bank := range count {
+		states = append(states, state.with(register, byte(bank)))
+	}
+
+	return states
 }

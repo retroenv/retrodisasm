@@ -19,11 +19,7 @@ func (ar *Arch6502) followStackedIndirectCall(address uint16, jump *offset.Disas
 
 		return 0, false
 	}
-	lower := max(ar.codeBaseAddress, jump.Context)
-	if int(address)-int(lower) > jumpEngineMaxContextSize {
-		lower = address - jumpEngineMaxContextSize
-	}
-
+	lower := ar.backwardScanLimit(address, jump.Context)
 	lowStart, low, known := ar.previousLiteralPush(address, lower)
 	if !known {
 		return 0, false
@@ -43,9 +39,9 @@ func (ar *Arch6502) previousLiteralPush(end, lower uint16) (uint16, byte, bool) 
 		if info == nil {
 			return 0, 0, false
 		}
-		if info.Data[0] == 0x48 {
+		if info.Data[0] == opcodePha {
 			start, load := ar.previousCallInstruction(address, lower)
-			if load != nil && len(load.Data) == 2 && load.Data[0] == 0xa9 {
+			if load != nil && len(load.Data) == 2 && load.Data[0] == opcodeLdaImmediate {
 				return start, load.Data[1], true
 			}
 			return 0, 0, false
@@ -74,12 +70,12 @@ func (ar *Arch6502) previousCallInstruction(end, lower uint16) (uint16, *offset.
 // stackedCallKeepsPointer excludes pointer bytes that the return-address
 // pushes can replace. CPU RAM mirrors refer to the same stack bytes.
 func stackedCallKeepsPointer(code []byte) bool {
-	if len(code) != 3 || code[0] != 0x6c {
+	if len(code) != 3 || code[0] != opcodeJmpIndirect {
 		return false
 	}
 	pointer := binary.LittleEndian.Uint16(code[1:])
-	for _, address := range []uint16{pointer, pointer&0xff00 | uint16(byte(pointer+1))} {
-		if address < 0x2000 && address&0x7ff >= 0x100 && address&0x7ff < 0x200 {
+	for _, address := range []uint16{pointer, samePageNext(pointer)} {
+		if physical, ram := ramAddress(address); ram && isStackRAM(physical) {
 			return false
 		}
 	}

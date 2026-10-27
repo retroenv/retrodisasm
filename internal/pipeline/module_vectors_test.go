@@ -9,7 +9,7 @@ import (
 )
 
 func TestKnownModulePointerKeepsOtherVectorCode(t *testing.T) {
-	for _, format := range []string{"ca65", "asm6", "nesasm", "retroasm"} {
+	for _, format := range bankedFormats {
 		t.Run(format, func(t *testing.T) {
 			cart := moduleVectorCartridge()
 			app, opts, _ := disassembleBanked(t, cart, format, false)
@@ -138,10 +138,7 @@ func TestGuessedModuleDispatcherDoesNotDeclareOtherEntries(t *testing.T) {
 }
 
 func moduleVectorCartridge() *cartridge.Cartridge {
-	cart := cartridge.New()
-	cart.Mapper = 9
-	cart.PRG = make([]byte, 0x10000)
-	cart.CHR = nil
+	cart := newPRGCartridge(9, 0x10000)
 	copy(cart.PRG[0xe000:], []byte{
 		0xa9, 3, 0x85, 0x13, 0xa9, 0xe1, 0x85, 0x14,
 		0x20, 0, 0xe1, 0x60,

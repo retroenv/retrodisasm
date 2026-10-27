@@ -6,6 +6,10 @@ import (
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 )
 
+// minPRGSize is the smallest PRG size of the boards that switch 32 KiB or
+// two 16 KiB windows.
+const minPRGSize = 0x8000
+
 type busConflict uint8
 
 const (
@@ -123,11 +127,11 @@ func unromLayout(size int) (simpleModel, error) {
 
 func invertedUNROMLayout(cart *cartridge.Cartridge) (simpleModel, error) {
 	size := len(cart.PRG)
-	if size < 0x8000 || size > 0x20000 || size&(size-1) != 0 {
-		return simpleModel{}, fmt.Errorf("invalid inverted UNROM PRG size %d: expected a power of two from 32 to 128 KiB", size)
+	if err := checkPRGSize("inverted UNROM", size, minPRGSize, 0x20000); err != nil {
+		return simpleModel{}, err
 	}
-	if cart.NES2 != nil && cart.NES2.Submapper != 0 {
-		return simpleModel{}, fmt.Errorf("unsupported inverted UNROM submapper %d", cart.NES2.Submapper)
+	if err := checkSubmapper("inverted UNROM", cart, 0); err != nil {
+		return simpleModel{}, err
 	}
 
 	return simpleModel{
@@ -151,20 +155,19 @@ func fixedLayout(cart *cartridge.Cartridge) (simpleModel, error) {
 
 func colorDreamsLayout(cart *cartridge.Cartridge) (simpleModel, error) {
 	size := len(cart.PRG)
-	if size < 0x8000 || size > 0x20000 || size&(size-1) != 0 {
-		return simpleModel{}, fmt.Errorf("invalid Color Dreams PRG size %d: expected a power of two from 32 to 128 KiB", size)
+	if err := checkPRGSize("Color Dreams", size, minPRGSize, 0x20000); err != nil {
+		return simpleModel{}, err
 	}
+	if err := checkSubmapper("Color Dreams", cart, 2); err != nil {
+		return simpleModel{}, err
+	}
+
 	conflicts := busConflictUnknown
-	if cart.NES2 != nil {
-		switch cart.NES2.Submapper {
-		case 0:
-		case 1:
-			conflicts = busConflictNone
-		case 2:
-			conflicts = busConflictAND
-		default:
-			return simpleModel{}, fmt.Errorf("unsupported Color Dreams submapper %d", cart.NES2.Submapper)
-		}
+	switch submapper(cart) {
+	case 1:
+		conflicts = busConflictNone
+	case 2:
+		conflicts = busConflictAND
 	}
 
 	return simpleModel{
@@ -176,8 +179,8 @@ func colorDreamsLayout(cart *cartridge.Cartridge) (simpleModel, error) {
 }
 
 func gxromLayout(size int) (simpleModel, error) {
-	if size < 0x8000 || size > 0x20000 || size&(size-1) != 0 {
-		return simpleModel{}, fmt.Errorf("invalid GxROM PRG size %d: expected a power of two from 32 to 128 KiB", size)
+	if err := checkPRGSize("GxROM", size, minPRGSize, 0x20000); err != nil {
+		return simpleModel{}, err
 	}
 	return simpleModel{
 		size:      size,
@@ -218,4 +221,31 @@ func mmcLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 		}, nil
 	}
 	return mmc3{size: size}, nil
+}
+
+// checkPRGSize returns an error if the PRG size is not a power of two in the
+// range that the board supports.
+func checkPRGSize(board string, size, minimum, maximum int) error {
+	if size < minimum || size > maximum || size&(size-1) != 0 {
+		return fmt.Errorf("invalid %s PRG size %d: expected a power of two from %d to %d KiB",
+			board, size, minimum/1024, maximum/1024)
+	}
+	return nil
+}
+
+// checkSubmapper returns an error if the NES 2.0 submapper is higher than the
+// highest submapper that the board model supports.
+func checkSubmapper(board string, cart *cartridge.Cartridge, highest byte) error {
+	if number := submapper(cart); number > highest {
+		return fmt.Errorf("unsupported %s submapper %d", board, number)
+	}
+	return nil
+}
+
+// submapper returns the NES 2.0 submapper. An iNES header has submapper 0.
+func submapper(cart *cartridge.Cartridge) byte {
+	if cart.NES2 == nil {
+		return 0
+	}
+	return cart.NES2.Submapper
 }

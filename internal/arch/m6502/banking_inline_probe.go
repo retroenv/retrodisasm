@@ -103,7 +103,8 @@ func (ex *mappingExplorer) pulledReturnPointer(state mapper.Snapshot, pc uint16)
 		data[i] = value
 	}
 
-	return data[2], data[0] == 0x68 && data[1] == 0x85 && data[3] == 0x68 && data[4] == 0x85 && data[5] == data[2]+1
+	return data[2], data[0] == opcodePla && data[1] == opcodeStaZeroPage && data[3] == opcodePla &&
+		data[4] == opcodeStaZeroPage && data[5] == data[2]+1
 }
 
 func (ex *mappingExplorer) inlineReaderStep(state mapper.Snapshot, pc uint16) (flowInstruction, bool) {

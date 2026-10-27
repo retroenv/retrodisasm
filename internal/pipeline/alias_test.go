@@ -8,7 +8,7 @@ import (
 )
 
 func TestBankAliasKeepsCalledFunctionAtOutputOrigin(t *testing.T) {
-	for _, format := range []string{"ca65", "asm6", "nesasm", "retroasm"} {
+	for _, format := range bankedFormats {
 		t.Run(format, func(t *testing.T) {
 			cart := aliasFunctionCartridge()
 			app, opts, _ := disassembleBanked(t, cart, format, false)

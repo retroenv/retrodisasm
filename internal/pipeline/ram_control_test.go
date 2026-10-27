@@ -16,14 +16,8 @@ func TestRAMLoaderResumesAfterROMHelper(t *testing.T) {
 		Timeout: 5 * time.Second,
 	})
 	assert.NoError(t, err)
-	sample := quality.Sample{
-		Frames:       result.Frames,
-		Opcodes:      result.Code,
-		Operands:     result.Operands,
-		Views:        result.Views,
-		OperandViews: result.OperandViews,
-	}
-	for _, format := range []string{"ca65", "asm6", "nesasm", "retroasm"} {
+	sample := executionSample(result)
+	for _, format := range bankedFormats {
 		t.Run(format, func(t *testing.T) {
 			cart := ramLoaderCartridge()
 			app, opts, _ := disassembleBanked(t, cart, format, false)

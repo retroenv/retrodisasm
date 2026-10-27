@@ -11,43 +11,35 @@ import (
 
 func TestMMC2AndMMC4BankSwitchOutput(t *testing.T) {
 	for _, id := range []uint16{9, 10} {
-		for _, format := range []string{"ca65", "asm6", "nesasm", "retroasm"} {
-			for _, split := range []bool{false, true} {
-				name := strconv.Itoa(int(id)) + "/" + format + "/" + strconv.FormatBool(split)
-				t.Run(name, func(t *testing.T) {
-					cart := latchCartridge(id)
-					app, opts, _ := disassembleBanked(t, cart, format, split)
-					assert.Equal(t, "lda #$02", app.PRG[1].Offsets[0].Code)
-					assert.Equal(t, "rts", app.PRG[2].Offsets[5].Code)
-					assert.Equal(t, "lda #$42", app.PRG[2].Offsets[0].Code)
-					for index, bank := range app.PRG {
-						assert.Equal(t, index == len(app.PRG)-1, bank.HasVectors)
-						var data []byte
-						for _, info := range bank.Offsets {
-							data = append(data, info.Data...)
-						}
-						end := bank.ROMOffset + len(bank.Offsets)
-						assert.Equal(t, cart.PRG[bank.ROMOffset:end], data)
+		for format, split := range bankedOutputs() {
+			t.Run(strconv.Itoa(int(id))+"/"+outputName(format, split), func(t *testing.T) {
+				cart := latchCartridge(id)
+				app, opts, _ := disassembleBanked(t, cart, format, split)
+				assert.Equal(t, "lda #$02", app.PRG[1].Offsets[0].Code)
+				assert.Equal(t, "rts", app.PRG[2].Offsets[5].Code)
+				assert.Equal(t, "lda #$42", app.PRG[2].Offsets[0].Code)
+				for index, bank := range app.PRG {
+					assert.Equal(t, index == len(app.PRG)-1, bank.HasVectors)
+					var data []byte
+					for _, info := range bank.Offsets {
+						data = append(data, info.Data...)
 					}
-					if id == 9 {
-						for _, index := range []int{13, 14} {
-							assert.True(t, app.PRG[index].Offsets[0x100].IsType(program.CodeOffset))
-						}
+					end := bank.ROMOffset + len(bank.Offsets)
+					assert.Equal(t, cart.PRG[bank.ROMOffset:end], data)
+				}
+				if id == 9 {
+					for _, index := range []int{13, 14} {
+						assert.True(t, app.PRG[index].Offsets[0x100].IsType(program.CodeOffset))
 					}
-					t.Run("reassembly", func(t *testing.T) {
-						verifyBankedOutput(t, format, opts, cart, app)
-					})
-				})
-			}
+				}
+				verifyReassembly(t, format, opts, cart, app)
+			})
 		}
 	}
 }
 
 func latchCartridge(id uint16) *cartridge.Cartridge {
-	cart := cartridge.New()
-	cart.Mapper = id
-	cart.PRG = make([]byte, 0x20000)
-	cart.CHR = nil
+	cart := newPRGCartridge(id, 0x20000)
 	bankSize := 0x2000
 	if id == 10 {
 		bankSize = 0x4000

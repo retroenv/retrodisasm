@@ -24,7 +24,7 @@ func directTransferTarget(info *offset.DisasmOffset, from, target uint16) bool {
 		return (name == cpu6502.JsrName || name == cpu6502.JmpName) && ins.operand == target
 
 	case cpu6502.RelativeAddressing:
-		return from+2+uint16(int8(byte(ins.operand))) == target
+		return relativeBranchTarget(from, byte(ins.operand)) == target
 	default:
 		return false
 	}

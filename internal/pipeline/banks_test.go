@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"bytes"
+	"iter"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/retroenv/retrodisasm/internal/assembler"
 	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrodisasm/internal/verification"
@@ -17,6 +19,14 @@ import (
 	"github.com/retroenv/retrogolib/assert"
 	"github.com/retroenv/retrogolib/log"
 )
+
+// bankedFormats are the assembler formats of the banked output tests.
+var bankedFormats = []string{
+	assembler.Ca65,
+	assembler.Asm6,
+	assembler.Nesasm,
+	assembler.Retroasm,
+}
 
 func TestUNROMBankOutput(t *testing.T) {
 	// Switchable bank tails are code/data, not interrupt vectors.
@@ -202,6 +212,70 @@ func disassembleBanked(t *testing.T, cart *cartridge.Cartridge, format string,
 	assert.NoError(t, cart.Save(&rom))
 	assert.NoError(t, os.WriteFile(opts.Input, rom.Bytes(), 0o600))
 	return app, opts, output.String()
+}
+
+// bankedOutputs yields each assembler format with combined and with split
+// bank files.
+func bankedOutputs() iter.Seq2[string, bool] {
+	return func(yield func(string, bool) bool) {
+		for _, format := range bankedFormats {
+			for _, split := range []bool{false, true} {
+				if !yield(format, split) {
+					return
+				}
+			}
+		}
+	}
+}
+
+// outputName returns the subtest name of an assembler format and a bank file
+// layout.
+func outputName(format string, split bool) string {
+	return format + "/split=" + strconv.FormatBool(split)
+}
+
+// verifyReassembly verifies the banked output in a subtest.
+func verifyReassembly(t *testing.T, format string, opts options.Program, cart *cartridge.Cartridge,
+	app *program.Program) {
+
+	t.Helper()
+	t.Run("reassembly", func(t *testing.T) {
+		verifyBankedOutput(t, format, opts, cart, app)
+	})
+}
+
+// disassembleEmulated disassembles the cartridge to ca65 output with two
+// emulated frames as code hints and with a quality report. It writes the ROM
+// and the output for the verification and returns the report.
+func disassembleEmulated(t *testing.T, cart *cartridge.Cartridge) (*program.Program, options.Program, string) {
+	t.Helper()
+	dir := t.TempDir()
+	opts := options.Program{}
+	opts.Input = filepath.Join(dir, "input.nes")
+	opts.Output = filepath.Join(dir, "output.asm")
+	opts.Assembler = assembler.Ca65
+	opts.Quality = true
+	disOpts := options.NewDisassembler(assembler.Ca65, "nes")
+	disOpts.EmulateFrames = 2
+	var source, rom bytes.Buffer
+	var report strings.Builder
+	p := New(log.NewTestLogger(t))
+	p.report = &report
+	app, err := p.ExecuteWithCartridge(t.Context(), cart, opts, disOpts, &source, arch.NES)
+	assert.NoError(t, err)
+	assert.NoError(t, cart.Save(&rom))
+	assert.NoError(t, os.WriteFile(opts.Input, rom.Bytes(), 0o600))
+	assert.NoError(t, os.WriteFile(opts.Output, source.Bytes(), 0o600))
+	return app, opts, report.String()
+}
+
+// newPRGCartridge returns a cartridge with CHR RAM and an empty PRG ROM.
+func newPRGCartridge(mapperID uint16, prgSize int) *cartridge.Cartridge {
+	cart := cartridge.New()
+	cart.Mapper = mapperID
+	cart.PRG = make([]byte, prgSize)
+	cart.CHR = nil
+	return cart
 }
 
 func axromCartridge() *cartridge.Cartridge {

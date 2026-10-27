@@ -76,9 +76,7 @@ func (ar *Arch6502) initializeOffsetInfo(offsetInfo *offset.DisasmOffset) (bool,
 }
 
 func (ar *Arch6502) hasCodeEvidence(address uint16) bool {
-	checker, ok := ar.dis.(codeEvidence)
-	return ar.dis.IsBranchDestination(address) ||
-		ok && (checker.IsExecutedOpcode(address) || checker.IsExploredOpcode(address))
+	return ar.dis.IsBranchDestination(address) || ar.isEvidencedOpcode(address)
 }
 
 // branchesIntoProtectedCode rejects unexecuted branches into operand bytes
@@ -99,7 +97,7 @@ func (ar *Arch6502) branchesIntoProtectedCode(address uint16, opcode cpu6502.Opc
 		if err != nil {
 			return false
 		}
-		target = address + 2 + uint16(int8(offset))
+		target = relativeBranchTarget(address, offset)
 
 	case cpu6502.AbsoluteAddressing:
 		word, err := ar.dis.ReadMemoryWord(address + 1)

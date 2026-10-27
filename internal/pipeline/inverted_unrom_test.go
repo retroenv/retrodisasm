@@ -9,22 +9,18 @@ import (
 )
 
 func TestInvertedUNROMBankOutput(t *testing.T) {
-	for _, format := range []string{"ca65", "asm6", "nesasm", "retroasm"} {
-		for _, split := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s/split=%t", format, split), func(t *testing.T) {
-				cart := invertedUNROMCartridge()
-				app, opts, _ := disassembleBanked(t, cart, format, split)
-				assert.Len(t, app.PRG, 4)
-				assert.Equal(t, uint16(0x8000), app.PRG[0].BaseAddress)
-				for bank := 1; bank < 4; bank++ {
-					assert.Equal(t, uint16(0xc000), app.PRG[bank].BaseAddress)
-					assert.Equal(t, fmt.Sprintf("lda #$%02X", 0x40+bank), app.PRG[bank].Offsets[0].Code)
-				}
-				t.Run("reassembly", func(t *testing.T) {
-					verifyBankedOutput(t, format, opts, cart, app)
-				})
-			})
-		}
+	for format, split := range bankedOutputs() {
+		t.Run(outputName(format, split), func(t *testing.T) {
+			cart := invertedUNROMCartridge()
+			app, opts, _ := disassembleBanked(t, cart, format, split)
+			assert.Len(t, app.PRG, 4)
+			assert.Equal(t, uint16(0x8000), app.PRG[0].BaseAddress)
+			for bank := 1; bank < 4; bank++ {
+				assert.Equal(t, uint16(0xc000), app.PRG[bank].BaseAddress)
+				assert.Equal(t, fmt.Sprintf("lda #$%02X", 0x40+bank), app.PRG[bank].Offsets[0].Code)
+			}
+			verifyReassembly(t, format, opts, cart, app)
+		})
 	}
 }
 

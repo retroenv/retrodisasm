@@ -18,23 +18,11 @@ const (
 // The scan follows the fall-through path of a conditional branch.
 func (ar *Arch6502) CallMaySelectOtherBank(from, target uint16) bool {
 	mem, ok := ar.mapper.(*mapper.Mapper)
-	source := ar.mapper.OffsetInfo(from)
-	if !ok || source == nil {
+	if !ok {
 		return false
 	}
-	context := source.Context
-	for range 16 {
-		if ar.dis.IsBranchDestination(from) {
-			return false
-		}
-		start, info := ar.previousParsedInstruction(from)
-		if info == nil || info.Context != context {
-			return false
-		}
+	for start, info := range ar.callPreparation(from) {
 		op := cpu6502.Opcodes[info.Data[0]]
-		if op.Instruction == nil || op.Instruction.Unofficial {
-			return false
-		}
 		if op.Instruction.Name == cpu6502.JsrName &&
 			ar.helperMaySelectOtherBank(mem, binary.LittleEndian.Uint16(info.Data[1:]), target, 0) {
 
@@ -46,7 +34,6 @@ func (ar *Arch6502) CallMaySelectOtherBank(from, target uint16) bool {
 		if stop, possible := ar.storeMaySelectOtherBank(mem, start, info, op, target); stop {
 			return possible
 		}
-		from = start
 	}
 
 	return false

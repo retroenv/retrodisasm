@@ -15,6 +15,11 @@ type valueInputs struct {
 	ram ramInputs
 }
 
+// isInput reports whether the source is a CPU entry register or an entry RAM byte.
+func (source valueSource) isInput() bool {
+	return source >= entryA && source < entryRAM+ramAddressCount
+}
+
 func (source valueSource) ramAddress() (uint16, bool) {
 	if source < entryRAM || source >= entryRAM+ramAddressCount {
 		return 0, false

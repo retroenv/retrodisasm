@@ -17,6 +17,14 @@ import (
 	"github.com/retroenv/retrogolib/set"
 )
 
+// Mapper numbers of the banked test cartridges.
+const (
+	uxromMapper uint16 = 2
+	mmc3Mapper  uint16 = 4
+	mmc2Mapper  uint16 = 9
+	gtromMapper uint16 = 111
+)
+
 func TestMappingTraceStopsAtUnofficial(t *testing.T) {
 	// Mapping continuations must not resume code after an unofficial opcode.
 	// Direct branches and explicit code hints must still permit that opcode.
@@ -68,17 +76,14 @@ func TestMappingTraceStopsAtUnofficial(t *testing.T) {
 }
 
 func TestMappingCallReturnsToSelectedBank(t *testing.T) {
-	cart := &cartridge.Cartridge{
-		Mapper: 9,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(mmc2Mapper)
 	// The function in fixed ROM selects bank 1 before it returns to $8003.
 	copy(cart.PRG, []byte{0x20, 0, 0xe1, 0x20, 0x10, 0x80, 0x60})
 	copy(cart.PRG[0x2003:], []byte{0xa9, 0x42, 0x60})
 	copy(cart.PRG[0xe100:], []byte{0xa9, 1, 0x8d, 0, 0xa0, 0x60})
 	copy(cart.PRG[0xe000:], []byte{0xa9, 0, 0x8d, 0, 0xa0, 0x4c, 0, 0x80})
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis := newNESTestProgram(t, cart)
 	app, err := dis.analyzeMappings(t.Context())
 	assert.NoError(t, err)
 	assert.Equal(t, "lda #$42", app.PRG[1].Offsets[3].Code)
@@ -87,10 +92,7 @@ func TestMappingCallReturnsToSelectedBank(t *testing.T) {
 }
 
 func TestMappingFixedCodeCallsSelectedBank(t *testing.T) {
-	cart := &cartridge.Cartridge{
-		Mapper: 9,
-		PRG:    make([]byte, 0x10000),
-	}
+	cart := newBankedCartridge(mmc2Mapper)
 	// The return stays in fixed ROM, but its next call uses the new bank.
 	copy(cart.PRG, []byte{0x4c, 0, 0xe1})
 	copy(cart.PRG[0x2010:], []byte{0xa9, 0x42, 0x60})
@@ -98,7 +100,7 @@ func TestMappingFixedCodeCallsSelectedBank(t *testing.T) {
 	copy(cart.PRG[0xe200:], []byte{0xa9, 1, 0x8d, 0, 0xa0, 0x60})
 	copy(cart.PRG[0xe000:], []byte{0xa9, 0, 0x8d, 0, 0xa0, 0x4c, 0, 0x80})
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	dis := newNESTestProgram(t, cart)
 	app, err := dis.analyzeMappings(t.Context())
 	assert.NoError(t, err)
 	assert.Equal(t, "lda #$42", app.PRG[1].Offsets[0x10].Code)
@@ -223,10 +225,7 @@ func TestEmulationHintsWithoutBanking(t *testing.T) {
 	}
 	for _, frames := range []uint64{0, 2} {
 		t.Run(strconv.FormatUint(frames, 10), func(t *testing.T) {
-			cart := &cartridge.Cartridge{
-				PRG: make([]byte, 0x8000),
-				CHR: make([]byte, 0x2000),
-			}
+			cart := newNROMCartridge()
 			opts := options.NewDisassembler(assembler.Ca65, "nes")
 			opts.EmulateFrames = frames
 			dis := testProgram(t, opts, cart, code)
@@ -261,10 +260,7 @@ func TestEmulationHintKeepsJumpEngineContext(t *testing.T) {
 		0x6c, 0x06, 0x00, // $8017: jmp ($0006)
 		0x40, // $801A: rti
 	}
-	cart := &cartridge.Cartridge{
-		PRG: make([]byte, 0x8000),
-		CHR: make([]byte, 0x2000),
-	}
+	cart := newNROMCartridge()
 	opts := options.NewDisassembler(assembler.Ca65, "nes")
 	dis := testProgram(t, opts, cart, code)
 	dis.emulated = []uint16{0x8003, 0x8017}
@@ -277,10 +273,7 @@ func TestEmulationHintKeepsJumpEngineContext(t *testing.T) {
 
 func TestSpeculativeCodeKeepsEarlierInstructions(t *testing.T) {
 	for _, branch := range [][]byte{{0x4c, 1, 0x80}, {0x20, 1, 0x80, 0x60}, {0xd0, 0xef, 0x60}} {
-		cart := &cartridge.Cartridge{
-			PRG: make([]byte, 0x8000),
-			CHR: make([]byte, 0x2000),
-		}
+		cart := newNROMCartridge()
 		code := make([]byte, 0x30)
 		copy(code, []byte{0xa9, 0xea, 0x60})
 		copy(code[0x10:], branch)
@@ -300,8 +293,12 @@ func TestSpeculativeCodeKeepsEarlierInstructions(t *testing.T) {
 }
 
 func TestViewDiscoveryTracksSpeculativeEntries(t *testing.T) {
-	view := mapper.View{Speculative: []uint16{0x8010}}
-	discovery := viewDiscovery{view: view}
+	view := mapper.View{
+		Speculative: []uint16{0x8010},
+	}
+	discovery := viewDiscovery{
+		view: view,
+	}
 	assert.True(t, discovery.matches(view, nil))
 	view.Speculative = []uint16{0x8011}
 	assert.False(t, discovery.matches(view, nil))
@@ -309,10 +306,7 @@ func TestViewDiscoveryTracksSpeculativeEntries(t *testing.T) {
 
 func TestLateCodeEntryRevisitsIndexedData(t *testing.T) {
 	for _, emulated := range []bool{false, true} {
-		cart := &cartridge.Cartridge{
-			PRG: make([]byte, 0x8000),
-			CHR: make([]byte, 0x2000),
-		}
+		cart := newNROMCartridge()
 		code := []byte{0xbd, 3, 0x80, 0xea, 0x60}
 		dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, code)
 		if emulated {
@@ -330,13 +324,12 @@ func TestLateCodeEntryRevisitsIndexedData(t *testing.T) {
 
 func TestExecutedFallthroughOverridesDataReference(t *testing.T) {
 	for _, configuredData := range []bool{false, true} {
-		cart := &cartridge.Cartridge{
-			PRG: make([]byte, 0x8000),
-			CHR: make([]byte, 0x2000),
-		}
+		cart := newNROMCartridge()
 		code := []byte{0xbd, 3, 0x80, 0xea, 0x60}
 		dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, code)
-		dis.executed = &executedCode{opcodes: set.NewFromSlice([]int{0, 3, 4})}
+		dis.executed = &executedCode{
+			opcodes: set.NewFromSlice([]int{0, 3, 4}),
+		}
 		if configuredData {
 			assert.NoError(t, dis.ApplyAnnotations(writeConfig(t, "[data]\n$8003=$8003")))
 		}
@@ -350,15 +343,12 @@ func TestExploredFallthroughOverridesDataReference(t *testing.T) {
 	for _, mapperID := range []uint16{2, 30} {
 		for _, configuredData := range []bool{false, true} {
 			t.Run(fmt.Sprintf("mapper%d/data%t", mapperID, configuredData), func(t *testing.T) {
-				cart := &cartridge.Cartridge{
-					Mapper: mapperID,
-					PRG:    make([]byte, 0x10000),
-				}
+				cart := newBankedCartridge(mapperID)
 				// The indexed read marks the next instruction as data before
 				// the parser reaches it. Mapping exploration reaches both.
 				copy(cart.PRG[0xc000:], []byte{0xbd, 3, 0xc0, 0xea, 0x60})
 				copy(cart.PRG[0xfffc:], []byte{0, 0xc0})
-				dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+				dis := newNESTestProgram(t, cart)
 				if configuredData {
 					assert.NoError(t, dis.ApplyAnnotations(writeConfig(t, "[data]\n$C003=$C003")))
 				}
@@ -369,4 +359,43 @@ func TestExploredFallthroughOverridesDataReference(t *testing.T) {
 			})
 		}
 	}
+}
+
+// newBankedCartridge returns a cartridge with 64 KiB PRG ROM for the mapper.
+func newBankedCartridge(mapperID uint16) *cartridge.Cartridge {
+	return &cartridge.Cartridge{
+		Mapper: mapperID,
+		PRG:    make([]byte, 0x10000),
+	}
+}
+
+// newNROMCartridge returns a cartridge with 32 KiB PRG ROM and 8 KiB CHR ROM
+// and no mapper.
+func newNROMCartridge() *cartridge.Cartridge {
+	return &cartridge.Cartridge{
+		PRG: make([]byte, 0x8000),
+		CHR: make([]byte, 0x2000),
+	}
+}
+
+// setEmptyExploration marks the mapping exploration as complete with no
+// decoded instructions.
+func setEmptyExploration(dis *Disasm) {
+	dis.explorationComplete = true
+	dis.explored = set.New[uint64]()
+	dis.knownExplored = set.New[uint64]()
+}
+
+// newTestViewAnalysis returns the analysis of the view in an exploration
+// that contains the views.
+func newTestViewAnalysis(t *testing.T, dis *Disasm, view mapper.View, views ...mapper.View) *Disasm {
+	t.Helper()
+
+	index := newExplorationIndex(mapper.Exploration{
+		Views: views,
+	})
+	next, err := dis.newViewAnalysis(t.Context(), view, index, nil)
+	assert.NoError(t, err)
+
+	return next
 }

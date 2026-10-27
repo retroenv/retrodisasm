@@ -32,16 +32,22 @@ func TestRAMValueSourceBounds(t *testing.T) {
 
 func TestRAMValueSourceCopiesAndWrites(t *testing.T) {
 	regs := registers{
-		ram: ramConstants{sources: true},
+		ram: ramConstants{
+			sources: true,
+		},
 	}
 	load := flowInstruction{
 		op:      cpu6502.Opcodes[0xad],
 		operand: 0x1810,
 	}
 	regs = load.apply(nil, mapper.Snapshot{}, regs)
-	want := knownByte{from: entryRAM + 0x10}
+	want := knownByte{
+		from: entryRAM + 0x10,
+	}
 	assert.Equal(t, want, regs.a)
-	transfer := flowInstruction{op: cpu6502.Opcodes[0xa8]}
+	transfer := flowInstruction{
+		op: cpu6502.Opcodes[0xa8],
+	}
 	regs = transfer.apply(nil, mapper.Snapshot{}, regs)
 	assert.Equal(t, want, regs.y)
 	regs.ram.write(0x10, knownByte{})
@@ -50,7 +56,9 @@ func TestRAMValueSourceCopiesAndWrites(t *testing.T) {
 	regs.ram.supplied.add(0x11)
 	assert.Equal(t, knownByte{}, regs.ram.readInput(0x11))
 	assert.Equal(t, want, joinKnown(want, want))
-	assert.Equal(t, knownByte{}, joinKnown(want, knownByte{from: entryRAM + 0x11}))
+	assert.Equal(t, knownByte{}, joinKnown(want, knownByte{
+		from: entryRAM + 0x11,
+	}))
 	computed := want.add(1)
 	assert.Equal(t, want.from, computed.from.inputSource())
 	caller := registers{}
@@ -65,7 +73,9 @@ func TestReturnedRAMValueSources(t *testing.T) {
 	caller := registers{}
 	caller.ram.write(0x10, fullyKnown(0x42))
 	exit := registers{
-		ram: ramConstants{sources: true},
+		ram: ramConstants{
+			sources: true,
+		},
 	}
 	exit.a = exit.ram.readInput(0x10)
 	exit.ram.write(0x10, knownByte{})
@@ -76,7 +86,9 @@ func TestReturnedRAMValueSources(t *testing.T) {
 	assert.Equal(t, knownByte{}, returned.ram.readInput(0x10))
 	assert.False(t, returned.ram.sources)
 	outer := registers{
-		ram: ramConstants{sources: true},
+		ram: ramConstants{
+			sources: true,
+		},
 	}
 	nested := composeRegisters(outer, exit)
 	assert.Equal(t, exit.a, nested.a)
@@ -87,9 +99,11 @@ func TestReturnedRAMValueSources(t *testing.T) {
 func TestIndirectAddressesRequestCopiedRAMSources(t *testing.T) {
 	for _, opcode := range []byte{0x6c, 0xb1, 0xa1} {
 		regs := registers{
-			x:   fullyKnown(0),
-			y:   fullyKnown(0),
-			ram: ramConstants{sources: true},
+			x: fullyKnown(0),
+			y: fullyKnown(0),
+			ram: ramConstants{
+				sources: true,
+			},
 		}
 		regs.ram.write(0x40, regs.ram.readInput(0x10))
 		regs.ram.write(0x41, regs.ram.readInput(0x11))
@@ -99,7 +113,9 @@ func TestIndirectAddressesRequestCopiedRAMSources(t *testing.T) {
 		}
 		inputs := ins.indirectInputs(nil, mapper.Snapshot{}, regs)
 		assert.Equal(t, dependency(0), inputs.cpu)
-		assert.Equal(t, ramInputs{zero: [4]uint64{3 << 0x10}}, inputs.ram)
+		assert.Equal(t, ramInputs{
+			zero: [4]uint64{3 << 0x10},
+		}, inputs.ram)
 		assert.Equal(t, ramInputs{}, ins.ramInputs(nil, mapper.Snapshot{}, regs))
 	}
 }

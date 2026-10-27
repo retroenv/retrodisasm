@@ -38,9 +38,8 @@ func TestMeasurePhysicalCoverage(t *testing.T) {
 		Code: "rts",
 		Type: program.CodeOffset,
 	}
-	alias := *first
-	alias.BaseAddress = 0xa000
-	app := &program.Program{PRG: []*program.PRGBank{first, second, &alias}}
+	alias := aliasBank(first, 0xa000)
+	app := testProgram(first, second, alias)
 	sample := Sample{
 		Frames:   120,
 		Opcodes:  []int{16, 0, 2, 4, 0},
@@ -70,7 +69,7 @@ func TestMeasureOverlappingCode(t *testing.T) {
 		Code: "nop",
 		Type: program.CodeOffset,
 	}
-	coverage := Measure(&program.Program{PRG: []*program.PRGBank{bank}}, Sample{
+	coverage := Measure(testProgram(bank), Sample{
 		Opcodes:  []int{0, 1},
 		Operands: []int{1},
 	})
@@ -85,8 +84,8 @@ func TestMeasureRawOverlap(t *testing.T) {
 	bank.Offsets[0].SetType(program.CodeAsData)
 	bank.Offsets[1].Code = "tya"
 	bank.Offsets[2].Code = "rts"
-	sample := Sample{Opcodes: []int{0x4000, 0x4001, 0x4002}}
-	app := &program.Program{PRG: []*program.PRGBank{bank, bank}}
+	sample := opcodeSample(0x4000, 0x4001, 0x4002)
+	app := testProgram(bank, bank)
 	coverage := Measure(app, sample)
 	assert.Equal(t, []int{0x4000}, coverage.Raw)
 	assert.Equal(t, []int{0x4000}, coverage.RawOverlaps)
@@ -126,7 +125,7 @@ func TestRawOverlapRequiresOneMappingWindow(t *testing.T) {
 		Code: "tya",
 		Type: program.CodeOffset,
 	}
-	coverage := Measure(&program.Program{PRG: []*program.PRGBank{bank}}, Sample{Opcodes: []int{0x1fff, 0x2000}})
+	coverage := Measure(testProgram(bank), opcodeSample(0x1fff, 0x2000))
 	assert.Equal(t, []int{0x1fff}, coverage.Raw)
 	assert.Empty(t, coverage.RawOverlaps)
 }

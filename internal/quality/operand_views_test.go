@@ -11,53 +11,36 @@ import (
 )
 
 func TestOperandConflictsKeepExecutedCPUAddress(t *testing.T) {
-	bank := testBank(code(0xea))
-	bank.Offsets[0].Code = "nop"
-	loc := mapper.InstructionLocation{
-		ROMOffset: 0,
-		Address:   0xa000,
-	}
+	bank := decodedTestBank(code(0xea))
+	loc := cpuView(0, 0xa000)
 	sample := Sample{
 		OperandViews: []mapper.InstructionLocation{loc, loc},
 	}
-	app := &program.Program{
-		PRG: []*program.PRGBank{bank},
-	}
+	app := testProgram(bank)
 	coverage := Measure(app, sample)
 	assert.Equal(t, []int{0}, coverage.Conflicts)
 	assert.Empty(t, coverage.ConflictViews)
 	assert.Equal(t, []mapper.InstructionLocation{loc}, coverage.Sample.OperandViews)
 	assert.Len(t, sample.OperandViews, 2)
-	alias := *bank
-	alias.BaseAddress = 0xa000
-	app.PRG = append(app.PRG, &alias, &alias)
+	alias := aliasBank(bank, 0xa000)
+	app.PRG = append(app.PRG, alias, alias)
 	coverage = Measure(app, sample)
 	assert.Equal(t, []mapper.InstructionLocation{loc}, coverage.ConflictViews)
 }
 
 func TestOperandViewSurvivesOpcodeAtAnotherAlias(t *testing.T) {
-	bank := testBank(code(0xea))
-	bank.Offsets[0].Code = "nop"
-	loc := mapper.InstructionLocation{
-		ROMOffset: 0,
-		Address:   0xa000,
-	}
+	bank := decodedTestBank(code(0xea))
+	loc := cpuView(0, 0xa000)
 	sample := Sample{
 		Views: []mapper.InstructionLocation{
-			{
-				ROMOffset: 0,
-				Address:   0x8000,
-			},
+			cpuView(0, 0x8000),
 		},
 		OperandViews: []mapper.InstructionLocation{loc},
 	}
-	app := &program.Program{
-		PRG: []*program.PRGBank{bank},
-	}
+	app := testProgram(bank)
 	before := Measure(app, sample)
-	alias := *bank
-	alias.BaseAddress = 0xa000
-	app.PRG = append(app.PRG, &alias)
+	alias := aliasBank(bank, 0xa000)
+	app.PRG = append(app.PRG, alias)
 	after := Measure(app, sample)
 	assert.Empty(t, after.Conflicts)
 	assert.Equal(t, []mapper.InstructionLocation{loc}, after.ConflictViews)
@@ -76,10 +59,7 @@ func TestOperandViewSurvivesOpcodeAtAnotherAlias(t *testing.T) {
 }
 
 func TestOperandViewsKeepOverlappingCode(t *testing.T) {
-	loc := mapper.InstructionLocation{
-		ROMOffset: 1,
-		Address:   0x8001,
-	}
+	loc := cpuView(1, 0x8001)
 	sample := Sample{
 		Views:        []mapper.InstructionLocation{loc},
 		OperandViews: []mapper.InstructionLocation{loc, loc},
@@ -93,10 +73,7 @@ func TestOperandViewsKeepOverlappingCode(t *testing.T) {
 func TestCompareRequiresSameOperandViews(t *testing.T) {
 	sample := Sample{
 		OperandViews: []mapper.InstructionLocation{
-			{
-				ROMOffset: 1,
-				Address:   0x8001,
-			},
+			cpuView(1, 0x8001),
 		},
 	}
 	before := Measure(&program.Program{}, sample)
@@ -107,10 +84,7 @@ func TestCompareRequiresSameOperandViews(t *testing.T) {
 }
 
 func TestWriteOperandViewsReturnsEvidenceAndErrors(t *testing.T) {
-	loc := mapper.InstructionLocation{
-		ROMOffset: 1,
-		Address:   0x8001,
-	}
+	loc := cpuView(1, 0x8001)
 	coverage := Coverage{
 		Sample: Sample{
 			OperandViews: []mapper.InstructionLocation{loc},

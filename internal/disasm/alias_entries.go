@@ -52,10 +52,7 @@ func (pm *programMerger) selectedAliasViews() []mapper.ViewKey {
 			continue
 		}
 		if base := pm.baseView(canonical); base != nil {
-			keys = append(keys, mapper.ViewKey{
-				Bank:   base.ID,
-				Origin: base.BaseAddress,
-			})
+			keys = append(keys, viewKey(base.ID, base.BaseAddress))
 		}
 	}
 
@@ -65,10 +62,7 @@ func (pm *programMerger) selectedAliasViews() []mapper.ViewKey {
 func (pm *programMerger) aliasEntries(base *program.PRGBank) []uint16 {
 	entries := set.New[uint16]()
 	for _, origin := range pm.origins[base.ID] {
-		key := mapper.ViewKey{
-			Bank:   base.ID,
-			Origin: origin,
-		}
+		key := viewKey(base.ID, origin)
 		source := pm.views[key]
 		if source == nil || source == base {
 			continue
@@ -80,9 +74,7 @@ func (pm *programMerger) aliasEntries(base *program.PRGBank) []uint16 {
 				continue
 			}
 			target := base.Offsets[index]
-			if len(target.Data) == 0 ||
-				target.IsType(program.CodeOffset|program.CodeAsData|program.FunctionReference|program.JumpTable|program.ExpressionData) {
-
+			if len(target.Data) == 0 || target.IsType(parsedEntryTypes|program.ExpressionData) {
 				continue
 			}
 			entries.Add(base.BaseAddress + uint16(index))

@@ -1,11 +1,8 @@
 package m6502
 
 import (
-	"slices"
-
 	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/offset"
-	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
@@ -13,12 +10,11 @@ import (
 // Their stored pointer can be used by another code context in this bank view.
 func (ar *Arch6502) recordCallbackTableAssignment(address uint16, store *offset.DisasmOffset) {
 	for _, size := range []int{2, 3} {
-		prefix := 6 + size
-		if int(address) < int(max(ar.codeBaseAddress, store.Context))+prefix {
+		start, code, ok := ar.precedingInstructions(address, store.Context, []int{3, size, 3},
+			sequenceSameContext|sequenceNoCodeAsData)
+		if !ok {
 			continue
 		}
-		start := address - uint16(prefix)
-		code := ar.callbackTableBytes(start, size, store.Context)
 		code = append(code, store.Data...)
 		first, dest1, rest, ok := tableByteSource(code)
 		if !ok || len(rest) == 0 {
@@ -34,57 +30,23 @@ func (ar *Arch6502) recordCallbackTableAssignment(address uint16, store *offset.
 		}
 		index := ar.callbackTableIndex(start, code[0], store.Context)
 		ar.scanCallbackTable(pointer, first, second, index, address)
-		pointer.low, pointer.high = pointer.high, pointer.low
-		ar.scanCallbackTable(pointer, second, first, index, address)
+		ar.scanCallbackTable(pointer.reversed(), second, first, index, address)
 	}
 }
 
 func (ar *Arch6502) callbackTablePointer(first, second uint16) (callbackPointer, bool) {
-	low, lowOK := ar.callbackRAMAddress(first)
-	high, highOK := ar.callbackRAMAddress(second)
-	pointer := callbackPointer{
-		low:  low,
-		high: high,
-	}
-
-	return pointer, lowOK && highOK && low != high && !callbackTableStackByte(low) && !callbackTableStackByte(high)
-}
-
-func (ar *Arch6502) callbackTableBytes(address uint16, storeSize int, context uint16) []byte {
-	var code []byte
-	for _, size := range []int{3, storeSize, 3} {
-		info := ar.mapper.OffsetInfo(address)
-		if info == nil || info.Opcode == nil || len(info.Data) != size ||
-			info.Context != context || info.IsType(program.CodeAsData) {
-
-			return nil
-		}
-		code = append(code, info.Data...)
-		address += uint16(size)
-	}
-
-	return code
+	pointer, ok := ar.callbackRAMPointer(first, second)
+	return pointer, ok && !isStackRAM(pointer.low) && !isStackRAM(pointer.high)
 }
 
 // callbackTableIndex uses decoded straight-line preparation to bound an index.
 // A branch destination can bypass earlier instructions and ends the scan.
 func (ar *Arch6502) callbackTableIndex(address uint16, opcode byte, context uint16) knownByte {
-	lower := max(ar.codeBaseAddress, context)
-	if int(address)-int(lower) > jumpEngineMaxContextSize {
-		lower = address - jumpEngineMaxContextSize
-	}
+	prefix, _ := ar.previousInstructions(address, ar.backwardScanLimit(address, context),
+		func(end uint16, info *offset.DisasmOffset) bool {
+			return !ar.dis.IsBranchDestination(end) && info.Context == context && localTableSource(info)
+		})
 
-	var prefix []*offset.DisasmOffset
-	for address > lower && !ar.dis.IsBranchDestination(address) {
-		start, info := ar.previousCallInstruction(address, lower)
-		if info == nil || info.Context != context || !localTableSource(info) {
-			break
-		}
-		prefix = append(prefix, info)
-		address = start
-	}
-
-	slices.Reverse(prefix)
 	regs := registers{}
 	for _, info := range prefix {
 		ins := flowInstruction{
@@ -102,11 +64,7 @@ func (ar *Arch6502) callbackTableIndex(address uint16, opcode byte, context uint
 		regs = ins.apply(nil, mapper.Snapshot{}, regs)
 	}
 
-	if cpu6502.Opcodes[opcode].Addressing == cpu6502.AbsoluteXAddressing {
-		return regs.x
-	}
-
-	return regs.y
+	return tableLoadIndex(regs, opcode)
 }
 
 func (ar *Arch6502) scanCallbackTable(pointer callbackPointer, low, high uint16, index knownByte, from uint16) {
@@ -121,10 +79,9 @@ func (ar *Arch6502) scanCallbackTable(pointer callbackPointer, low, high uint16,
 	if !valid {
 		return
 	}
-	base := int(min(low, high))
 	limit := int(ar.LastCodeAddress())
 	for i := start; i < table.count && int(max(low, high))+int(i) < limit; i += step {
-		target, valid := ar.readCallbackTableEntry(low+i, high+i)
+		target, valid := ar.readSplitTableEntry(low+i, high+i)
 		if !valid {
 			return
 		}
@@ -132,8 +89,8 @@ func (ar *Arch6502) scanCallbackTable(pointer callbackPointer, low, high uint16,
 			return
 		}
 
-		if step == 2 && int(target) >= base {
-			limit = min(limit, int(target))
+		if step == 2 {
+			limit = interleavedTargetLimit(low, high, target, limit)
 			if int(max(low, high))+int(i) >= limit {
 				return
 			}
@@ -149,20 +106,9 @@ func (ar *Arch6502) callbackTableEntry(pointer callbackPointer, low, high uint16
 	if int(max(low, high))+int(index) >= int(ar.LastCodeAddress()) {
 		return
 	}
-	if target, valid := ar.readCallbackTableEntry(low+uint16(index), high+uint16(index)); valid {
+	if target, valid := ar.readSplitTableEntry(low+uint16(index), high+uint16(index)); valid {
 		ar.addCallbackStore(pointer, target, from)
 	}
-}
-
-func (ar *Arch6502) readCallbackTableEntry(low, high uint16) (uint16, bool) {
-	if max(low, high) >= ar.LastCodeAddress() || !ar.isSplitTableByte(low) || !ar.isSplitTableByte(high) {
-		return 0, false
-	}
-	lo, lowErr := ar.dis.ReadMemory(low)
-	hi, highErr := ar.dis.ReadMemory(high)
-	target := uint16(lo) | uint16(hi)<<8
-
-	return target, lowErr == nil && highErr == nil && target >= ar.codeBaseAddress && target < ar.LastCodeAddress()
 }
 
 func callbackTableRange(low, high uint16, index knownByte) (splitJumpTable, uint16, uint16, bool) {
@@ -180,8 +126,4 @@ func callbackTableRange(low, high uint16, index knownByte) (splitJumpTable, uint
 	}
 
 	return table, uint16(index.value & 1), 2, true
-}
-
-func callbackTableStackByte(address uint16) bool {
-	return address >= 0x100 && address < 0x200
 }

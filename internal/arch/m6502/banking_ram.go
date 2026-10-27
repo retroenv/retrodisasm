@@ -5,6 +5,13 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
+// stackRAMInputs holds the CPU stack page. A push or JSR can write each byte.
+var stackRAMInputs = func() ramInputs {
+	var inputs ramInputs
+	inputs.addRange(cpu6502.StackBase, cpu6502.StackBase+0x100)
+	return inputs
+}()
+
 // ramConstants keeps the values of CPU and cartridge RAM bytes.
 // Values can be constants or references to CPU registers and RAM at function entry.
 // A call gets only the RAM inputs that it reads. The written bits record all
@@ -26,6 +33,17 @@ func (ram *ramConstants) read(address uint16) knownByte {
 func (ram *ramConstants) canResolve(address uint16) bool {
 	value := ram.read(address)
 	return value.known() || value.from != noEntry || ram.missing(address)
+}
+
+// missing reports whether a byte is not written and not supplied.
+func (ram *ramConstants) missing(address uint16) bool {
+	return !ram.written.contains(address) && !ram.supplied.contains(address)
+}
+
+// zeroPagePointer reads the two bytes of a zero-page pointer.
+// The high-byte address wraps in zero page.
+func (ram *ramConstants) zeroPagePointer(pointer byte) (knownByte, knownByte) {
+	return ram.read(uint16(pointer)), ram.read(uint16(pointer + 1))
 }
 
 func (ram *ramConstants) write(address uint16, value knownByte) {
@@ -100,13 +118,9 @@ func (ins flowInstruction) mapperStore(mem *mapper.Mapper, state mapper.Snapshot
 }
 
 func (ins flowInstruction) applyRAM(mem *mapper.Mapper, state mapper.Snapshot, regs registers) ramConstants {
-	switch ins.op.Instruction.Name {
-	case cpu6502.PhaName, cpu6502.PhpName, cpu6502.JsrName:
-		var stack ramInputs
-		stack.addRange(0x100, 0x200)
-		return regs.ram.clear(stack)
+	if ins.pushesStack() {
+		return regs.ram.clear(stackRAMInputs)
 	}
-
 	if !ins.writesRAM() {
 		return regs.ram
 	}
@@ -153,11 +167,7 @@ func (ins flowInstruction) indexedWriteBase(regs registers) (uint16, bool) {
 		return ins.operand, true
 
 	case cpu6502.IndirectYAddressing:
-		pointer := byte(ins.operand)
-		low := regs.ram.read(uint16(pointer))
-		high := regs.ram.read(uint16(pointer + 1))
-
-		return uint16(low.value) | uint16(high.value)<<8, low.known() && high.known()
+		return knownWord(regs.ram.zeroPagePointer(byte(ins.operand)))
 	}
 
 	return 0, false
@@ -176,9 +186,7 @@ func (ins flowInstruction) indexedWriteRange(regs registers) (uint32, uint32, bo
 	case cpu6502.AbsoluteYAddressing:
 
 	case cpu6502.IndirectYAddressing:
-		pointer := byte(ins.operand)
-		low := regs.ram.read(uint16(pointer))
-		high := regs.ram.read(uint16(pointer + 1))
+		low, high := regs.ram.zeroPagePointer(byte(ins.operand))
 		if low.mask|high.mask == 0 {
 			return 0, 0, false
 		}
@@ -220,6 +228,16 @@ func (ins flowInstruction) mapperIndexSource(mem *mapper.Mapper, regs registers)
 	return 0
 }
 
+// pushesStack reports whether the instruction writes to the CPU stack page.
+func (ins flowInstruction) pushesStack() bool {
+	switch ins.op.Instruction.Name {
+	case cpu6502.PhaName, cpu6502.PhpName, cpu6502.JsrName:
+		return true
+	default:
+		return false
+	}
+}
+
 // writesRAM excludes accumulator operations that only read their operand.
 // The shared read/write category also includes ADC, SBC, ORA, and EOR.
 func (ins flowInstruction) writesRAM() bool {
@@ -248,25 +266,23 @@ func (ins flowInstruction) indirectAddress(regs registers) (uint16, bool) {
 	if !index.known() {
 		return 0, false
 	}
-	low := regs.ram.read(uint16(pointer))
-	high := regs.ram.read(uint16(pointer + 1))
-	address := uint16(low.value) | uint16(high.value)<<8
+	address, known := knownWord(regs.ram.zeroPagePointer(pointer))
 	if ins.op.Addressing == cpu6502.IndirectYAddressing {
 		address += uint16(index.value)
 	}
 
-	return address, low.known() && high.known()
+	return address, known
 }
 
 // indirectInputs requests entry values used in an indirect address.
 // RAM stores can retain these references until the address is used.
 func (ins flowInstruction) indirectInputs(mem *mapper.Mapper, state mapper.Snapshot, regs registers) valueInputs {
 	var needs valueInputs
-	var values []knownByte
 	switch ins.op.Addressing {
 	case cpu6502.IndirectAddressing:
-		high := ins.operand&0xff00 | uint16(byte(ins.operand+1))
-		values = []knownByte{regs.readMemory(mem, state, ins.operand), regs.readMemory(mem, state, high)}
+		low, high := ins.indirectJumpPointer(mem, state, regs)
+		needs.add(low.from)
+		needs.add(high.from)
 
 	case cpu6502.IndirectXAddressing, cpu6502.IndirectYAddressing:
 		pointer := byte(ins.operand)
@@ -280,18 +296,13 @@ func (ins flowInstruction) indirectInputs(mem *mapper.Mapper, state mapper.Snaps
 			pointer += index.value
 		}
 
-		low := regs.ram.readInput(uint16(pointer))
-		high := regs.ram.readInput(uint16(pointer + 1))
-		values = []knownByte{low, high}
+		needs.add(regs.ram.readInput(uint16(pointer)).from)
+		needs.add(regs.ram.readInput(uint16(pointer + 1)).from)
 		// Request the index with pointer inputs that callers can still supply.
 		// A byte that was supplied or written as unknown cannot be resolved.
 		if regs.ram.canResolve(uint16(pointer)) && regs.ram.canResolve(uint16(pointer+1)) {
-			values = append(values, index)
+			needs.add(index.from)
 		}
-	}
-
-	for _, value := range values {
-		needs.add(value.from)
 	}
 
 	return needs
@@ -305,13 +316,24 @@ func (ins flowInstruction) jumpTarget(mem *mapper.Mapper, state mapper.Snapshot,
 	if ins.op.Addressing != cpu6502.IndirectAddressing {
 		return 0, false
 	}
-	low := regs.readMemory(mem, state, ins.operand)
-	highAddress := ins.operand&0xff00 | uint16(byte(ins.operand+1))
-	high := regs.readMemory(mem, state, highAddress)
+	return knownWord(ins.indirectJumpPointer(mem, state, regs))
+}
 
-	return uint16(low.value) | uint16(high.value)<<8, low.known() && high.known()
+// indirectJumpPointer reads the two pointer bytes of an indirect JMP.
+func (ins flowInstruction) indirectJumpPointer(mem *mapper.Mapper, state mapper.Snapshot,
+	regs registers) (knownByte, knownByte) {
+
+	return regs.readMemory(mem, state, ins.operand), regs.readMemory(mem, state, samePageNext(ins.operand))
 }
 
 func unknownRAM() ramConstants {
-	return ramConstants{written: allRAMInputs}
+	return ramConstants{
+		written: allRAMInputs,
+	}
+}
+
+// knownWord combines two bytes into a little-endian word.
+// The word is known only when both bytes are known.
+func knownWord(low, high knownByte) (uint16, bool) {
+	return uint16(low.value) | uint16(high.value)<<8, low.known() && high.known()
 }

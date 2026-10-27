@@ -40,7 +40,7 @@ func (m *missedCode) report(report *Report) {
 	}
 
 	examples := slices.SortedFunc(maps.Values(m.candidates), compareMissedExamples)
-	report.MissedExamples = examples[:min(len(examples), maxExamples)]
+	report.MissedExamples = firstExamples(examples)
 }
 
 func compareMissedExamples(first, second MissedExample) int {

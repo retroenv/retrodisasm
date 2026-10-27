@@ -7,7 +7,7 @@ import (
 )
 
 func TestEntryStateKeepsRequiredBindings(t *testing.T) {
-	mem := latchMapper(t, 4, 0x20000)
+	mem := newTestMapper(t, 4, 0x20000)
 	caller := mem.PowerOn()
 	caller, _ = mem.Write(caller, 0x8000, 6)
 	caller, _ = mem.Write(caller, 0x8001, 2)

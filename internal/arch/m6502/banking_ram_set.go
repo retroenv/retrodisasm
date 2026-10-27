@@ -156,7 +156,3 @@ func (inputs *ramInputs) addresses() iter.Seq[uint16] {
 		}
 	}
 }
-
-func (ram *ramConstants) missing(address uint16) bool {
-	return !ram.written.contains(address) && !ram.supplied.contains(address)
-}

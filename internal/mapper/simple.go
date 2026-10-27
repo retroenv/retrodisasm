@@ -9,18 +9,29 @@ const (
 	switchUpper
 )
 
-// simpleBank is the register that holds the selected bank. Its value uses the
-// first two register bytes.
-const simpleBank = 0
+const (
+	// simpleBank is the register that holds the selected bank. Its value uses
+	// the first two register bytes.
+	simpleBank = 0
+
+	// upperRegister decodes a bank latch at $C000-$FFFF as register mask and
+	// register base.
+	upperRegister = 0xc000
+)
 
 type simpleModel struct {
 	size int
 	mode banking
+
 	// bankMask and bankShift select PRG bits when a mask is set.
-	bankMask      byte
-	bankShift     byte
-	registerStart uint16
-	conflicts     busConflict
+	bankMask  byte
+	bankShift byte
+
+	// An address is a register if address&registerMask equals registerBase.
+	// A zero mask selects all addresses from $8000 to $FFFF.
+	registerMask uint16
+	registerBase uint16
+	conflicts    busConflict
 }
 
 // BankRegisters returns the registers that can select different PRG banks.
@@ -113,17 +124,34 @@ func (sm simpleModel) Windows(state Snapshot) windowSet {
 	off := (int(state.registers[0]) | int(state.registers[1])<<8) * sm.BankSize()
 	switch sm.mode {
 	case switchLower:
-		fixedBank := window{0xc000, 0x4000, sm.size - 0x4000}
+		fixedBank := window{
+			address:   0xc000,
+			size:      0x4000,
+			romOffset: sm.size - 0x4000,
+		}
 		if !state.known(simpleBank) {
 			return windowSet{fixedBank}
 		}
-		return windowSet{{0x8000, 0x4000, off}, fixedBank}
+		return windowSet{
+			{
+				address:   0x8000,
+				size:      0x4000,
+				romOffset: off,
+			},
+			fixedBank,
+		}
 
 	case switchWhole:
 		if !state.known(simpleBank) {
 			return windowSet{}
 		}
-		return windowSet{{0x8000, 0x8000, off}}
+		return windowSet{
+			{
+				address:   0x8000,
+				size:      0x8000,
+				romOffset: off,
+			},
+		}
 
 	case switchUpper:
 		fixedBank := window{
@@ -133,19 +161,17 @@ func (sm simpleModel) Windows(state Snapshot) windowSet {
 		if !state.known(simpleBank) {
 			return windowSet{fixedBank}
 		}
-		return windowSet{fixedBank, {
-			address:   0xc000,
-			size:      0x4000,
-			romOffset: off,
-		}}
-
-	default:
-		windows := windowSet{{0x8000, sm.size, 0}}
-		if sm.size == 0x4000 {
-			windows[1] = window{0xc000, sm.size, 0}
+		return windowSet{
+			fixedBank,
+			{
+				address:   0xc000,
+				size:      0x4000,
+				romOffset: off,
+			},
 		}
 
-		return windows
+	default:
+		return sm.fixedWindows()
 	}
 }
 
@@ -178,5 +204,29 @@ func (sm simpleModel) WritePartial(state Snapshot, address uint16, value, mask b
 }
 
 func (sm simpleModel) isRegister(address uint16) bool {
-	return sm.mode != fixed && address >= max(0x8000, sm.registerStart)
+	if sm.mode == fixed {
+		return false
+	}
+	if sm.registerMask == 0 {
+		return address >= prgStartAddress
+	}
+	return address&sm.registerMask == sm.registerBase
+}
+
+// fixedWindows maps all PRG ROM. A 16 KiB PRG ROM is mirrored at $C000.
+func (sm simpleModel) fixedWindows() windowSet {
+	windows := windowSet{
+		{
+			address: 0x8000,
+			size:    sm.size,
+		},
+	}
+	if sm.size == 0x4000 {
+		windows[1] = window{
+			address: 0xc000,
+			size:    sm.size,
+		}
+	}
+
+	return windows
 }

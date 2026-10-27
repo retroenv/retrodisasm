@@ -24,8 +24,7 @@ func (ex *mappingExplorer) followIndexedMapperWrite(work flowWork, ins flowInstr
 		return true
 	}
 	if ex.requireValueInputs(work.location, inputs) {
-		ex.trace(work.location.state).stops.Add(work.location.pc)
-		ex.addStop(work.location, prgWindows)
+		ex.stopAt(work.location, prgWindows)
 		return true
 	}
 	if address, value, uniform := ex.uniformIndexedWrite(work, ins, index); uniform {
@@ -37,13 +36,10 @@ func (ex *mappingExplorer) followIndexedMapperWrite(work flowWork, ins flowInstr
 
 		return true
 	}
-	for value := range 256 {
-		if byte(value)&index.mask != index.value {
-			continue
-		}
+	for value := range index.possibleValues() {
 		next := work
 		next.location.speculative = true
-		next.registers = ins.withWriteIndex(work.registers, byte(value))
+		next.registers = ins.withWriteIndex(work.registers, value)
 		if ex.currentInputs(next.location.context) {
 			ex.executeInstruction(next, ins)
 		}
@@ -60,15 +56,12 @@ func (ex *mappingExplorer) uniformIndexedWrite(work flowWork, ins flowInstructio
 	if ins.op.Instruction.Name != cpu6502.StaName {
 		return 0, knownByte{}, false
 	}
-	var first bool
+	var found bool
 	var result mapper.Snapshot
 	var representative uint16
 	var stored knownByte
-	for value := range 256 {
-		if byte(value)&index.mask != index.value {
-			continue
-		}
-		regs := ins.withWriteIndex(work.registers, byte(value))
+	for value := range index.possibleValues() {
+		regs := ins.withWriteIndex(work.registers, value)
 		address, data, known := ins.mapperStore(ex.mem, work.location.state, regs)
 		if !known || !ex.mem.IsRegister(address) {
 			return 0, knownByte{}, false
@@ -77,18 +70,18 @@ func (ex *mappingExplorer) uniformIndexedWrite(work flowWork, ins flowInstructio
 			return 0, knownByte{}, false
 		}
 		states := ex.writeStates(work.location.state, address, data)
-		if len(states) != 1 || first && states[0] != result {
+		if len(states) != 1 || found && states[0] != result {
 			return 0, knownByte{}, false
 		}
-		if !first {
-			first = true
+		if !found {
+			found = true
 			result = states[0]
 			representative = address
 			stored = data
 		}
 	}
 
-	return representative, stored, first
+	return representative, stored, found
 }
 
 func (ex *mappingExplorer) indexedWriteNeeds(work flowWork, ins flowInstruction,
@@ -97,11 +90,8 @@ func (ex *mappingExplorer) indexedWriteNeeds(work flowWork, ins flowInstruction,
 	var modeled bool
 	var bankNeeds uint8
 	var inputs valueInputs
-	for value := range 256 {
-		if byte(value)&index.mask != index.value {
-			continue
-		}
-		regs := ins.withWriteIndex(work.registers, byte(value))
+	for value := range index.possibleValues() {
+		regs := ins.withWriteIndex(work.registers, value)
 		address, stored, known := ins.mapperStore(ex.mem, work.location.state, regs)
 		if !known || !ex.mem.IsRegister(address) {
 			continue
@@ -130,8 +120,8 @@ func (ins flowInstruction) unknownMapperIndex(mem *mapper.Mapper, regs registers
 	if index.known() {
 		return knownByte{}, false
 	}
-	for value := range 256 {
-		if byte(value)&index.mask == index.value && mem.IsRegister(base+uint16(value)) {
+	for value := range index.possibleValues() {
+		if mem.IsRegister(base + uint16(value)) {
 			return index, true
 		}
 	}

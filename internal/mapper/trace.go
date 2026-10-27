@@ -7,6 +7,9 @@ import (
 	"github.com/retroenv/retrogolib/arch/system/nes/codedatalog"
 )
 
+// mappingWindowSize is the size of the CPU window of each Mapping entry.
+const mappingWindowSize = 0x2000
+
 // Mapping identifies the physical bytes visible in the eight 8 KiB CPU windows.
 // Unmapped windows contain -1. Register latches are deliberately excluded so
 // traces with identical address translation can share decoded instructions.
@@ -38,6 +41,7 @@ type Entry struct {
 	State       Snapshot
 	Address     uint16
 	Speculative bool
+
 	// Vector is the CPU address of the interrupt vector for a confirmed RAM JMP.
 	// Zero identifies an ordinary code entry.
 	Vector uint16
@@ -81,8 +85,8 @@ func (m *Mapper) Mapping(state Snapshot) Mapping {
 		return key
 	}
 	for _, win := range m.layout.Windows(state) {
-		for i := 0; i < win.size; i += 0x2000 {
-			key[(int(win.address)+i)/0x2000] = win.romOffset + i
+		for i := 0; i < win.size; i += mappingWindowSize {
+			key[(int(win.address)+i)/mappingWindowSize] = win.romOffset + i
 		}
 	}
 
@@ -91,11 +95,11 @@ func (m *Mapper) Mapping(state Snapshot) Mapping {
 
 // Physical returns the ROM offset that the mapping shows at the address.
 func (key Mapping) Physical(address uint16) (int, bool) {
-	base := key[address/0x2000]
+	base := key[address/mappingWindowSize]
 	if base < 0 {
 		return 0, false
 	}
-	return base + int(address%0x2000), true
+	return base + int(address%mappingWindowSize), true
 }
 
 // Mapped returns the CPU windows that the mapping maps, with bit n set for

@@ -11,15 +11,9 @@ import (
 // Targets from parsed assignments stay inferred and cannot split ordinary code.
 func (ar *Arch6502) SetRAMInterrupts(programs []mapper.RAMInterruptProgram) {
 	for _, program := range programs {
-		jump := program.Entry + uint16(len(program.Prefix))
-		low, lowRAM := ar.callbackRAMAddress(jump + 1)
-		high, highRAM := ar.callbackRAMAddress(jump + 2)
-		if !lowRAM || !highRAM || low == high {
+		pointer, ok := ar.ramInterruptPointer(program.Entry, program)
+		if !ok {
 			continue
-		}
-		pointer := callbackPointer{
-			low:  low,
-			high: high,
 		}
 		if ar.ramInterruptUses == nil {
 			ar.ramInterruptUses = set.New[callbackPointer]()
@@ -55,14 +49,8 @@ func (ar *Arch6502) RAMInterruptOrigins(address, from uint16) []mapper.RAMInterr
 			if !baseRAM || !entryRAM || base != physical {
 				continue
 			}
-			jump := entry + uint16(len(program.Prefix))
-			low, lowRAM := ar.callbackRAMAddress(jump + 1)
-			high, highRAM := ar.callbackRAMAddress(jump + 2)
-			pointer := callbackPointer{
-				low:  low,
-				high: high,
-			}
-			if lowRAM && highRAM && !ar.callbackData.Contains(pointer) && slices.Contains(pointers, pointer) {
+			pointer, ok := ar.ramInterruptPointer(entry, program)
+			if ok && !ar.callbackData.Contains(pointer) && slices.Contains(pointers, pointer) {
 				origins = append(origins, mapper.RAMInterruptOrigin{
 					Vector: vector,
 					Prefix: program.Prefix,
@@ -72,4 +60,11 @@ func (ar *Arch6502) RAMInterruptOrigins(address, from uint16) []mapper.RAMInterr
 	}
 
 	return origins
+}
+
+// ramInterruptPointer resolves the operand of the JMP after the RAM prefix
+// of a program that starts at entry.
+func (ar *Arch6502) ramInterruptPointer(entry uint16, program mapper.RAMInterruptProgram) (callbackPointer, bool) {
+	jump := entry + uint16(len(program.Prefix))
+	return ar.callbackRAMPointer(jump+1, jump+2)
 }

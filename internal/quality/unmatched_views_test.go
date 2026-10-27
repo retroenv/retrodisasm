@@ -12,17 +12,8 @@ import (
 
 func TestCompareIdentifiesLossOfUnmatchedPhysicalDecode(t *testing.T) {
 	bank := decodedTestBank(code(0x60))
-	app := &program.Program{
-		PRG: []*program.PRGBank{bank},
-	}
-	sample := Sample{
-		Views: []mapper.InstructionLocation{
-			{
-				ROMOffset: 0,
-				Address:   0xa000,
-			},
-		},
-	}
+	app := testProgram(bank)
+	sample := viewSample(cpuView(0, 0xa000))
 	before := Measure(app, sample)
 	bank.Offsets[0].Type = program.DataOffset
 	bank.Offsets[0].Code = ""
@@ -47,30 +38,17 @@ func TestCompareIdentifiesLossOfUnmatchedPhysicalDecode(t *testing.T) {
 
 func TestUnmatchedDecodedRequiresSampleAndOutputEvidence(t *testing.T) {
 	bank := decodedTestBank(code(0xea), code(0xea), code(0x60))
-	alias := *bank
-	alias.BaseAddress = 0xa000
-	alias.Offsets = slices.Clone(bank.Offsets)
+	alias := aliasBank(bank, 0xa000)
 	alias.Offsets[0].SetType(program.CodeAsData)
 	sample := Sample{
 		Opcodes: []int{0, 1, 2},
 		Views: []mapper.InstructionLocation{
-			{
-				ROMOffset: 0,
-				Address:   0xa000,
-			},
-			{
-				ROMOffset: 1,
-				Address:   0xa001,
-			},
-			{
-				ROMOffset: 1,
-				Address:   0xc001,
-			},
+			cpuView(0, 0xa000),
+			cpuView(1, 0xa001),
+			cpuView(1, 0xc001),
 		},
 	}
-	coverage := Measure(&program.Program{
-		PRG: []*program.PRGBank{bank, &alias},
-	}, sample)
+	coverage := Measure(testProgram(bank, alias), sample)
 	assert.Equal(t, []int{0}, coverage.UnmatchedDecoded())
 	coverage.Decoded = []int{2, 0, 0, 1}
 	original := slices.Clone(coverage.Decoded)
@@ -85,17 +63,8 @@ func TestUnmatchedDecodedRequiresSampleAndOutputEvidence(t *testing.T) {
 
 func TestCompareKeepsMatchedLossSeparateFromUnmatchedLoss(t *testing.T) {
 	bank := decodedTestBank(code(0x60))
-	sample := Sample{
-		Views: []mapper.InstructionLocation{
-			{
-				ROMOffset: 0,
-				Address:   0x8000,
-			},
-		},
-	}
-	app := &program.Program{
-		PRG: []*program.PRGBank{bank},
-	}
+	sample := viewSample(cpuView(0, 0x8000))
+	app := testProgram(bank)
 	before := Measure(app, sample)
 	bank.Offsets[0].SetType(program.CodeAsData)
 	after := Measure(app, sample)

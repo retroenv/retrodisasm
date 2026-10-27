@@ -177,7 +177,7 @@ func (ex *mappingExplorer) ramInputKind(entry callEntry) ramHelperKind {
 		if ins.op.Addressing == cpu6502.RelativeAddressing {
 			branched = true
 			next := entry.pc + uint16(ins.size)
-			target := next + uint16(int16(int8(ins.operand)))
+			target := ins.branchTarget(next)
 			if target < next {
 				return 0
 			}
@@ -223,7 +223,9 @@ func (ex *mappingExplorer) helperValueSource(work flowWork, ins flowInstruction)
 func (ex *mappingExplorer) callRegisters(entry callEntry, site returnSite) (registers, bool) {
 	needs := ex.needs[entry.pc]
 	regs, missing := inheritRegisters(site.registers, needs)
-	inputs := valueInputs{cpu: missing | mapperDependency(site.state.Inherited()&uint8(needs))}
+	inputs := valueInputs{
+		cpu: missing | mapperDependency(site.state.Inherited()&uint8(needs)),
+	}
 	for i, value := range []knownByte{regs.a, regs.x, regs.y} {
 		if needs&cpuDependency(entryA+valueSource(i)) != 0 {
 			inputs.add(value.from)
@@ -248,7 +250,9 @@ func (ex *mappingExplorer) callRegisters(entry callEntry, site returnSite) (regi
 		inputs.add(value.from)
 	}
 
-	ready := !ex.requireValueInputs(flowLocation{context: site.context}, inputs)
+	ready := !ex.requireValueInputs(flowLocation{
+		context: site.context,
+	}, inputs)
 	regs.ram.written = ramInputs{}
 	regs.ram.values = site.registers.ram.values.selectInputs(ram)
 	regs.ram.supplied = ram
@@ -322,7 +326,9 @@ func (ex *mappingExplorer) widenRAMInputs(key callKey) callKey {
 	}
 	variants := ex.ramVariants[base]
 	if variants == nil {
-		variants = &ramInputVariants{joined: key.registers.ram.values}
+		variants = &ramInputVariants{
+			joined: key.registers.ram.values,
+		}
 		ex.ramVariants[base] = variants
 	} else {
 		variants.joined = variants.joined.join(key.registers.ram.values)
@@ -351,7 +357,7 @@ func (ins flowInstruction) ramInputs(mem *mapper.Mapper, state mapper.Snapshot, 
 	switch ins.op.Addressing {
 	case cpu6502.IndirectAddressing:
 		request(ins.operand)
-		request(ins.operand&0xff00 | uint16(byte(ins.operand+1)))
+		request(samePageNext(ins.operand))
 		return needs
 
 	case cpu6502.IndirectXAddressing, cpu6502.IndirectYAddressing:

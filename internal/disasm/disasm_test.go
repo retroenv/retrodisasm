@@ -763,6 +763,12 @@ func testProgram(t *testing.T, opts options.Disassembler, cart *cartridge.Cartri
 	return disasm
 }
 
+// newNESTestProgram returns a ca65 NES disassembler for the cartridge.
+func newNESTestProgram(t *testing.T, cart *cartridge.Cartridge) *Disasm {
+	t.Helper()
+	return testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+}
+
 func runChip8Disasm(t *testing.T, input []byte) string {
 	t.Helper()
 

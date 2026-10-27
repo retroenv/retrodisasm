@@ -25,7 +25,7 @@ func (ins flowInstruction) indexedValueSource(mem *mapper.Mapper, state mapper.S
 
 	index, _ := ins.indexedSourceRegister(regs)
 	source := index.from.inputSource()
-	if source < entryA || source >= entryRAM+ramAddressCount {
+	if !source.isInput() {
 		return noEntry
 	}
 	if _, mapped := mem.ReadSnapshot(state, ins.operand); !mapped {

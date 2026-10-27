@@ -18,8 +18,8 @@ func TestOutputIssuesDescribeOwningRecords(t *testing.T) {
 	bank.Offsets[5].Data = []byte{0, 0x80}
 	bank.Offsets[5].SetType(program.FunctionReference)
 	bank.Offsets[6].Data = nil
-	sample := Sample{Opcodes: []int{0x4001, 0x4003, 0x4004, 0x4006, 0x5000}}
-	coverage := Measure(&program.Program{PRG: []*program.PRGBank{bank, bank}}, sample)
+	sample := opcodeSample(0x4001, 0x4003, 0x4004, 0x4006, 0x5000)
+	coverage := Measure(testProgram(bank, bank), sample)
 	assert.Len(t, coverage.OutputIssues, 5)
 	for i, form := range []OutputForm{OutputOperand, OutputData, OutputRaw, OutputTable, OutputMissingView} {
 		assert.Equal(t, form, coverage.OutputIssues[i].Form)
@@ -42,23 +42,17 @@ func TestOutputIssuesDescribeOwningRecords(t *testing.T) {
 }
 
 func TestOutputIssuesRequireTheExecutedView(t *testing.T) {
-	bank := testBank(code(0x60))
-	bank.Offsets[0].Code = "rts"
-	loc := mapper.InstructionLocation{
-		ROMOffset: 0,
-		Address:   0xa000,
-	}
-	app := &program.Program{PRG: []*program.PRGBank{bank}}
-	coverage := Measure(app, Sample{Views: []mapper.InstructionLocation{loc}})
+	bank := decodedTestBank(code(0x60))
+	loc := cpuView(0, 0xa000)
+	app := testProgram(bank)
+	coverage := Measure(app, viewSample(loc))
 	assert.Len(t, coverage.OutputIssues, 1)
 	assert.Equal(t, OutputMissingView, coverage.OutputIssues[0].Form)
 	assert.Equal(t, loc.Address, coverage.OutputIssues[0].Address)
 	assert.True(t, coverage.OutputIssues[0].ExecutedView)
-	alias := *bank
-	alias.BaseAddress = loc.Address
-	alias.Offsets = append([]program.Offset(nil), bank.Offsets...)
+	alias := aliasBank(bank, loc.Address)
 	alias.Offsets[0].SetType(program.CodeAsData)
-	app.PRG = append(app.PRG, &alias, &alias)
+	app.PRG = append(app.PRG, alias, alias)
 	coverage = Measure(app, coverage.Sample)
 	assert.Len(t, coverage.OutputIssues, 1)
 	assert.Equal(t, OutputRaw, coverage.OutputIssues[0].Form)
@@ -68,15 +62,11 @@ func TestOutputIssuesRequireTheExecutedView(t *testing.T) {
 
 func TestOutputIssuesKeepPhysicalOnlySamplesSeparate(t *testing.T) {
 	bank := testBank(data(0, 0))
-	alias := *bank
-	alias.BaseAddress = 0xa000
-	app := &program.Program{PRG: []*program.PRGBank{bank, &alias}}
+	alias := aliasBank(bank, 0xa000)
+	app := testProgram(bank, alias)
 	coverage := Measure(app, Sample{
 		Opcodes: []int{1, 16},
-		Views: []mapper.InstructionLocation{{
-			ROMOffset: 0,
-			Address:   0xa000,
-		}},
+		Views:   []mapper.InstructionLocation{cpuView(0, 0xa000)},
 	})
 	assert.Len(t, coverage.OutputIssues, 4)
 	assert.True(t, coverage.OutputIssues[0].ExecutedView)
@@ -99,7 +89,7 @@ func TestOutputIssuesDoNotExtendRecordsAcrossBanks(t *testing.T) {
 	other := program.NewPRGBank(2)
 	other.BaseAddress = 0x8001
 	other.ROMOffset = 1
-	coverage := Measure(&program.Program{PRG: []*program.PRGBank{bank, other}}, Sample{Opcodes: []int{0, 1}})
+	coverage := Measure(testProgram(bank, other), opcodeSample(0, 1))
 	assert.Len(t, coverage.OutputIssues, 2)
 	assert.Equal(t, []byte{0x4c}, coverage.OutputIssues[0].Bytes)
 	assert.Equal(t, OutputEmpty, coverage.OutputIssues[1].Form)
@@ -112,7 +102,7 @@ func TestOutputIssuesBoundBytesAtTheSampledStart(t *testing.T) {
 		Data: []byte{0, 1, 2, 3, 4, 5, 6, 7},
 		Type: program.DataOffset,
 	}
-	coverage := Measure(&program.Program{PRG: []*program.PRGBank{bank}}, Sample{Opcodes: []int{2}})
+	coverage := Measure(testProgram(bank), opcodeSample(2))
 	assert.Len(t, coverage.OutputIssues, 1)
 	assert.Equal(t, 8, coverage.OutputIssues[0].OwnerSize)
 	assert.Equal(t, []byte{2, 3, 4}, coverage.OutputIssues[0].Bytes)
@@ -121,8 +111,8 @@ func TestOutputIssuesBoundBytesAtTheSampledStart(t *testing.T) {
 func TestCompareKeepsOutputEvidenceForEachLoss(t *testing.T) {
 	bank := testBank(code(0x60), code(0x60))
 	bank.Offsets[0].Code = "rts"
-	app := &program.Program{PRG: []*program.PRGBank{bank}}
-	before := Measure(app, Sample{Opcodes: []int{0, 1}})
+	app := testProgram(bank)
+	before := Measure(app, opcodeSample(0, 1))
 	bank.Offsets[0].Code = ""
 	bank.Offsets[0].Type = program.DataOffset
 	bank.Offsets[1].Type = program.FunctionReference
@@ -137,12 +127,10 @@ func TestCompareKeepsOutputEvidenceForEachLoss(t *testing.T) {
 }
 
 func TestCompareExplainsAViewLossWhenAnAliasStillDecodes(t *testing.T) {
-	bank := testBank(code(0x60))
-	bank.Offsets[0].Code = "rts"
-	alias := *bank
-	alias.BaseAddress = 0xa000
-	app := &program.Program{PRG: []*program.PRGBank{bank, &alias}}
-	before := Measure(app, Sample{Views: []mapper.InstructionLocation{{ROMOffset: 0, Address: 0xa000}}})
+	bank := decodedTestBank(code(0x60))
+	alias := aliasBank(bank, 0xa000)
+	app := testProgram(bank, alias)
+	before := Measure(app, viewSample(cpuView(0, 0xa000)))
 	app.PRG = app.PRG[:1]
 	after := Measure(app, before.Sample)
 	change, err := Compare(before, after)
@@ -159,7 +147,7 @@ func TestCompareExplainsAViewLossWhenAnAliasStillDecodes(t *testing.T) {
 }
 
 func TestWriteOutputIssuesBoundsExamplesAndReturnsErrors(t *testing.T) {
-	coverage := Measure(&program.Program{}, Sample{Opcodes: []int{1, 2}})
+	coverage := Measure(&program.Program{}, opcodeSample(1, 2))
 	coverage.OutputIssues = append(coverage.OutputIssues, coverage.OutputIssues[0])
 	coverage.OutputIssues = append(coverage.OutputIssues, coverage.OutputIssues...)
 	for len(coverage.OutputIssues) <= maxExamples {

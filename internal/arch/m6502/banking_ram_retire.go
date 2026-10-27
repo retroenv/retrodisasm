@@ -11,22 +11,9 @@ import (
 // A caller can occur in several replaced analyses of the same function.
 func (ex *mappingExplorer) functionCallers(entry uint16) []returnSite {
 	seen := set.New[returnSite]()
-	var sites []returnSite
-	for _, site := range ex.retiredCallers[entry] {
-		if ex.currentInputs(site.context) && !seen.Contains(site) {
-			seen.Add(site)
-			sites = append(sites, site)
-		}
-	}
-
+	sites := ex.appendCurrentCallers(nil, seen, ex.retiredCallers[entry])
 	for _, id := range ex.functions[entry] {
-		for _, site := range ex.summaries[id].callers {
-			if !ex.currentInputs(site.context) || seen.Contains(site) {
-				continue
-			}
-			seen.Add(site)
-			sites = append(sites, site)
-		}
+		sites = ex.appendCurrentCallers(sites, seen, ex.summaries[id].callers)
 	}
 
 	return sites
@@ -67,13 +54,8 @@ func (ex *mappingExplorer) retireAnalyses() {
 			continue
 		}
 		ex.retireCallerSites(summary)
-		// A caller can be iterating over the old list during this cleanup.
-		summary.demands = slices.DeleteFunc(slices.Clone(summary.demands), func(id demandID) bool {
-			if ex.currentInputs(ex.demandValues[id].location.context) {
-				return false
-			}
-			delete(summary.demandSet, id)
-			return true
+		summary.demands = retireObsolete(summary.demands, summary.demandSet, func(id demandID) bool {
+			return !ex.currentInputs(ex.demandValues[id].location.context)
 		})
 	}
 
@@ -83,31 +65,12 @@ func (ex *mappingExplorer) retireAnalyses() {
 // retireCallerSites releases obsolete callers of a current function analysis.
 // Keep old slices intact because a nested call can still be reading them.
 func (ex *mappingExplorer) retireCallerSites(summary *callSummary) {
-	if slices.ContainsFunc(summary.callers, func(site returnSite) bool {
+	summary.callers = retireObsolete(summary.callers, summary.callerSet, func(site returnSite) bool {
 		return !ex.currentInputs(site.context)
-	}) {
-
-		summary.callers = slices.DeleteFunc(slices.Clone(summary.callers), func(site returnSite) bool {
-			if ex.currentInputs(site.context) {
-				return false
-			}
-			delete(summary.callerSet, site)
-			return true
-		})
-	}
-
-	if slices.ContainsFunc(summary.bankCallers, func(site bankCaller) bool {
+	})
+	summary.bankCallers = retireObsolete(summary.bankCallers, summary.bankCallerSet, func(site bankCaller) bool {
 		return !ex.currentInputs(site.context)
-	}) {
-
-		summary.bankCallers = slices.DeleteFunc(slices.Clone(summary.bankCallers), func(site bankCaller) bool {
-			if ex.currentInputs(site.context) {
-				return false
-			}
-			delete(summary.bankCallerSet, site)
-			return true
-		})
-	}
+	})
 }
 
 // retireCaches releases values that only obsolete analyses can use. Demand
@@ -134,20 +97,24 @@ func (ex *mappingExplorer) retireCaches() {
 	}
 
 	for key := range ex.ramVariants {
-		entry := key.entry.pc
-		ram := ex.ramNeeds[ex.functionRAMKey(key.entry.state, entry)]
-		if key.inputs != ex.needs[entry] || key.registers.ram.supplied != ram {
+		if ex.staleVariant(key) {
 			delete(ex.ramVariants, key)
 		}
 	}
 
 	for key := range ex.cpuVariants {
-		entry := key.entry.pc
-		ram := ex.ramNeeds[ex.functionRAMKey(key.entry.state, entry)]
-		if key.inputs != ex.needs[entry] || key.registers.ram.supplied != ram {
+		if ex.staleVariant(key) {
 			delete(ex.cpuVariants, key)
 		}
 	}
+}
+
+// staleVariant reports whether the function inputs of a variant key have changed.
+func (ex *mappingExplorer) staleVariant(key callKey) bool {
+	entry := key.entry.pc
+	ram := ex.ramNeeds[ex.functionRAMKey(key.entry.state, entry)]
+
+	return key.inputs != ex.needs[entry] || key.registers.ram.supplied != ram
 }
 
 // retireCallers keeps callers needed by later input requests. The old
@@ -155,26 +122,13 @@ func (ex *mappingExplorer) retireCaches() {
 func (ex *mappingExplorer) retireCallers() {
 	for entry, ids := range ex.functions {
 		seen := set.New[returnSite]()
-		var sites []returnSite
-		for _, site := range ex.retiredCallers[entry] {
-			if ex.currentInputs(site.context) && !seen.Contains(site) {
-				seen.Add(site)
-				sites = append(sites, site)
-			}
-		}
-
+		sites := ex.appendCurrentCallers(nil, seen, ex.retiredCallers[entry])
 		for _, id := range ids {
 			if ex.currentInputs(id) {
 				continue
 			}
 			summary := ex.summaries[id]
-			for _, site := range summary.callers {
-				if ex.currentInputs(site.context) && !seen.Contains(site) {
-					seen.Add(site)
-					sites = append(sites, site)
-				}
-			}
-
+			sites = ex.appendCurrentCallers(sites, seen, summary.callers)
 			summary.callers = nil
 			summary.callerSet = nil
 			summary.bankCallers = nil
@@ -185,6 +139,20 @@ func (ex *mappingExplorer) retireCallers() {
 
 		ex.retiredCallers[entry] = sites
 	}
+}
+
+// appendCurrentCallers appends each current caller that seen does not contain.
+func (ex *mappingExplorer) appendCurrentCallers(sites []returnSite, seen set.Set[returnSite],
+	callers []returnSite) []returnSite {
+
+	for _, site := range callers {
+		if ex.currentInputs(site.context) && !seen.Contains(site) {
+			seen.Add(site)
+			sites = append(sites, site)
+		}
+	}
+
+	return sites
 }
 
 func (ex *mappingExplorer) exploredCode() set.Set[callEntry] {
@@ -222,4 +190,19 @@ func (ex *mappingExplorer) allowedInstruction(loc flowLocation, ins flowInstruct
 		return false
 	}
 	return !ex.stopAtUnofficial || !stopAtUnofficialInstruction(ins.op.Instruction, loc.branch, ex.codeHint(loc.pc))
+}
+
+// retireObsolete removes obsolete items from a list and from its index set.
+// It changes a copy, because a caller can still iterate over the old list.
+func retireObsolete[T comparable](items []T, index set.Set[T], obsolete func(T) bool) []T {
+	if !slices.ContainsFunc(items, obsolete) {
+		return items
+	}
+	return slices.DeleteFunc(slices.Clone(items), func(item T) bool {
+		if !obsolete(item) {
+			return false
+		}
+		delete(index, item)
+		return true
+	})
 }

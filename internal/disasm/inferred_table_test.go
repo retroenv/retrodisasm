@@ -3,10 +3,7 @@ package disasm
 import (
 	"testing"
 
-	"github.com/retroenv/retrodisasm/internal/assembler"
-	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
-	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 	"github.com/retroenv/retrogolib/set"
 )
@@ -16,10 +13,7 @@ func TestSpeculativeTableEntryDoesNotTraceErasedROM(t *testing.T) {
 		"guessed", "official", "unofficial", "short tail", "configured", "executed", "explored", "known table",
 	} {
 		t.Run(kind, func(t *testing.T) {
-			cart := &cartridge.Cartridge{
-				Mapper: 9,
-				PRG:    make([]byte, 0x10000),
-			}
+			cart := newBankedCartridge(mmc2Mapper)
 			cart.PRG[0xe000] = 0x60
 			copy(cart.PRG[0xe100:], []byte{0, 0xe2})
 			for i := 0xe200; i < 0xfffa; i++ {
@@ -36,10 +30,8 @@ func TestSpeculativeTableEntryDoesNotTraceErasedROM(t *testing.T) {
 			}
 
 			copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
-			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
-			dis.explorationComplete = true
-			dis.explored = set.New[uint64]()
-			dis.knownExplored = set.New[uint64]()
+			dis := newNESTestProgram(t, cart)
+			setEmptyExploration(dis)
 			dis.mapper.OffsetInfo(0xe100).SetType(program.FunctionReference)
 			dis.speculativeFlow = true
 			switch kind {

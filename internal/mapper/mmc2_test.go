@@ -11,7 +11,7 @@ import (
 func TestMMC2AndMMC4Mappings(t *testing.T) {
 	for _, id := range []uint16{9, 10} {
 		t.Run(strconv.Itoa(int(id)), func(t *testing.T) {
-			mem := latchMapper(t, id, 0x20000)
+			mem := newTestMapper(t, id, 0x20000)
 			bankSize := 0x2000
 			if id == 10 {
 				bankSize = 0x4000
@@ -44,7 +44,7 @@ func TestMMC2AndMMC4Mappings(t *testing.T) {
 
 func TestMMC2AndMMC4Writes(t *testing.T) {
 	for _, id := range []uint16{9, 10} {
-		mem := latchMapper(t, id, 0x10000)
+		mem := newTestMapper(t, id, 0x10000)
 		bankSize := len(mem.banks[0].prg)
 		for _, address := range []uint16{0xa000, 0xa123, 0xafff} {
 			state, handled := mem.Write(mem.PowerOn(), address, 0xf3)
@@ -71,7 +71,7 @@ func TestMMC2AndMMC4Writes(t *testing.T) {
 
 func TestMMC2AndMMC4UnknownBank(t *testing.T) {
 	for _, id := range []uint16{9, 10} {
-		mem := latchMapper(t, id, 0x20000)
+		mem := newTestMapper(t, id, 0x20000)
 		power := mem.PowerOn()
 		assert.Equal(t, -1, mem.Mapping(power)[4])
 		assert.Equal(t, 0x1e000, mem.Mapping(power)[7])
@@ -106,20 +106,10 @@ func TestMMC2AndMMC4Sizes(t *testing.T) {
 			assert.Error(t, err)
 		}
 		for size := 0x8000; size <= limit; size *= 2 {
-			mem := latchMapper(t, id, size)
+			mem := newTestMapper(t, id, size)
 			state, handled := mem.Write(mem.PowerOn(), 0xa000, 0xff)
 			assert.True(t, handled)
 			assert.Equal(t, size-len(mem.banks[0].prg), mem.Mapping(state)[4])
 		}
 	}
-}
-
-func latchMapper(t *testing.T, id uint16, size int) *Mapper {
-	t.Helper()
-	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
-		Mapper: id,
-		PRG:    make([]byte, size),
-	})
-	assert.NoError(t, err)
-	return mem
 }

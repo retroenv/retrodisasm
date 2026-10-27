@@ -116,8 +116,16 @@ func TestRemoveReferencesKeepsOtherLocationsAndAccessTypes(t *testing.T) {
 		Index:  0,
 	}
 	kept := []offset.BankReference{
-		{Mapped: bank, ID: 0, Index: 1},
-		{Mapped: other, ID: 1, Index: 0},
+		{
+			Mapped: bank,
+			ID:     0,
+			Index:  1,
+		},
+		{
+			Mapped: other,
+			ID:     1,
+			Index:  0,
+		},
 	}
 	info := &variable{
 		address:      1,

@@ -16,7 +16,7 @@ const (
 // All body instructions must have been reached in the same mapper state.
 func (ex *mappingExplorer) followCopyLoop(loc, next flowLocation, regs registers, branch flowInstruction) bool {
 	taken, known := branchTaken(branch.op.Instruction.Name, regs.nz, regs.carry)
-	start := next.pc + uint16(int16(int8(branch.operand)))
+	start := branch.branchTarget(next.pc)
 	if !taken || !known || start >= loc.pc || loc.pc-start > copyLoopMaxBodyBytes {
 		return false
 	}
@@ -31,7 +31,7 @@ func (ex *mappingExplorer) followCopyLoop(loc, next flowLocation, regs registers
 func (ex *mappingExplorer) finishCopyLoop(loc, next flowLocation, regs registers, branch flowInstruction,
 	body []flowInstruction) bool {
 
-	start := next.pc + uint16(int16(int8(branch.operand)))
+	start := branch.branchTarget(next.pc)
 	var inputs valueInputs
 	for range copyLoopMaxIterations {
 		at := loc
@@ -86,9 +86,7 @@ func (ex *mappingExplorer) copyLoopBody(loc flowLocation, start uint16) []flowIn
 		_, branched := ex.seen[at]
 		ins, ok := readFlowInstruction(ex.mem, loc.state, pc)
 		if !ok || !sequential && !branched || ins.op.Instruction.Unofficial ||
-			pc+uint16(ins.size) > loc.pc || ins.op.Addressing == cpu6502.RelativeAddressing ||
-			ins.op.Instruction.Name == cpu6502.JsrName ||
-			cpu6502.NotExecutingFollowingOpcodeInstructions.Contains(ins.op.Instruction.Name) {
+			pc+uint16(ins.size) > loc.pc || ins.op.Addressing == cpu6502.RelativeAddressing || leavesLinearCode(ins) {
 
 			return nil
 		}
@@ -113,4 +111,11 @@ func (ex *mappingExplorer) copyLoopStep(loc flowLocation, ins flowInstruction, r
 	_, access := ex.mem.RAM(loc.state, address)
 
 	return access == mapper.RAMRead|mapper.RAMWrite
+}
+
+// leavesLinearCode reports whether an instruction calls a subroutine or does
+// not continue at the next instruction. A loop body scan stops at it.
+func leavesLinearCode(ins flowInstruction) bool {
+	return ins.op.Instruction.Name == cpu6502.JsrName ||
+		cpu6502.NotExecutingFollowingOpcodeInstructions.Contains(ins.op.Instruction.Name)
 }

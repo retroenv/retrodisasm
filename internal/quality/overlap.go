@@ -45,5 +45,5 @@ func splitInstruction(bank *program.PRGBank, index int, info program.Offset) boo
 	}
 	child := bank.Offsets[next]
 
-	return len(child.Data) != 0 && child.IsType(program.CodeOffset|program.CodeAsData)
+	return len(child.Data) != 0 && child.IsType(tracedCode)
 }

@@ -46,9 +46,11 @@ func (ar *Arch6502) ramFlagLoad(end, context uint16, accumulator bool) bool {
 			continue
 		}
 		switch info.Data[0] {
-		case 0xa5, 0xad:
+		case opcodeLdaZeroPage, opcodeLdaAbsolute:
 
-		case 0xa6, 0xae, 0xa4, 0xac, 0x24, 0x2c:
+		case opcodeLdxZeroPage, opcodeLdxAbsolute, opcodeLdyZeroPage, opcodeLdyAbsolute,
+			opcodeBitZeroPage, opcodeBitAbsolute:
+
 			if accumulator {
 				continue
 			}
@@ -87,11 +89,11 @@ func maskedRAMFlagVaries(operation, mask byte, negative bool) bool {
 	}
 
 	switch operation {
-	case 0x29:
+	case opcodeAndImmediate:
 		return mask != 0
-	case 0x09:
+	case opcodeOraImmediate:
 		return mask == 0
-	case 0x49:
+	case opcodeEorImmediate:
 		return true
 	default:
 		return false

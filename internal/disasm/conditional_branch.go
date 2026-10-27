@@ -12,12 +12,12 @@ import (
 // unexplored target is in its operand. A relative label expression keeps
 // the encoded branch valid in a relocatable assembler segment.
 func (dis *Disasm) branchOperandExpression(address uint16, info *offset.DisasmOffset) (string, bool) {
-	if len(info.Data) != 0 || seedHasAnnotations(info) || dis.isExplored(address) || dis.IsExecutedOpcode(address) {
+	if len(info.Data) != 0 || seedHasAnnotations(info) || dis.IsExploredOpcode(address) || dis.IsExecutedOpcode(address) {
 		return "", false
 	}
 	ownerAddress, owner, found := dis.findInstructionOwner(address)
 	if !found || owner.Code == "" ||
-		!dis.isExplored(ownerAddress) && !dis.IsExecutedOpcode(ownerAddress) && !dis.sequentialCode.Contains(ownerAddress) {
+		!dis.IsExploredOpcode(ownerAddress) && !dis.IsExecutedOpcode(ownerAddress) && !dis.sequentialCode.Contains(ownerAddress) {
 
 		return "", false
 	}

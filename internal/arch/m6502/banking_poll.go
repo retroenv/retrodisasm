@@ -12,8 +12,7 @@ func (ex *mappingExplorer) pollingLoopRegisters(loc flowLocation, start uint16, 
 	var last flowInstruction
 	for pc := start; pc < loc.pc; {
 		ins, ok := readFlowInstruction(ex.mem, loc.state, pc)
-		if !ok || ins.op.Instruction.Unofficial || ins.writesRAM() || ins.op.Instruction.Name == cpu6502.JsrName ||
-			cpu6502.NotExecutingFollowingOpcodeInstructions.Contains(ins.op.Instruction.Name) ||
+		if !ok || ins.op.Instruction.Unofficial || ins.writesRAM() || leavesLinearCode(ins) ||
 			pc+uint16(ins.size) > loc.pc {
 
 			return regs

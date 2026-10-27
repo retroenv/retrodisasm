@@ -17,8 +17,8 @@ func TestCompareReviewsRawOverlapChanges(t *testing.T) {
 		Type: program.CodeOffset,
 	}
 	bank.Offsets[2].Code = "rts"
-	app := &program.Program{PRG: []*program.PRGBank{bank}}
-	sample := Sample{Opcodes: []int{0x4000, 0x4001, 0x4002}}
+	app := testProgram(bank)
+	sample := opcodeSample(0x4000, 0x4001, 0x4002)
 	before := Measure(app, sample)
 	bank.Offsets[0].Data = bank.Offsets[0].Data[:1]
 	after := Measure(app, sample)

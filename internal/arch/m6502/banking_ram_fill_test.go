@@ -82,7 +82,9 @@ func TestRAMCopyLoopRejectsMapperRegisterInRAM(t *testing.T) {
 		context: rootContext,
 		state:   state,
 	}
-	assert.False(t, ex.copyLoopStep(loc, ins, registers{a: fullyKnown(2)}))
+	assert.False(t, ex.copyLoopStep(loc, ins, registers{
+		a: fullyKnown(2),
+	}))
 }
 
 func ramFillCartridge(base uint16, pages int, indexY, down bool) *cartridge.Cartridge {

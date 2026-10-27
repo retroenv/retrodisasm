@@ -4,7 +4,6 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/assert"
 )
 
@@ -15,11 +14,7 @@ func TestReadDependenciesMatchBankEnumeration(t *testing.T) {
 			if number == 0 || number == 3 {
 				size = 0x8000
 			}
-			mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
-				Mapper: number,
-				PRG:    make([]byte, size),
-			})
-			assert.NoError(t, err)
+			mem := newTestMapper(t, number, size)
 			for _, base := range dependencyStates(mem, number) {
 				for mask := range 256 {
 					state := base
@@ -39,11 +34,7 @@ func TestReadDependenciesMatchBankEnumeration(t *testing.T) {
 }
 
 func TestReadDependenciesDoNotAllocate(t *testing.T) {
-	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
-		Mapper: 4,
-		PRG:    make([]byte, 0x80000),
-	})
-	assert.NoError(t, err)
+	mem := newTestMapper(t, 4, 0x80000)
 	state := mem.Inherit(mem.PowerOn(), 0)
 	allocations := testing.AllocsPerRun(100, func() {
 		for _, address := range []uint16{0x2002, 0x8000, 0xa000, 0xc000, 0xe000} {

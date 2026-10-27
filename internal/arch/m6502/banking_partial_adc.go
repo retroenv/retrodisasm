@@ -20,7 +20,9 @@ func addPartialKnown(left, right, carry knownByte, subtract bool) (knownByte, kn
 	}
 
 	if minimum>>8 != maximum>>8 {
-		return result, knownByte{from: input}
+		return result, knownByte{
+			from: input,
+		}
 	}
 
 	return result, fullyKnown(byte(minimum >> 8))
@@ -31,7 +33,7 @@ func addPartialKnown(left, right, carry knownByte, subtract bool) (knownByte, kn
 func arithmeticValueInput(values ...knownByte) valueSource {
 	for _, value := range values {
 		source := value.from.inputSource()
-		if !value.known() && source >= entryA && source < entryRAM+ramAddressCount {
+		if !value.known() && source.isInput() {
 			return derivedInput | source
 		}
 	}

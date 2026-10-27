@@ -9,7 +9,7 @@ import (
 
 func TestQuattroBlockAndPageRegisters(t *testing.T) {
 	const bankSize = 0x4000
-	mem := latchMapper(t, 232, 0x40000)
+	mem := newTestMapper(t, 232, 0x40000)
 	for block := range 4 {
 		for page := range 4 {
 			state, handled := mem.Write(mem.PowerOn(), 0x8000, byte(block<<3)|0xe7)
@@ -24,7 +24,7 @@ func TestQuattroBlockAndPageRegisters(t *testing.T) {
 }
 
 func TestQuattroUnknownAndPartialRegisters(t *testing.T) {
-	mem := latchMapper(t, 232, 0x40000)
+	mem := newTestMapper(t, 232, 0x40000)
 	initial := mem.PowerOn()
 	assert.Equal(t, -1, mem.Mapping(initial)[4])
 	assert.Equal(t, -1, mem.Mapping(initial)[6])
@@ -48,7 +48,7 @@ func TestQuattroUnknownAndPartialRegisters(t *testing.T) {
 }
 
 func TestQuattroRegisterDependencies(t *testing.T) {
-	mem := latchMapper(t, 232, 0x40000)
+	mem := newTestMapper(t, 232, 0x40000)
 	state := mem.layout.Seed(9)
 	inherited := mem.Inherit(state, 0)
 	assert.Equal(t, uint8(3), mem.Depends(inherited, 0x8000))
@@ -92,7 +92,7 @@ func TestQuattroAladdinOuterBits(t *testing.T) {
 
 func TestQuattroMirrorsSmallerROMs(t *testing.T) {
 	for _, size := range []int{0x10000, 0x20000, 0x40000} {
-		mem := latchMapper(t, 232, size)
+		mem := newTestMapper(t, 232, size)
 		assert.Equal(t, size/0x4000, mem.layout.SeedCount())
 		for index := range mem.layout.SeedCount() {
 			state := mem.layout.Seed(index)

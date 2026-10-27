@@ -7,8 +7,13 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-const ramInterruptInstructions = 16
-const ramInterruptCodeSize = ramInterruptInstructions * cpu6502.MaxOpcodeSize
+const (
+	ramInterruptInstructions = 16
+	ramInterruptCodeSize     = ramInterruptInstructions * cpu6502.MaxOpcodeSize
+
+	// ramJumpSize is the size of the absolute JMP that ends a RAM prefix.
+	ramJumpSize = 3
+)
 
 type ramInterruptStatus uint8
 
@@ -20,15 +25,17 @@ const (
 
 type ramInterruptProgram struct {
 	target ramInterruptTarget
-	state  mapper.Snapshot
-	regs   registers
 	status ramInterruptStatus
 	jump   bool
+
+	state mapper.Snapshot
+	regs  registers
 }
 
 type ramInterruptScan struct {
-	program    ramInterruptProgram
-	code       []uint16
+	program ramInterruptProgram
+	code    []uint16
+
 	writes     []uint16
 	stackWrite bool
 }
@@ -40,8 +47,8 @@ type ramInterruptInstruction struct {
 }
 
 func (ex *mappingExplorer) ramInterruptCodeWrite(state mapper.Snapshot, entry, written uint16) bool {
-	base, access := memoryRAM(ex.mem, state, entry)
-	if access != mapper.RAMRead|mapper.RAMWrite || ex.mem.IsRegister(entry) {
+	base, valid := ex.readWriteRAM(state, entry)
+	if !valid {
 		return false
 	}
 	if entry < 0x2000 {
@@ -100,9 +107,7 @@ func (ex *mappingExplorer) readRAMTransferProgram(loc flowLocation, entry uint16
 		}
 		ins := info.ins
 		scan.code = append(scan.code, info.bytes[:ins.size]...)
-		if ins.op.Addressing == cpu6502.RelativeAddressing || ins.op.Instruction.Name == cpu6502.JsrName ||
-			cpu6502.NotExecutingFollowingOpcodeInstructions.Contains(ins.op.Instruction.Name) {
-
+		if ins.endsLinearPrefix() {
 			return scan.program
 		}
 		if ex.requireRAMTransferInputs(loc, ins, scan.program.regs) {
@@ -198,15 +203,15 @@ func (ex *mappingExplorer) ramInterruptInputStatus(loc flowLocation, bytes []uin
 func (ex *mappingExplorer) replayRAMInterruptTarget(state mapper.Snapshot,
 	target ramInterruptTarget) ramInterruptProgram {
 
-	if int(target.size)+3 > ramInterruptCodeSize {
+	if int(target.size)+ramJumpSize > ramInterruptCodeSize {
 		return ramInterruptProgram{}
 	}
 	var ram ramConstants
-	code := append(slices.Clone(target.prefix[:target.size]), 0x4c, byte(target.address), byte(target.address>>8))
+	jump := byte(opcodeJmpAbsolute)
+	code := append(slices.Clone(target.prefix[:target.size]), jump, byte(target.address), byte(target.address>>8))
 	for i, value := range code {
-		address := target.entry + uint16(i)
-		physical, access := memoryRAM(ex.mem, state, address)
-		if access != mapper.RAMRead|mapper.RAMWrite || ex.mem.IsRegister(address) {
+		physical, valid := ex.readWriteRAM(state, target.entry+uint16(i))
+		if !valid {
 			return ramInterruptProgram{}
 		}
 		ram.write(physical, fullyKnown(value))
@@ -218,9 +223,15 @@ func (ex *mappingExplorer) replayRAMInterruptTarget(state mapper.Snapshot,
 	}, target.entry, ram)
 }
 
+// endsLinearPrefix reports whether an instruction ends a straight-line scan.
+// Branches, calls, and instructions without a fall-through successor end it.
+func (ins flowInstruction) endsLinearPrefix() bool {
+	return ins.op.Addressing == cpu6502.RelativeAddressing || leavesLinearCode(ins)
+}
+
 func ramInterruptWritesCode(code, writes []uint16, stackWrite bool) bool {
 	for _, address := range code {
-		if slices.Contains(writes, address) || stackWrite && address >= 0x100 && address < 0x200 {
+		if slices.Contains(writes, address) || stackWrite && isStackRAM(address) {
 			return true
 		}
 	}

@@ -64,15 +64,3 @@ func TestPreservesDecodedBankDoesNotRequireRawStarts(t *testing.T) {
 	after := decodedTestBank(data(0x02), code(0x60))
 	assert.True(t, PreservesDecodedBank(before, after))
 }
-
-func decodedTestBank(items ...testItem) *program.PRGBank {
-	bank := testBank(items...)
-	for index := range bank.Offsets {
-		info := &bank.Offsets[index]
-		if info.IsType(program.CodeOffset) && len(info.Data) != 0 {
-			info.Code = "instruction"
-		}
-	}
-
-	return bank
-}
