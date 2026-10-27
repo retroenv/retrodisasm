@@ -669,6 +669,9 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 func (ex *mappingExplorer) followJumpTarget(loc, next flowLocation, regs registers, ins flowInstruction,
 	target uint16) {
 
+	if ex.followRAMJump(loc, target, regs) {
+		return
+	}
 	if ins.op.Addressing == cpu6502.IndirectAddressing && ex.followInlineReturn(loc, target, regs) {
 		return
 	}

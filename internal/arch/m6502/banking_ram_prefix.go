@@ -56,12 +56,22 @@ func (ex *mappingExplorer) ramInterruptCodeWrite(state mapper.Snapshot, entry, w
 func (ex *mappingExplorer) readRAMInterruptProgram(loc flowLocation, entry uint16,
 	ram ramConstants) ramInterruptProgram {
 
+	return ex.readRAMTransferProgram(loc, entry, ram, registers{})
+}
+
+// readRAMTransferProgram checks a RAM prefix before its jump into PRG ROM.
+// The caller supplies the CPU values for an ordinary jump. Interrupts use
+// fresh values because the assignment and interrupt can occur at different times.
+func (ex *mappingExplorer) readRAMTransferProgram(loc flowLocation, entry uint16, ram ramConstants,
+	regs registers) ramInterruptProgram {
+
 	scan := ramInterruptScan{
 		program: ramInterruptProgram{
 			target: ramInterruptTarget{
 				entry: entry,
 			},
 			state: loc.state,
+			regs:  regs,
 		},
 	}
 	pc := entry
@@ -93,6 +103,10 @@ func (ex *mappingExplorer) readRAMInterruptProgram(loc flowLocation, entry uint1
 		if ins.op.Addressing == cpu6502.RelativeAddressing || ins.op.Instruction.Name == cpu6502.JsrName ||
 			cpu6502.NotExecutingFollowingOpcodeInstructions.Contains(ins.op.Instruction.Name) {
 
+			return scan.program
+		}
+		if ex.requireRAMTransferInputs(loc, ins, scan.program.regs) {
+			scan.program.status = ramInterruptWaiting
 			return scan.program
 		}
 		if !ex.applyRAMInterruptPrefix(&scan, info, ram) {
