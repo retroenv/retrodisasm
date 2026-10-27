@@ -64,6 +64,18 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 	case 7:
 		return axromLayout(size)
 
+	case 11, 30, 34, 66, 71, 79, 111, 180, 232:
+		return latchLayout(cart)
+
+	case 1, 4, 9, 10:
+		return mmcLayout(cart)
+	default:
+		return nil, fmt.Errorf("unsupported NES mapper %d: no PRG mapping model", cart.Mapper)
+	}
+}
+
+func latchLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
+	switch cart.Mapper {
 	case 11:
 		return colorDreamsLayout(cart)
 	case 30:
@@ -71,7 +83,7 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 	case 34:
 		return mapper34Layout(cart)
 	case 66:
-		return gxromLayout(size)
+		return gxromLayout(len(cart.PRG))
 	case 71:
 		return camericaLayout(cart)
 	case 79:
@@ -80,9 +92,9 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 		return gtromLayout(cart)
 	case 180:
 		return invertedUNROMLayout(cart)
+	case 232:
+		return quattroLayout(cart)
 
-	case 1, 4, 9, 10:
-		return mmcLayout(cart)
 	default:
 		return nil, fmt.Errorf("unsupported NES mapper %d: no PRG mapping model", cart.Mapper)
 	}

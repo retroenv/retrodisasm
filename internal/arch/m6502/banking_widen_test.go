@@ -33,6 +33,51 @@ func TestMappedRootsKeepPhysicalBanks(t *testing.T) {
 	}
 }
 
+func TestMappedWindowRootsKeepPhysicalBanks(t *testing.T) {
+	const bankSize = 0x2000
+	cart := &cartridge.Cartridge{
+		Mapper: 9,
+		PRG:    make([]byte, 0x10000),
+	}
+	for bank := range 4 {
+		cart.PRG[bank*bankSize] = 0x60
+	}
+
+	mem, err := mapper.New(&Arch6502{}, cart)
+	assert.NoError(t, err)
+	ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
+	for bank := range 4 {
+		state, handled := mem.Write(mem.PowerOn(), 0xa000, byte(bank))
+		assert.True(t, handled)
+		ex.seedEntries([]mapper.Entry{
+			{
+				State:   state,
+				Address: 0x8000,
+			},
+		})
+	}
+
+	assert.NoError(t, ex.explore(t.Context()))
+	var knownBanks []int
+	for loc := range ex.seen {
+		if loc.pc != 0x8000 || loc.speculative {
+			continue
+		}
+		state := loc.state.WithoutGuesses()
+		if physical, mapped := mem.Mapping(state).Physical(loc.pc); mapped {
+			knownBanks = append(knownBanks, physical)
+		}
+	}
+
+	assert.Len(t, knownBanks, 4)
+	views := ex.results().Views
+	assert.Len(t, views, 4)
+	for _, view := range views {
+		assert.Equal(t, 1, view.Known)
+		assert.True(t, slices.Contains(view.Code, uint16(0x8000)))
+	}
+}
+
 func TestUnmappedRootCanGuessBanks(t *testing.T) {
 	mem, ex := entryPathTestExplorer(t)
 	ex.seedEntries([]mapper.Entry{
