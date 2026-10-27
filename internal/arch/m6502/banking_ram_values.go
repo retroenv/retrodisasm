@@ -81,23 +81,29 @@ func (values *ramValues) selectInputs(inputs ramInputs) ramValues {
 }
 
 func (values *ramValues) join(other ramValues) ramValues {
+	if *values == other {
+		return *values
+	}
 	var result ramValues
-	for index, left := range values.blocks() {
-		right := other.block(index)
-		if left == right {
-			result.setBlock(index, left)
-			continue
-		}
-		if left == (unique.Handle[ramBlock]{}) || right == (unique.Handle[ramBlock]{}) {
-			continue
-		}
-		block := left.Value()
-		second := right.Value()
-		for offset := range block {
-			block[offset] = joinKnown(block[offset], second[offset])
-		}
+	for index, left := range values.zero {
+		result.zero[index] = joinRAMBlock(left, other.zero[index])
+	}
 
-		result.setBlock(index, shareRAMBlock(block))
+	if values.more == other.more {
+		result.more = values.more
+		return result
+	}
+	if values.more == (unique.Handle[ramPages]{}) || other.more == (unique.Handle[ramPages]{}) {
+		return result
+	}
+	pages := values.more.Value()
+	second := other.more.Value()
+	for index, left := range pages {
+		pages[index] = joinRAMPage(left, second[index])
+	}
+
+	if pages != (ramPages{}) {
+		result.more = unique.Make(pages)
 	}
 
 	return result
@@ -209,4 +215,40 @@ func shareRAMBlock(block ramBlock) unique.Handle[ramBlock] {
 		return unique.Handle[ramBlock]{}
 	}
 	return unique.Make(block)
+}
+
+// joinRAMPage shares the page after all of its blocks have been joined.
+func joinRAMPage(left, right unique.Handle[ramPage]) unique.Handle[ramPage] {
+	if left == right {
+		return left
+	}
+	if left == (unique.Handle[ramPage]{}) || right == (unique.Handle[ramPage]{}) {
+		return unique.Handle[ramPage]{}
+	}
+	page := left.Value()
+	second := right.Value()
+	for index, block := range page {
+		page[index] = joinRAMBlock(block, second[index])
+	}
+
+	if page == (ramPage{}) {
+		return unique.Handle[ramPage]{}
+	}
+	return unique.Make(page)
+}
+
+func joinRAMBlock(left, right unique.Handle[ramBlock]) unique.Handle[ramBlock] {
+	if left == right {
+		return left
+	}
+	if left == (unique.Handle[ramBlock]{}) || right == (unique.Handle[ramBlock]{}) {
+		return unique.Handle[ramBlock]{}
+	}
+	block := left.Value()
+	second := right.Value()
+	for offset, value := range block {
+		block[offset] = joinKnown(value, second[offset])
+	}
+
+	return shareRAMBlock(block)
 }
