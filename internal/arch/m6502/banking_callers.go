@@ -72,12 +72,7 @@ func (ex *mappingExplorer) shareDemand(d demand) demandID {
 // joins already cover a later request that supplies no new information.
 func (ex *mappingExplorer) repeatBankRequest(d demand, missing uint8) bool {
 	loc := d.location
-	widened, known := ex.widened[widenKey{
-		context:     loc.context,
-		pc:          loc.pc,
-		path:        loc.path,
-		speculative: loc.speculative,
-	}]
+	widened, known := ex.widened[ex.wideningKey(loc)]
 	key := bankRequest{
 		path: loc.path,
 		entry: callEntry{

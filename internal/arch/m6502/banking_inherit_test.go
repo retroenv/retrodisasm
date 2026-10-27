@@ -64,10 +64,11 @@ func TestExploreGuessedCallerKeepsPlausibleEntry(t *testing.T) {
 	entry := mem.Inherit(caller, 0)
 	ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
 	for _, pc := range []uint16{0x8010, 0x8020} {
-		ex.widened[widenKey{
+		ex.widened[ex.wideningKey(flowLocation{
 			context: rootContext,
+			state:   entry,
 			pc:      pc,
-		}] = entry
+		})] = entry
 		ex.serve(bankCaller{
 			context: rootContext,
 			state:   caller,

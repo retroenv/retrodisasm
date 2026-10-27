@@ -186,6 +186,7 @@ func (ar *Arch6502) ProcessOffset(address uint16, offsetInfo *offset.DisasmOffse
 
 	ar.recordCallbackDataUse(offsetInfo)
 	ar.recordCallbackAssignment(pc, offsetInfo)
+	ar.recordModuleVectors(pc, offsetInfo)
 
 	ar.recordComplementaryBranch(pc, offsetInfo, name)
 

@@ -32,10 +32,9 @@ func TestModuleBankRequiresTheSameSelector(t *testing.T) {
 		}
 
 		assert.True(t, handled)
-		ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
-		assert.True(t, ex.sameModuleBank(state, 0xe100, 0xe200))
-		assert.Equal(t, number == 7, ex.sameModuleBank(state, 0x8000, 0xa000))
-		assert.Equal(t, number == 7, ex.sameModuleBank(state, 0xe100, 0x8000))
+		assert.True(t, sameModuleBank(mem, state, 0xe100, 0xe200))
+		assert.Equal(t, number == 7, sameModuleBank(mem, state, 0x8000, 0xa000))
+		assert.Equal(t, number == 7, sameModuleBank(mem, state, 0xe100, 0x8000))
 	}
 }
 

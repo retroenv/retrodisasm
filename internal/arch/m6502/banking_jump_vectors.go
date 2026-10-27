@@ -30,7 +30,7 @@ func (ex *mappingExplorer) followAdjacentJumpVectors(loc, next flowLocation, reg
 	high := regs.readMemory(ex.mem, loc.state, highAddress)
 	for index, vector := range vectors {
 		target := vector.address
-		if !ex.sameModuleBank(loc.state, loc.pc, vector.target) ||
+		if !sameModuleBank(ex.mem, loc.state, loc.pc, vector.target) ||
 			byte(target)&low.mask != low.value || byte(target>>8)&high.mask != high.value {
 
 			continue
@@ -70,7 +70,7 @@ func (ex *mappingExplorer) adjacentJumpVectors(state mapper.Snapshot, start uint
 }
 
 // sameModuleBank requires the dispatcher and handler to share bank selectors.
-func (ex *mappingExplorer) sameModuleBank(state mapper.Snapshot, dispatcher, handler uint16) bool {
-	inherited := ex.mem.Inherit(state, 0)
-	return ex.mem.Depends(inherited, dispatcher) == ex.mem.Depends(inherited, handler)
+func sameModuleBank(mem *mapper.Mapper, state mapper.Snapshot, dispatcher, handler uint16) bool {
+	inherited := mem.Inherit(state, 0)
+	return mem.Depends(inherited, dispatcher) == mem.Depends(inherited, handler)
 }

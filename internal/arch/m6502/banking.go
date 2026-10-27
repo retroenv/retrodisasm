@@ -136,8 +136,10 @@ type demand struct {
 	missing  uint8 // registers that the location state inherits from the context
 }
 
-// widenKey identifies a location independently of its mapper state.
+// widenKey identifies a merge location. A known root can need a separate
+// merge when one bank covers the full PRG address range.
 type widenKey struct {
+	physical    int
 	context     int
 	pc          uint16
 	path        branchPath
@@ -942,12 +944,7 @@ func (ex *mappingExplorer) serve(site bankCaller, d demand) {
 // instruction. A plausible guessed entry must remain available to the
 // static analysis when the exploration cannot decode it.
 func (ex *mappingExplorer) losesWidenedMapping(loc flowLocation) bool {
-	key := widenKey{
-		context:     loc.context,
-		pc:          loc.pc,
-		path:        loc.path,
-		speculative: loc.speculative,
-	}
+	key := ex.wideningKey(loc)
 	state, ok := ex.widened[key]
 	if !ok {
 		return false
@@ -1259,12 +1256,7 @@ func (ex *mappingExplorer) enqueueResolved(loc flowLocation, regs registers) {
 // again. A guessed bank of a widened location is not explored further, but
 // its mark gives the static analysis of the bank an entry.
 func (ex *mappingExplorer) widen(loc flowLocation) flowLocation {
-	key := widenKey{
-		context:     loc.context,
-		pc:          loc.pc,
-		path:        loc.path,
-		speculative: loc.speculative,
-	}
+	key := ex.wideningKey(loc)
 	if state, ok := ex.widened[key]; ok {
 		loc.state = ex.mem.Widen(state, loc.state)
 		ex.widened[key] = loc.state
