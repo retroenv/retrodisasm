@@ -2,6 +2,8 @@
 
 This file is a plan to move the branch `bank-views-emulation` to `main` in small parts. It does not authorize staging, commits, pushes, rebases, or merges. Run those operations only when the user requests them.
 
+For the quality work checkpoint at `59827e1` and instructions to resume on another PC, see [Banked NES disassembly: resume plan](bank-quality-resume.md). The extraction plan below retains its fixed source at `7a69872`.
+
 ## 1. Scope and verified base
 
 | Item | Value |
