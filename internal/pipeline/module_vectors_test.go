@@ -38,6 +38,36 @@ func TestModuleVectorsUseWritableRAMPointers(t *testing.T) {
 	}
 }
 
+func TestModuleVectorsKeepRecognizedDataExports(t *testing.T) {
+	for _, source := range []string{"reset", "module"} {
+		t.Run(source, func(t *testing.T) {
+			cart := moduleVectorCartridge()
+			copy(cart.PRG[0xe000:], []byte{
+				0xa9, 3, 0x85, 0x13, 0xa9, 0xe1, 0x85, 0x14,
+				0x20, 0, 0xe1, 0xa9, 0, 0x20, 0x50, 0xe2, 0x60,
+			})
+			if source == "module" {
+				copy(cart.PRG[0xe000:], []byte{0xa9, 3, 0x85, 0x13, 0xa9, 0xe1, 0x85, 0x14, 0x20, 0, 0xe1, 0x60})
+				copy(cart.PRG[0xe210:], []byte{0xa9, 0, 0x20, 0x50, 0xe2, 0x60})
+			}
+			copy(cart.PRG[0xe109:], []byte{0x4c, 0, 0xe3})
+			copy(cart.PRG[0xe250:], []byte{
+				0x86, 0x3f, 0x0a, 0xaa,
+				0xbd, 0, 0xe3, 0x85, 0x15,
+				0xbd, 1, 0xe3, 0x85, 0x16,
+				0xa6, 0x3f, 0x6c, 0x15, 0,
+			})
+			copy(cart.PRG[0xe300:], []byte{0x9a, 0xe4, 0x9a, 0xe5})
+			copy(cart.PRG[0xe49a:], []byte{0xa9, 1, 0x60})
+			copy(cart.PRG[0xe59a:], []byte{0xa9, 2, 0x60})
+			app, opts, _ := disassembleBanked(t, cart, "ca65", false)
+			assert.True(t, app.PRG[7].Offsets[0x300].IsType(program.FunctionReference))
+			assert.Empty(t, app.PRG[7].Offsets[0x109].Code)
+			verifyBankedOutput(t, "ca65", opts, cart, app)
+		})
+	}
+}
+
 func TestModuleVectorKeepsFunctionWithUnofficialBody(t *testing.T) {
 	cart := moduleVectorCartridge()
 	copy(cart.PRG[0xe210:], []byte{0xa9, 0x43, 0xa7, 0x10, 0x60})

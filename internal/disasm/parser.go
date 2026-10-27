@@ -477,10 +477,19 @@ func (dis *Disasm) addressToDisassemble() (int, error) {
 		if err != nil {
 			return 0, fmt.Errorf("scanning for new jump engine entry: %w", err)
 		}
-		if !isEntry && !dis.promoteInferredEntry() {
+		if !isEntry && !dis.queuePendingCodeEntries() && !dis.promoteInferredEntry() {
 			return -1, nil
 		}
 	}
+}
+
+func (dis *Disasm) queuePendingCodeEntries() bool {
+	if dis.deferInferred {
+		return false
+	}
+	pending, ok := dis.arch.(pendingCodeEntries)
+
+	return ok && pending.QueuePendingCodeEntries()
 }
 
 func (dis *Disasm) promoteInferredEntry() bool {
@@ -515,6 +524,10 @@ func (dis *Disasm) promoteInferredEntry() bool {
 
 type inferredEntry struct {
 	address, from uint16
+}
+
+type pendingCodeEntries interface {
+	QueuePendingCodeEntries() bool
 }
 
 type inferredEntryValidator interface {

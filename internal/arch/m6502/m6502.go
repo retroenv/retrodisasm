@@ -100,14 +100,16 @@ type Arch6502 struct {
 
 	// exploredEntries is set for the analysis of a bank view. The mapping
 	// exploration supplies its entry points, also the interrupt handlers.
-	exploredEntries  bool
-	tableHelpers     map[callTableKey]callTableHelper
-	callbackUses     set.Set[callbackPointer]
-	ramInterruptUses set.Set[callbackPointer]
-	ramPrograms      []mapper.RAMInterruptProgram
-	callbackStores   map[callbackPointer][]callbackTarget
-	callbackData     set.Set[callbackPointer]
-	callbackSources  map[callbackTarget][]callbackPointer
+	exploredEntries      bool
+	tableHelpers         map[callTableKey]callTableHelper
+	callbackUses         set.Set[callbackPointer]
+	ramInterruptUses     set.Set[callbackPointer]
+	ramPrograms          []mapper.RAMInterruptProgram
+	callbackStores       map[callbackPointer][]callbackTarget
+	callbackData         set.Set[callbackPointer]
+	callbackSources      map[callbackTarget][]callbackPointer
+	moduleSources        set.Set[uint16]
+	pendingModuleVectors []moduleVector
 }
 
 // New returns a new 6502 architecture configuration.
