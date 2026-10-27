@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
@@ -443,7 +444,7 @@ func unusedAddress(address, mapperID uint16) bool {
 		return true
 	case address >= 0x4020 && address < 0x6000:
 		// MMC5 and Namco 163 have registers in this area.
-		return mapperID != 5 && mapperID != 19
+		return mapperID != 5 && mapperID != 19 && !mapper.HasExpansionRegister(mapperID, address)
 	}
 
 	return false

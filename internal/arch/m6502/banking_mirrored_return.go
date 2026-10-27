@@ -29,7 +29,7 @@ func (ex *mappingExplorer) mirroredReturnTail(before, after mapper.Snapshot, pc 
 	for range mirroredReturnInstructionLimit {
 		old, oldOK := readFlowInstruction(ex.mem, before, pc)
 		next, newOK := readFlowInstruction(ex.mem, after, pc)
-		if !oldOK || !newOK || !sameReturnInstruction(old, next) {
+		if !oldOK || !newOK || !sameReturnInstruction(ex.mem, old, next) {
 			return nil
 		}
 		addresses = append(addresses, pc)
@@ -42,8 +42,8 @@ func (ex *mappingExplorer) mirroredReturnTail(before, after mapper.Snapshot, pc 
 	return nil
 }
 
-func sameReturnInstruction(left, right flowInstruction) bool {
-	if !plausibleInstruction(left) || left.op.Instruction != right.op.Instruction ||
+func sameReturnInstruction(mem *mapper.Mapper, left, right flowInstruction) bool {
+	if !plausibleMappedInstruction(mem, left) || left.op.Instruction != right.op.Instruction ||
 		left.op.Addressing != right.op.Addressing || left.operand != right.operand {
 
 		return false

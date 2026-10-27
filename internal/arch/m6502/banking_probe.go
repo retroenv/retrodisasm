@@ -45,7 +45,7 @@ func (ex *mappingExplorer) inlineJumpDispatcher(state mapper.Snapshot, start uin
 	depth := 0
 	for size := 0; size < jumpEngineMaxContextSize; {
 		ins, ok := readFlowInstruction(ex.mem, state, start+uint16(size))
-		if !ok || !plausibleInstruction(ins) || size+ins.size >= jumpEngineMaxContextSize {
+		if !ok || !plausibleMappedInstruction(ex.mem, ins) || size+ins.size >= jumpEngineMaxContextSize {
 			return false
 		}
 		if ins.op.Instruction.Name == cpu6502.JmpName {

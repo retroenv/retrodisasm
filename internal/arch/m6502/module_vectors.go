@@ -96,7 +96,7 @@ func (ar *Arch6502) moduleVectorAllowed(mem *mapper.Mapper, state mapper.Snapsho
 	info := ar.mapper.OffsetInfo(vector.target)
 	target, valid := readFlowInstruction(mem, state, vector.target)
 
-	return valid && plausibleInstruction(target) &&
+	return valid && plausibleMappedInstruction(mem, target) &&
 		int(vector.target)+target.size <= int(cpu6502.InterruptVectorStartAddress) &&
 		sameModuleBank(mem, state, from, vector.target) && stub != nil && info != nil &&
 		stub.CodeHint != program.DataOffset && info.CodeHint != program.DataOffset

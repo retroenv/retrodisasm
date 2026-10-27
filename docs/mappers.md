@@ -19,14 +19,25 @@ has no model.
 | GxROM (mapper 66) | Switchable 32 KiB at `$8000-$FFFF` | Bits 4-5 of writes to `$8000-$FFFF` select PRG; standard boards with 32-128 KiB PRG |
 | Camerica (mapper 71) | Switchable 16 KiB at `$8000`, last 16 KiB fixed at `$C000` | Bits 0-3 of writes to `$C000-$FFFF` select PRG without bus conflicts; 32-256 KiB PRG |
 | NINA-003/006 (mapper 79) | Switchable 32 KiB at `$8000-$FFFF` | Bit 3 of writes to `$41xx`, `$43xx`, through `$5Fxx` selects PRG without bus conflicts; 32 or 64 KiB PRG |
+| GTROM (mapper 111) | Switchable 32 KiB at `$8000-$FFFF` | Bits 0-3 of writes to `$5000-$5FFF` or `$7000-$7FFF` select PRG without bus conflicts; 32-512 KiB PRG |
 | Inverted UNROM (mapper 180) | First 16 KiB fixed at `$8000`, switchable 16 KiB at `$C000` | Bits 0-2 select PRG with AND bus conflicts; 32-128 KiB PRG |
 
 NINA-003/006 uses the control ports whose addresses match `$4100` under mask
 `$E100`. Other writes do not select PRG. CHR bits and unused latch bits do
 not change PRG. These boards have no cartridge RAM. The model accepts 32 or
-64 KiB PRG and NES 2.0 submapper 0. The current emulator dependency does not
-provide mapper 79 emulation hints. Register behavior follows the
+64 KiB PRG and NES 2.0 submapper 0. The emulator dependency supports
+mapper 79 emulation hints. Register behavior follows the
 [NESdev board description](https://www.nesdev.org/wiki/NINA-003-006).
+
+GTROM accepts power-of-two PRG sizes from 32 to 512 KiB and submapper 0.
+These boards use CHR RAM and have no cartridge RAM. CHR, nametable, and LED
+bits do not change PRG. Control reads also write the latch with open bus.
+The analysis makes the bank unknown after a possible control read, including
+indexed dummy reads. A final store to the latch supplies its own bank value.
+Writes to PRG ROM do not select a bank. Static analysis uses the input ROM
+bytes and does not execute flash erase or program commands. The emulator
+supports bank writes, but does not apply the latch effect of control reads.
+Register behavior follows the [NESdev board description](https://www.nesdev.org/wiki/GTROM).
 
 Camerica accepts power-of-two PRG sizes from 32 to 256 KiB. The lower bank
 is unknown at power-on. Writes below `$C000`, including mirroring writes,

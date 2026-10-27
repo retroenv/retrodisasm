@@ -411,27 +411,8 @@ func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction
 		return
 	}
 
-	if address, value, known := ins.mapperStore(ex.mem, loc.state, work.registers); known {
-		if _, handled := ex.mem.Write(loc.state, address, value.value); handled {
-			if depends := ex.mem.WriteDepends(loc.state, address, value.value, value.mask); depends != 0 {
-				// The callers supply the latch value that the write uses.
-				ex.suspend(work, depends)
-				return
-			}
-			if ex.requireValueInput(loc, value.from) {
-				// The callers supply the value. The stop keeps the
-				// static analysis from continuing in the old mapping.
-				ex.trace(loc.state).stops.Add(loc.pc)
-				ex.addStop(loc, prgWindows)
-
-				return
-			}
-			// A register can share its address with writable cartridge RAM.
-			regs := ins.apply(ex.mem, loc.state, work.registers)
-			ex.followWrite(loc, next, regs, address, value)
-
-			return
-		}
+	if ex.followLatchRead(work, next, ins) || ex.followMapperWrite(work, next, ins) {
+		return
 	}
 
 	if ex.requireReadBanks(work, ins) {
@@ -598,7 +579,7 @@ func (ex *mappingExplorer) plausiblePath(state mapper.Snapshot, pc uint16, seen 
 			return true // The next window has an unknown bank.
 		}
 		ins, ok := readFlowInstruction(ex.mem, state, pc)
-		if !ok || !plausibleInstruction(ins) {
+		if !ok || !plausibleMappedInstruction(ex.mem, ins) {
 			return false
 		}
 		if ex.endsInlineCall(state, ins, followJumps) {

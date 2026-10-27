@@ -12,7 +12,7 @@ type nina003 struct {
 
 // Write decodes the mirrored control port. Only bit 3 selects PRG ROM.
 func (nn nina003) Write(state Snapshot, address uint16, value byte) (Snapshot, bool) {
-	if address&0xe100 != 0x4100 {
+	if !HasExpansionRegister(79, address) {
 		return state, false
 	}
 
@@ -20,7 +20,7 @@ func (nn nina003) Write(state Snapshot, address uint16, value byte) (Snapshot, b
 }
 
 func (nn nina003) WritePartial(state Snapshot, address uint16, value, mask byte) (Snapshot, bool) {
-	if address&0xe100 != 0x4100 {
+	if !HasExpansionRegister(79, address) {
 		return state, false
 	}
 
