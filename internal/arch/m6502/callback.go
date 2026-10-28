@@ -47,7 +47,7 @@ func (ar *Arch6502) allowInferredOpcode(address, from uint16) bool {
 	if !ar.directTransferInMappedBank(source, from, address) {
 		return false
 	}
-	if value != 0xff || !ar.looksErasedTail(address) {
+	if value != erasedROMByte || !ar.looksErasedTail(address) {
 		return true
 	}
 

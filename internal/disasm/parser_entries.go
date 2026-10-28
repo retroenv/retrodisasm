@@ -20,7 +20,34 @@ func (dis *Disasm) canQueueAddress(address, from uint16, current instruction.Ins
 		dis.addUnmappedExplorationEntry(address, from, current == nil)
 	}
 
-	return dis.isValidCodeAddress(address) && dis.followsInferredTable(address, from, current, branch)
+	if !dis.isValidCodeAddress(address) {
+		return false
+	}
+	if dis.deferGuessedCall(address, from, current, branch) {
+		return false
+	}
+
+	return dis.allowsSpeculativeContinuation(address, from, branch) &&
+		dis.followsInferredTable(address, from, current, branch)
+}
+
+func (dis *Disasm) allowsSpeculativeContinuation(address, from uint16, branch bool) bool {
+	if branch || !dis.speculativeFlow {
+		return true
+	}
+	checker, ok := dis.arch.(speculativeContinuationValidator)
+
+	return !ok || checker.AllowSpeculativeContinuation(address, from)
+}
+
+// deferGuessedCall keeps an unchecked call from setting a label before the
+// remaining initial paths identify the instruction owner.
+func (dis *Disasm) deferGuessedCall(address, from uint16, current instruction.Instruction, branch bool) bool {
+	if !branch || current == nil || !current.IsCall() || !dis.speculativeFlow {
+		return false
+	}
+
+	return !dis.followsExploredFlow(address, from, current, branch)
 }
 
 // deferOperandCall waits for current paths before a call claims a possible
@@ -68,4 +95,8 @@ type callMappingChecker interface {
 
 type callBankEffectChecker interface {
 	CallMaySelectOtherBank(from, target uint16) bool
+}
+
+type speculativeContinuationValidator interface {
+	AllowSpeculativeContinuation(address, from uint16) bool
 }

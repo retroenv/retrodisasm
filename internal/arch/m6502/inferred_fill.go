@@ -5,12 +5,15 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-const minErasedTail = 0x100
+const (
+	erasedROMByte = 0xff
+	minErasedTail = 0x100
+)
 
 // AllowSpeculativeTableEntry requires code evidence when a guessed table
 // points into an erased ROM tail. Other table entries keep their normal rules.
 func (ar *Arch6502) AllowSpeculativeTableEntry(address uint16) bool {
-	if ar.mapper.ReadMemory(address) != 0xff || !ar.looksErasedTail(address) {
+	if ar.mapper.ReadMemory(address) != erasedROMByte || !ar.looksErasedTail(address) {
 		return true
 	}
 	return ar.mapper.OffsetInfo(address).CodeHint == program.CodeOffset || ar.isEvidencedOpcode(address)
@@ -28,7 +31,7 @@ func (ar *Arch6502) looksErasedTail(address uint16) bool {
 		return false
 	}
 	for current := start; current < end; current++ {
-		if ar.mapper.ReadMemory(uint16(current)) != 0xff {
+		if ar.mapper.ReadMemory(uint16(current)) != erasedROMByte {
 			return false
 		}
 	}

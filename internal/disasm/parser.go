@@ -1,6 +1,7 @@
 package disasm
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -126,6 +127,13 @@ func (dis *Disasm) IsProtectedOperand(address uint16) bool {
 	_, owner, found := dis.findInstructionOwner(address)
 
 	return found && owner.Code != ""
+}
+
+// addFallbackEntry orders uncertain entries by address. An earlier entry
+// must finish before a later entry can claim its operands.
+func (dis *Disasm) addFallbackEntry(entry inferredEntry) {
+	index, _ := slices.BinarySearchFunc(dis.fallbackEntries, entry, compareFallbackEntries)
+	dis.fallbackEntries = slices.Insert(dis.fallbackEntries, index, entry)
 }
 
 func (dis *Disasm) releaseExecutedOperand(address uint16) {
@@ -501,9 +509,22 @@ func (dis *Disasm) promoteInferredEntry() bool {
 	if dis.deferInferred {
 		return false
 	}
-	for len(dis.inferredEntries) > 0 {
-		entry := dis.inferredEntries[0]
-		dis.inferredEntries = dis.inferredEntries[1:]
+	for len(dis.fallbackEntries) > 0 || len(dis.inferredEntries) > 0 {
+		entries := &dis.fallbackEntries
+		if len(*entries) == 0 {
+			entries = &dis.inferredEntries
+		}
+
+		entry := (*entries)[0]
+		*entries = (*entries)[1:]
+		if entry.seed {
+			dis.speculativeFlow = true
+			if dis.queueSpeculativeEntry(entry.address) {
+				return true
+			}
+
+			continue
+		}
 		if dis.offsetsParsed.Contains(entry.address) || dis.IsProtectedOperand(entry.address) {
 			continue
 		}
@@ -529,6 +550,7 @@ func (dis *Disasm) promoteInferredEntry() bool {
 
 type inferredEntry struct {
 	address, from uint16
+	seed          bool
 }
 
 type pendingCodeEntries interface {
@@ -561,6 +583,20 @@ type explorationDestination struct {
 
 type ramInterruptOrigins interface {
 	RAMInterruptOrigins(address, from uint16) []mapper.RAMInterruptOrigin
+}
+
+func compareFallbackEntries(first, second inferredEntry) int {
+	if first.address != second.address {
+		return cmp.Compare(first.address, second.address)
+	}
+	if first.seed != second.seed {
+		if first.seed {
+			return 1
+		}
+		return -1
+	}
+
+	return cmp.Compare(first.from, second.from)
 }
 
 // setOffsetContext sets the function context of an offset. A call begins a

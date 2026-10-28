@@ -106,6 +106,7 @@ type Disasm struct {
 	functionReturnsToParseAdded set.Set[uint16]
 
 	// Inferred entries wait until the ordinary code is parsed.
+	fallbackEntries      []inferredEntry // initial paths precede calls found in guessed code
 	inferredEntries      []inferredEntry
 	inferredEntriesAdded set.Set[inferredEntry]
 	deferPendingCode     bool // finish primary entries before module exports

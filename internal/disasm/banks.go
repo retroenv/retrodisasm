@@ -370,7 +370,9 @@ func (dis *Disasm) discover(ctx context.Context) error {
 }
 
 // followCode parses primary paths, hints, retained paths, and module exports.
-// Current speculative paths, inferred calls, and historical paths follow.
+// Current speculative paths and inferred calls share address order.
+// Calls found in these paths wait for the other initial entries.
+// Historical paths follow them.
 // This order keeps jump engine contexts and protects instruction operands.
 func (dis *Disasm) followCode(ctx context.Context) error {
 	if err := dis.followExecutionFlow(ctx); err != nil {
@@ -387,17 +389,37 @@ func (dis *Disasm) followCode(ctx context.Context) error {
 	if err := dis.followExecutionFlow(ctx); err != nil {
 		return err
 	}
-	if err := dis.followSpeculativeCode(ctx, dis.speculative); err != nil {
-		return err
-	}
-	dis.deferInferred = false
-	if err := dis.followExecutionFlow(ctx); err != nil {
+	if err := dis.followFallbackCode(ctx); err != nil {
 		return err
 	}
 	dis.historicalFlow = true
 	defer func() { dis.historicalFlow = false }()
 
 	return dis.followSpeculativeCode(ctx, dis.retainedSpeculative)
+}
+
+// followFallbackCode finishes primary code before uncertain entries. Guessed
+// roots and deferred calls then use the same address order. Calls found in
+// these paths stay in the later inferred queue.
+func (dis *Disasm) followFallbackCode(ctx context.Context) error {
+	dis.fallbackEntries = dis.inferredEntries
+	dis.inferredEntries = nil
+	slices.SortFunc(dis.fallbackEntries, compareFallbackEntries)
+	for _, address := range dis.speculative {
+		dis.addFallbackEntry(inferredEntry{
+			address: address,
+			seed:    true,
+		})
+	}
+
+	dis.deferInferred = false
+	dis.protectParsedOperands()
+	defer func() {
+		dis.speculativeFlow = false
+		dis.protectedOperands = nil
+	}()
+
+	return dis.followExecutionFlow(ctx)
 }
 
 func (dis *Disasm) followCodeHints(ctx context.Context, entries []uint16) error {
@@ -441,16 +463,9 @@ func (dis *Disasm) followSpeculativeCode(ctx context.Context, entries []uint16) 
 	dis.protectParsedOperands()
 	defer func() { dis.protectedOperands = nil }()
 	for _, address := range entries {
-		info := dis.mapper.OffsetInfo(address)
-		if info == nil || info.CodeHint == program.DataOffset || info.IsType(parsedEntryTypes) {
+		if !dis.queueSpeculativeEntry(address) {
 			continue
 		}
-		if dis.speculativeCalls.Contains(address) {
-			info.SetType(program.CallDestination)
-			dis.branchDestinations.Add(address)
-		}
-
-		dis.requeueEntry(address)
 		// Finish this entry before another seed can claim its operands.
 		if err := dis.followExecutionFlow(ctx); err != nil {
 			return err
@@ -460,6 +475,23 @@ func (dis *Disasm) followSpeculativeCode(ctx context.Context, entries []uint16) 
 	dis.deferInferred = previousDefer
 
 	return dis.followExecutionFlow(ctx)
+}
+
+func (dis *Disasm) queueSpeculativeEntry(address uint16) bool {
+	info := dis.mapper.OffsetInfo(address)
+	if info == nil || info.CodeHint == program.DataOffset || info.IsType(parsedEntryTypes) ||
+		dis.IsProtectedOperand(address) {
+
+		return false
+	}
+	if dis.speculativeCalls.Contains(address) {
+		info.SetType(program.CallDestination)
+		dis.branchDestinations.Add(address)
+	}
+
+	dis.requeueEntry(address)
+
+	return true
 }
 
 // requeueEntry removes the parse state of the address and queues it again

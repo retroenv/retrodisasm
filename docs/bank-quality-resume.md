@@ -2,36 +2,49 @@
 
 ## 1. Read this first
 
-Status: paused at the user's request after commit `59827e1282a6645de69331bbcb140ea3db65c7e8` on branch `bank-views-emulation`. This document records the state on 2026-10-27. Documentation preparation does not resume implementation.
+Handoff date: 2026-10-28. Branch: `bank-views-emulation`. Source base: `0b935e4a679763507787d2a950297a00347b8eae`. This revision completes the entry-order stage described in section 5. Known quality regressions remain. Do not treat this stage as completion of the quality goal.
+
+Read section 5 for current validation, section 10 for the next steps, and section 12 for the stage file list. The final source identity is `fallback-commit-source-manifest.json`, with 459 input hashes. It differs from the passing gate manifest only in the location of one function comment in `parser.go`. Documentation is outside these source manifests.
 
 The objective is to improve static disassembly of NES ROMs that change PRG banks. Keep exact reassembly. Use execution samples to measure the result. A sample must not become a static-analysis hint unless the run is explicitly marked as hinted.
 
-The last commit is a checkpoint of unfinished work. It contains all 83 pending Go files: 4,153 added lines and 217 removed lines. `GOWORK=off make lint test` passed on the exact source, including race tests. All 476 source input hashes and index blobs were checked. The working tree was clean after the commit. Nothing was pushed. This document is a later, uncommitted addition.
+Commit `59827e1` is a checkpoint of unfinished work. It contains all 83 then-pending Go files: 4,153 added lines and 217 removed lines. `GOWORK=off make lint test` passed on that exact source, including race tests. All 476 source input hashes and index blobs were checked. The working tree was clean after that commit. The resume investigation uses the current source and does not assume that these earlier checks cover later changes.
 
 Known ROM quality regressions remain. Do not report the checkpoint as a completed quality phase. Do not use the older coverage percentages below as measurements of `59827e1`.
 
-The separate transfer archive is `/tmp/retrodisasm-resume-59827e1.tar.gz`. Copy it before the old PC or `/tmp` is cleared. It contains this document, a Git bundle, fixed execution samples in the baseline reports, current pilot reports, tool sources, selected diagnostic source copies, profiles, and raw investigation records. ROM files, compiled tools, and the local wiki copy are excluded.
+The transfer snapshot archive is `/tmp/retrodisasm-resume-20261028.tar.gz`. Copy it and its adjacent `.sha256` file before the old PC or `/tmp` is cleared. It contains the branch bundle at `0b935e4`, a patch for tracked changes, the three then-untracked Go files, the earlier document, and selected evidence. It also contains the earlier `59827e1` archive. ROM files, compiled tools, and the local wiki copy are excluded. Section 11 lists both archive layouts.
+
+That archive is fixed at the handoff before the final corpus run and stage commit. It restores the candidate code before the comment correction. This repository document has later results. Transfer the latest branch and document as well when available. Keep the newer document if the archive has an older copy.
+
+The earlier `/tmp/retrodisasm-resume-59827e1.tar.gz` is historical. Its bundle ends at `59827e1`. It cannot restore the current HEAD or the current unfinished changes by itself.
 
 ## 2. Start on another PC
 
-1. Copy the transfer archive. Check its SHA-256 against the adjacent `.sha256` file. Extract it into a scratch directory.
-2. Clone its `retrodisasm.bundle` with branch `bank-views-emulation`, or transfer that branch through your normal Git workflow. All checkpoint commits are in the bundle. No push is required.
-3. Copy `HANDOFF.md` from the archive into `docs/bank-quality-resume.md` in the new checkout. The Git bundle does not contain this later document.
+1. Copy the current archive and its `.sha256` file. Check the archive checksum. Extract into a new scratch directory.
+2. Clone `retrodisasm.bundle` with branch `bank-views-emulation` into a new checkout. The bundle ends at `0b935e4`. No push is required.
+3. In that new, clean checkout, run `git apply --check` on `worktree.patch`, then apply it. Copy the files under `untracked/` to the same relative paths. The patch includes the document at transfer time. Keep any later document separately. Do not apply the patch over an existing working tree.
 4. Read `AGENTS.md` and its applicable `.claude` guidance. The old absolute guidance path can differ on the new PC. The shared source was `code.cornel.contact/ai/aidotfiles`.
-5. Check `git status --short`, `git rev-parse HEAD`, and `go.mod`. Preserve any new local changes. Do not reset, restore, stash, clean, or overwrite work.
-6. Install the tool versions below. Restore the ROM corpus separately under `internal/testroms/nes`. Use the PRG checksums in the saved reports to verify the ROMs.
-7. Read sections 5, 8, and 9. Reproduce one failing comparison before a source change. The first suggested target is the missing Dizzy entry.
+5. Check `git status --short`, `git rev-parse HEAD`, and `go.mod`. Check the restored files against `working-files-sha256.json`. Preserve any later local changes. Do not reset, restore, stash, clean, or overwrite work.
+6. Extract the nested historical archive. It supplies `cases.json`, the 64 accepted baseline reports, the frozen emulator, and the original helper tools. Install the tool versions below. Restore the ROM corpus separately under `internal/testroms/nes`. Use PRG checksums to verify the ROMs.
+7. Read sections 5, 8, 9, and 12. Check whether the checkout contains the completed entry-order stage. Investigate the missing Dizzy input relation next. An older archive needs the later results or a new validation run before a stage commit.
+
+`current-cases.json` in the new archive gives relative paths to the accepted, fresh HEAD, intermediate, and latest pilot reports. A missing current report is recorded as `null`. Use this index instead of guessing old absolute paths. Its `accepted` paths refer to the historical archive after extraction beside the new archive directory.
 
 Example, with paths selected for the new PC:
 
 ```sh
-tar -xzf /path/to/retrodisasm-resume-59827e1.tar.gz -C /path/to/scratch
-git clone -b bank-views-emulation /path/to/scratch/retrodisasm-resume-59827e1/retrodisasm.bundle /path/to/retrodisasm
+tar -xzf /path/to/retrodisasm-resume-20261028.tar.gz -C /path/to/scratch
+git clone -b bank-views-emulation /path/to/scratch/retrodisasm-resume-20261028/retrodisasm.bundle /path/to/retrodisasm
+cd /path/to/retrodisasm
+git apply --check /path/to/scratch/retrodisasm-resume-20261028/worktree.patch
+git apply /path/to/scratch/retrodisasm-resume-20261028/worktree.patch
+cp -a /path/to/scratch/retrodisasm-resume-20261028/untracked/. .
+tar -xzf /path/to/scratch/retrodisasm-resume-20261028/previous-handoff.tar.gz -C /path/to/scratch
 ```
 
-The archive uses relative paths in `cases.json`. `baseline` names a report at `319b2b0`; `current` names a pilot report at `59827e1` when one exists. Each entry records the ROM path, sample frame count, and PRG checksum. The original files under `artifacts/` retain old absolute paths for provenance. Do not run an old runner without adapting those paths.
+The historical archive uses relative paths in `cases.json`. `baseline` names a report at `319b2b0`; `current` names a pilot report at `59827e1` when one exists. Each entry records the ROM path, sample frame count, and PRG checksum. The original files under `artifacts/` retain old absolute paths for provenance. The new evidence is under `evidence/resume-20261028/`. Its runners and report-pair files also contain old absolute paths. Adapt those paths before use. Do not change the report contents or replace the saved samples.
 
-The large `latest-state.json` and `current-goal-progress.json` are investigation history. Their old top-level `head`, `goal`, and `activeJob` fields can be stale. The `committedCheckpoint59827e1` section and this document describe the final checkpoint. There are no live jobs to resume on the old PC.
+The large `latest-state.json`, `current-goal-progress.json`, and the newer `state.json` are investigation history. Some fields are stale. Use the dated validation table in section 5 and the named result files. The latest seven-ROM pilot has finished. Do not attempt to resume old terminal session IDs on another PC.
 
 ## 3. Tools and dependencies
 
@@ -96,7 +109,7 @@ Useful commit boundaries, in order:
 | `319b2b0` | Reuse unchanged RAM joins; last full corpus baseline |
 | `59827e1` | Checkpoint scalar RAM, common-bit input joins, entry evidence, call confidence, and alias work |
 
-`docs/work-branch-changes.md` is a separate merge extraction plan fixed at `7a69872` on 2026-10-24. Its 21 parts are not the current quality work queue. Do not silently treat its old source commit or dependency pin as current.
+`docs/work-branch-changes.md` is a separate staged merge plan. Its current fixed source is `099b6a9`, as recorded in section 1 of that plan. Its merge stages are not the current quality work queue.
 
 ## 5. Measurement rules and results
 
@@ -152,6 +165,38 @@ All completed pilots below reassembled exactly. The full 46-ROM corpus was not r
 
 Cosmic Spacehead has no completed report for the final checkpoint. Earlier broad work and the CPU-join-only candidate reached a 300-second deadline. The final CPU-plus-RAM-join source had a 30-second diagnostic run. Do not describe that diagnostic as a 300-second timeout or a completed disassembly.
 
+### Completed stage: uncertain entry order
+
+The stage puts current guessed roots and calls deferred from primary code in one initial batch, in address order. Calls found while decoding this batch wait in the later inferred queue. A guessed call must pass flow validation before it creates a label. Primary code, hints, and retained known code keep their earlier priority.
+
+`internal/disasm/fallback_order_test.go` covers three ordering constraints. The first test fails on the original source because a later guessed operand takes priority over an earlier deferred function. The second test exposed a defect in the first implementation: calls found in guessed code could interrupt the remaining initial paths. The third test checks operand ownership between guessed paths in one batch. All three pass after the queue and label fixes.
+
+The Incident now decodes sampled starts `$01208B@$A08B` and `$012097@$A097`. It also keeps the full `JMP $A13C` at `$A094`. The earlier output decoded the branch operand `$A08C` as `ASL` and the jump operand `$A096` as `LDA ($60,X)`. The new output has no sampled misses or operand conflicts for this saved sample.
+
+The final Incident output adds 109 warnings and removes 132 warnings, all outside the sample. It changes 258 old unobserved decoded starts to another output form and adds 194 starts. Both old and new program dumps contain repeated `$30` branch chains near physical `$019CD9`. Entry order changes their alignment and reach. These remain uncertain speculative regions. Do not treat the two sampled gains as proof that all output changes improve quality.
+
+The queue change also exposed unproved paths into erased ROM tails. In Spook-o'-tron, an intermediate candidate added 5,588 unofficial starts on `$FF` bytes. The current architecture check stops unproved speculative continuation into a uniform erased tail. It uses the existing minimum length of 256 bytes. It permits primary flow, explicit code hints, recorded execution, known explored starts, and mixed unofficial code. `TestSpeculativeContinuationRequiresEvidenceForErasedTail` covers these cases. Its guessed-path case failed before this check.
+
+The current Spook pilot has 40,440 warnings, compared with 45,886 at `0b935e4` and 51,443 in the intermediate batch candidate. The observed warning count stays at two. A lower warning count alone does not prove that all removed output was wrong.
+
+### Validation at this handoff
+
+| Source or check | Result | Evidence under `resume-20261028/` |
+|---|---|---|
+| Intermediate queue candidate against fresh `0b935e4` | 45 ROMs completed exact reassembly; 63 reports had no new strict regression; 13 reports need output review | `fallback-paired-corpus-results.json`, `fallback-paired-corpus-completed-comparison.jsonl` |
+| Cosmic in that run | Both fresh HEAD and candidate reached the 300-second limit; no complete report | Per-case logs and `fallback-paired-corpus-results.json` |
+| Current erased-tail candidate | Seven ROMs completed exact reassembly; nine reports had no new strict regression against fresh HEAD; four reports need output review | `fallback-tail-results.json`, `fallback-tail-head-completed-comparison.jsonl` |
+| Current aggregate gate | `GOBIN=... GOWORK=off make lint test` passed, including both linters and race tests | `gate-tail.log` |
+| Current source identity | All 459 source, module, and configuration hashes matched at handoff | `fallback-tail-source-manifest.json` |
+| Final candidate corpus | 45 ROMs completed exact reassembly; all 63 reports had no new strict regression against fresh HEAD; 14 reports changed unsampled output | `fallback-tail-final-head-comparison.jsonl`, `fallback-tail-final-output-review.json` |
+| Final Cosmic run | Reached the 300-second limit, as fresh HEAD did; no complete report | `m071-3-fallback-tail-rest-result.json` |
+| Accepted-baseline comparison | Eight reports still regress against `319b2b0`; these losses or conflicts also exist at fresh HEAD | `fallback-tail-final-accepted-comparison.jsonl` |
+| Final formatting | `GOWORK=off go fmt ./...` passed; only a function comment moved after the passing gate | `fallback-commit-source-manifest.json` |
+
+The final review records all 14 changed reports. Observed warnings do not change. Most large removals are raw `$FF` starts: all 5,437 removed Spook raw starts are `$FF`. Twenty-five new Spook raw starts are also `$FF`; the continuation guard does not reject every direct speculative branch. The other changes include cold entry alignment and labels. These limits remain relevant to later code discovery work. See `fallback-tail-review-notes.json` and `fallback-tail-final-output-review.json`.
+
+The source, paired reports, program dumps, runners, and logs are under `/tmp/retrodisasm-check/resume-20261028/`. The transfer snapshot preserves the files that existed when it was made. The later final results use the `fallback-tail-final-*` prefix and must be transferred separately. Keep both fresh HEAD and accepted-baseline comparisons. Do not overwrite the older reports.
+
 ## 6. Verified technical findings
 
 ### RAM and CPU values
@@ -196,26 +241,46 @@ The old hot-state trace showed known RAM bits disappearing one address at a time
 
 The final profile includes hashing, `instructionValueInputs`, `apply`, `enqueueResolved`, `finishCopyLoop`, and RAM joins. A private root-jump-flow change did not materially reduce the state count. Do not apply it as a proven optimization. Batching dependency requests is a possible next experiment, not an implemented fix.
 
+The new entry queue initially rebuilt `protectParsedOperands` for each guessed root. A controlled NEScape profile attributed 74.28% of cumulative CPU time to that operation. The fix takes one snapshot for the initial batch. Dynamic operand-owner checks protect instructions found later in the same batch.
+
+One isolated run changed from 39.35 seconds to 13.20 seconds. Cumulative Go allocation changed from 9,923,481,688 to 3,483,865,904 bytes. The complete Coverage objects were equal. See `profile-before-nescape-result.json`, `profile-after-nescape-result.json`, their logs, reports, and CPU profiles. These measurements compare two intermediate sources. They show removal of an introduced slowdown. They are not a speed claim against HEAD or a measurement of the later erased-tail candidate.
+
 ## 7. Remaining failures and diagnostic entry points
 
 | Case | Evidence to start from |
 |---|---|
 | Dizzy | Physical `$0007E4`, CPU `$87E4`, bank 0 is never marked or queued in the new analysis. The known-bank direct plausibility probe passes. This is missing discovery, not a proven decoder rejection. |
 | Kirby 600 | Lost starts: `$07B452@$B452` (`AND #$18`), `$07B454@$B454` and `$07B455@$B455` (`LSR`). New conflicts: `$068C80@$AC80`, `$06CC81@$AC81`. |
-| The Incident | Lost `RTS` at `$012097@$A097`. New false owner starts at `$012096@$A096` as `A1 60`, within the true preceding `JMP $A13C` at `$012094`. Nearby bytes: `00 C9 03 F0 04 4C 3C A1 60 AD 87 01 C9 91 90 23`. |
+| The Incident | The completed queue stage recovers `RTS` at `$012097@$A097` and the branch at `$01208B@$A08B`. The older false owner at `$012096@$A096` decoded `A1 60` within the true `JMP $A13C` at `$012094`. Unobserved data regions remain uncertain, as section 5 records. |
 | Swords and Runes | Lost `RTS` at `$068286@$8286`. New conflict `$06004D@$804D`. Nearby bytes: `8D 07 20 A9 00 8D 07 20 60 A9 00 8D 07 20 A9 D6`. |
+| `m071-11` | The full comparison found 136 lost starts against `319b2b0`, with no new conflicts. These losses also exist at fresh `0b935e4`. Trace the first lost producer; the earlier checkpoint pilots did not cover this case. |
+| `m111-5` | The full comparison found 24 lost starts against `319b2b0`, with no new conflicts. These losses also exist at fresh `0b935e4`. The producer is not yet diagnosed. |
 | Arcade | New conflict `$02E37B@$E37B` is the `$85` operand of the true `JMP $E385` at `$E37A`. |
 | Sports | First lost function starts at `$03A9FD@$A9FD` with `LDA $04F2`. New conflicts: `$03CAF9@$CAF9`, `$03CB44@$CB44`, `$03EB53@$EB53`, `$03EB55@$EB55`, `$03EB56@$EB56`. |
 
-For Dizzy, the old `319b2b0` diagnostic first marks `$87E4` through `mark <- markFlow <- guess <- resolveBanks <- resolve <- step <- explore`. It is a root context with an unknown-bank guess. It comes from a later set of exploration hints, then becomes a retained speculative entry. There is no direct JMP/JSR operand `$87E4` in bank 0. The preceding bank-0 instruction at `$87E1` is `JMP $879B`.
+The Swords diagnostic also lacks the sampled prefix at physical `$06827C`, `$06827E`, `$068281`, `$068283`, `$068286`, and `$068287`; `$068289` is decoded. The one-start loss against the older baseline does not describe the complete missing path. Its producer remains unverified.
 
-The next useful diagnostic is to trace which parser entry produced that old root hint, then find why it is absent now. The old log filter searched for unresolved `ROM=0`, but `Mapper.Resolve` can return `-1`. Correct the diagnostic filter before drawing a conclusion. Do not weaken the target probe: the direct known-bank probe already passes.
+For Dizzy, the old `319b2b0` diagnostic first marks `$87E4` through `mark <- markFlow <- guess <- resolveBanks <- resolve <- step <- explore`. A new stack trace on 2026-10-28 identifies the producer: `enqueueFrom` at bank 11 `$87E1`, then `enqueue`, state widening, and `enqueueResolved`. Widening loses the mapped bank and permits a bank-0 guess. No parser exploration entry for `$87E4` was recorded. The earlier claim that a parser hint supplied this entry was incorrect. The preceding bank-0 instruction at `$87E1` is `JMP $879B`.
+
+The runtime trace identifies the real call: physical `$03F504`, CPU `$F504`, contains `JSR $87E4`. Its handler starts at fixed-bank `$F4E1`. The dispatcher at `$F4AC` loads the handler address through a script cursor in `$CB/$CC`. The initial cursor is `$9FDC`, copied from `$C9/$CA`. Script bytes for this path are in PRG bank 1 at physical `$005FDC`. Neither the accepted baseline nor the current static output decodes `$F4E1` or `$F504`. Recover the script inputs and the real call path. Do not restore an accidental cross-bank guess as a substitute.
+
+The current static diagnostic reaches `$F482` and `$F4AC` with unknown `$C9/$CA`, `$CB/$CC`, and target bytes `$1C/$1D`. The source of `$C9/$CA` is an indirect descriptor read through `$50/$51` at `$C5A4/$C5A9`. This narrows the next investigation to descriptor and cursor inputs. The direct known-bank probe at `$87E4` passes.
+
+Evidence from the resumed investigation is in `/tmp/retrodisasm-check/resume-20261028/`: `old-stack-dizzy.log`, `native-dispatch-dizzy.log`, `current-stream-dizzy.log`, and `dizzy-pairs.json`. The fresh comparison of `0b935e4` against `319b2b0` still loses 58 starts and adds no conflicts. The diagnostic runtime sample has the same opcodes, operands, and opcode CPU views as the fixed 600-frame sample. It also records operand CPU views that the older sample omits. Keep the original sample for comparison; these two sample objects are not interchangeable.
 
 Other hypotheses remain unverified: marking nonexecuted fall-through entries, scanning conditional bank helpers more precisely, batching function dependency requests, and broader interrupt RAM effects. Keep them separate from verified causes. Earlier eager-RAM, broad confidence, return-stop, and origin experiments could pass unit tests and exact reassembly while failing strict ROM comparisons. Inspect the archived history before repeating those experiments.
 
+Specific failed experiments also remain useful:
+
+- `activeBankHelperValues` simulated short helper-register effects. Unit tests and the full gate passed, but the nine-ROM comparison lost code in Kirby, Incident, NEScape, and Swords. It was not accepted.
+- `activeCallFlowTargets` passed an initial four-ROM comparison, but Double Dragon lost 82 starts. Module-export queue order needed separate treatment. Do not copy the initial experiment as a complete fix.
+- `entry-flow-bank-widen` changed speculative root bank selection. It lost 417 NEScape starts and introduced Kirby losses and conflicts. Do not restore broad bank guesses to recover one entry.
+- The first fallback queue sorted calls found in guessed code with the initial paths. A small regression test proved that this lets a guessed call take an instruction operand. Keep the two queue generations separate.
+- Validation of unmapped entries must occur before ordinary address rejection records the final result. Keep the unmapped exploration feedback. Check address validity before flow logic that needs a non-nil offset.
+
 ## 8. Reproduce a saved comparison
 
-The archive has two source tools under `artifacts/`:
+The historical archive has two source tools under `artifacts/`. In the example below, set `HANDOFF` to the extracted `retrodisasm-resume-59827e1` directory:
 
 - `probe-multiple-samples.go`: samples a ROM, or runs exact static disassembly once and measures one or two saved samples.
 - `quality-origin-evidence.go`: calls `quality.Compare` for every report pair. Exit 1 means at least one measured regression. A missing report or incompatible sample is an error, not a regression result.
@@ -270,7 +335,7 @@ Write a JSON list such as `[{"Before":"/absolute/baseline.json.gz","After":"/abs
 "$CHECK/compare" "$CHECK/pairs.json"
 ```
 
-To evaluate a source change, compare both against `59827e1` and the accepted `319b2b0` baseline. A result can preserve the checkpoint but still retain its known regressions. Keep old reports immutable. If the measurement rules change, regenerate both reports with the new rules and the same sample.
+For the entry-order stage, compare against fresh `0b935e4` reports and the accepted `319b2b0` baseline. For later changes, also compare against the 63 final stage reports. Use `59827e1` reports when investigating that earlier checkpoint. A result can preserve the current HEAD but still retain its known regressions. Keep old reports immutable. If measurement rules change, regenerate both reports with the new rules and the same sample.
 
 For new samples, the adapter command is `measure sample ROM SAMPLE FRAMES`. Keep the recorded frames, all opcode and operand locations, CPU views, and emulator source identity. New input scripts or frames can expose new code; they also change the sample and invalidate a direct comparison with the old one.
 
@@ -291,10 +356,12 @@ Read and edit bounded file sections. Check each command result before dependent 
 
 Report progress by acceptance conditions: reproduction, failing test, fix, focused checks, ROM pilots, full gate, corpus, and commit. Do not invent a phase percentage from elapsed time or source file count. Coverage percentage and work completion percentage are different measurements.
 
-## 10. Next targets after the user resumes
+## 10. Next targets on the new PC
 
-1. **Restore Dizzy discovery.** Trace the old `$87E4` root hint across parser and exploration rounds. Add a generic regression. Recover all 58 lost starts without new conflicts or losses in Deathbots and Bee 52.
-2. **Preserve instruction owners.** Diagnose Incident, Swords, Kirby, Arcade, and Sports individually. Use the exact conflict addresses in section 7. Keep entry strength, decoded flow evidence, branch paths, and bank-helper effects separate. Do not assume all five failures share one cause.
+0. **Entry-order stage completed in this revision.** The final run has 45 exact ROMs and 63 reports without a new sampled regression against `0b935e4`. Cosmic remains incomplete. The full gate passes. Section 5 records output review and limits. Start the next target from these files; do not repeat this stage from the older transfer document.
+
+1. **Restore Dizzy discovery.** Trace the descriptor reads at `$C5A4/$C5A9` into the script cursor and dispatcher described in section 7. Add a generic regression for the lost input relation. Recover the real `$F4E1 -> $F504 -> $87E4` path and all 58 lost starts without new conflicts or losses in Deathbots and Bee 52.
+2. **Preserve instruction owners and missing inputs.** Diagnose Swords, Kirby, Arcade, Sports, `m071-11`, and `m111-5` individually. Use the exact conflict addresses and reports in section 7. Keep entry strength, decoded flow evidence, branch paths, and bank-helper effects separate. Do not assume all failures share one cause.
 3. **Bound Cosmic work through a measured algorithm change.** Rebuild the archived census against the checkpoint. Compare fixed-duration state counts and a complete native run. The 30-second profile alone cannot establish completion or whole-ROM speed.
 4. **Run the complete acceptance corpus.** All 46 ROMs must reassemble exactly. All 64 strict comparisons must pass against the accepted baseline, with review of unsampled output changes. Run the full lint/test gate on the exact final source. Commit the finished phase when authorized.
 5. **Improve remaining mapper coverage.** Mapper 232 has the largest measured gap. GTROM callback/script initialization and low-coverage mapper 79 games also remain useful targets. Trace descriptor and script inputs before callback initializers; a prior alias-store-only experiment left all 116 observed initializer inputs unknown and changed no report.
@@ -303,6 +370,25 @@ Report progress by acceptance conditions: reproduction, failing test, fix, focus
 Targets 1 and 2 share evidence rules. Target 3 can be investigated separately with the same source. Avoid combining several speculative mechanisms into one large unmeasured patch. A checkpoint commit is allowed when explicitly requested, but must identify remaining regressions as `59827e1` does.
 
 ## 11. Archive index and limits
+
+### Current archive: `retrodisasm-resume-20261028.tar.gz`
+
+| Archive path | Use |
+|---|---|
+| `HANDOFF.md` | This document at transfer time |
+| `retrodisasm.bundle` | Branch and reachable Git history through `0b935e4` |
+| `worktree.patch` | All tracked working changes, including the revised handoff document |
+| `untracked/internal/...` | Three new Go files from section 12 |
+| `working-files-sha256.json` | Hashes for all ten working files after patch and file restoration |
+| `current-cases.json` | Portable 64-report index with ROM paths and available reports from each source |
+| `evidence/resume-20261028/` | Native reports, samples, comparisons, diagnostic sources, manifests, gate logs, and profiles from the resumed investigation |
+| `tools/` | Current copies of the native measurement and strict comparison helper sources |
+| `previous-handoff.tar.gz` | The unchanged historical `59827e1` archive described below |
+| `files-sha256.json` | Checksums of archive files, excluding this checksum list itself |
+
+The archive excludes native binaries and scratch install directories. Rebuild the tools on the new PC. A runner's path to a binary describes an old job; it does not guarantee that binary is in the archive. Private diagnostic source copies preserve evidence. Do not apply them to production source as patches.
+
+### Historical nested archive: `retrodisasm-resume-59827e1.tar.gz`
 
 | Archive path | Use |
 |---|---|
@@ -321,3 +407,26 @@ Targets 1 and 2 share evidence rules. Target 3 can be investigated separately wi
 | `files-sha256.json` | Checksums of archive files, excluding this checksum list itself |
 
 The archive keeps selected evidence, not every old scratch binary or experiment source. The raw history can refer to excluded paths. Reconstruct committed source from Git. Treat excluded private experiments as historical notes, not reproducible current candidates. The archive excludes the ROM corpus and wiki; transfer those separately if needed. No dependency changes were staged or committed during this handoff.
+
+## 12. Files in the entry-order stage
+
+This revision includes all ten files below. At transfer time, seven files were modified and three Go files were untracked. The archive stores those seven files in its patch and the three files under `untracked/`. A branch bundle that ends at `0b935e4` needs both parts.
+
+| Status at transfer | File | Role |
+|---|---|---|
+| Modified | `internal/disasm/banks.go` | Build and run the initial fallback batch; take one initial operand snapshot; share seed queue logic |
+| Modified | `internal/disasm/disasm.go` | Store the initial fallback queue separately from later inferred calls |
+| Modified | `internal/disasm/parser.go` | Sort initial entries, drain both generations, and keep existing operand owners |
+| Modified | `internal/disasm/parser_entries.go` | Validate guessed calls before label changes; call the optional speculative continuation check |
+| Untracked | `internal/disasm/fallback_order_test.go` | Three regression tests for deferred calls, later calls, and same-batch operand ownership |
+| Modified | `internal/arch/m6502/inferred_fill.go` | Share the erased-byte constant with the existing erased-tail test |
+| Modified | `internal/arch/m6502/callback.go` | Use that shared constant in the existing callback check |
+| Untracked | `internal/arch/m6502/inferred_continuation.go` | Stop unproved speculative paths before erased tails; retain explicit and recorded evidence |
+| Untracked | `internal/disasm/erased_tail_test.go` | Test guessed, primary, hinted, executed, explored, and mixed unofficial paths |
+| Modified | `docs/bank-quality-resume.md` | Preserve this status, workflow, findings, and transfer instructions |
+
+The queue, its performance correction, the tail guard, and the tests form one stage. The guard corrects output noise exposed by the queue change. Splitting these files into independent commits needs separate validation. The `setOffsetContext` comment is now directly before that function.
+
+The passing gate can be reused while executable Go source, dependencies, configuration, and test inputs stay unchanged. The later source correction only moved a comment. Final formatting and source-hash checks passed. A new source fix or a different dependency requires checks for the behavior it can affect.
+
+The user previously requested commits for finished stages in this repository and no pushes. Dependency repositories must not be committed. Respect the latest user instruction when work resumes. Do not infer a finished phase, an approval, or a new work request from this document alone.
