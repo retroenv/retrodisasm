@@ -233,10 +233,11 @@ type mappingExplorer struct {
 	probes           map[callEntry]codeProbe // ROM and mapper state do not change during a probe
 	markedDispatches set.Set[callEntry]
 
-	loopPaths       map[loopOrigin]*loopPaths
-	loopCursorPaths map[loopCursor]branchPath
-	localLoopPaths  map[branchPath]int
-	nextLoopPath    branchPath
+	loopPaths        map[loopOrigin]*loopPaths
+	loopCursorPaths  map[loopCursor]branchPath
+	localLoopPaths   map[branchPath]int
+	dispatchPrefixes set.Set[loopOrigin]
+	nextLoopPath     branchPath
 
 	views *mapper.ViewBuilder
 	marks map[callEntry]mapper.LocationKind // entries and calls of the static analysis

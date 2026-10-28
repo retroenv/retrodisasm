@@ -12,12 +12,19 @@ type loopCursor struct {
 }
 
 // inlineLoopPath keeps known ROM read positions separate in a return-address
-// reader. Repeated positions merge. The normal exploration budget still applies.
+// reader or a stream dispatcher. The normal exploration budget still applies.
 func (ex *mappingExplorer) inlineLoopPath(loc, next flowLocation, regs registers) branchPath {
-	if next.pc > loc.pc || !ex.consumedReturnAddress(loc, regs) {
+	if next.pc > loc.pc {
 		return next.path
 	}
-	cursor, known := ex.inlineROMCursor(loc.state, next.pc, regs)
+	var cursor int
+	var known bool
+	if ex.consumedReturnAddress(loc, regs) {
+		cursor, known = ex.inlineROMCursor(loc.state, next.pc, regs)
+	} else {
+		cursor, known = ex.dispatchROMCursor(next, regs)
+	}
+
 	if !known {
 		return next.path
 	}
