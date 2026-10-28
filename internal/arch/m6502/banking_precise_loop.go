@@ -71,22 +71,30 @@ func (ex *mappingExplorer) localLoopPath(path branchPath, context int) branchPat
 	return path
 }
 
-// counterLoopPath keeps known counters separate for RAM writes at variable addresses.
-// Calls in the loop can preserve an index that the direct copy check cannot use.
+// counterLoopPath keeps known counters separate for variable RAM writes and
+// record calls. A callee can update a counter that the loop reads from RAM.
 func (ex *mappingExplorer) counterLoopPath(loc, next flowLocation, regs registers) branchPath {
 	if next.pc >= loc.pc {
 		return next.path
 	}
-	step, ok := ex.counterLoopStep(loc)
+	input, ok := ex.counterLoopInput(loc)
 	if !ok {
 		return next.path
 	}
 	var value knownByte
-	switch step.op.Instruction.Name {
+	switch input.op.Instruction.Name {
 	case cpu6502.InxName, cpu6502.DexName:
 		value = regs.x
 	case cpu6502.InyName, cpu6502.DeyName:
 		value = regs.y
+
+	case cpu6502.LdaName, cpu6502.LdxName, cpu6502.LdyName:
+		address, access := ex.mem.RAM(loc.state, input.operand)
+		if access&mapper.RAMRead == 0 {
+			return next.path
+		}
+		value = regs.ram.read(address)
+
 	default:
 		return next.path
 	}
@@ -102,13 +110,16 @@ func (ex *mappingExplorer) counterLoopPath(loc, next flowLocation, regs register
 	return ex.counterIndexPath(origin, value.value, next.path)
 }
 
-func (ex *mappingExplorer) counterLoopStep(loc flowLocation) (flowInstruction, bool) {
+func (ex *mappingExplorer) counterLoopInput(loc flowLocation) (flowInstruction, bool) {
 	if loc.pc >= 3 {
 		compare, known := readFlowInstruction(ex.mem, loc.state, loc.pc-2)
 		if known && compare.op.Addressing == cpu6502.ImmediateAddressing {
 			step, ok := readFlowInstruction(ex.mem, loc.state, loc.pc-3)
 			if ok && counterMatchesCompare(step, compare) {
 				return step, true
+			}
+			if load, ok := ex.ramCounterLoad(loc, compare); ok {
+				return load, true
 			}
 		}
 	}
@@ -126,6 +137,9 @@ func (ex *mappingExplorer) counterRAMLoop(loc flowLocation, pc uint16) bool {
 		ins, ok := readFlowInstruction(ex.mem, loc.state, pc)
 		if !ok || ins.op.Instruction.Unofficial {
 			return false
+		}
+		if ins.op.Instruction.Name == cpu6502.JsrName && ex.preservesRAMRecord(loc.state, ins.operand) {
+			return true
 		}
 		if ins.writesRAM() {
 			switch ins.op.Addressing {
@@ -145,6 +159,29 @@ func (ex *mappingExplorer) counterRAMLoop(loc flowLocation, pc uint16) bool {
 	}
 
 	return false
+}
+
+func (ex *mappingExplorer) ramCounterLoad(loc flowLocation, compare flowInstruction) (flowInstruction, bool) {
+	name := counterCompareLoad(compare.op.Instruction.Name)
+	if name == "" {
+		return flowInstruction{}, false
+	}
+	for _, size := range []int{2, 3} {
+		if int(loc.pc) < 2+size {
+			continue
+		}
+		pc := loc.pc - uint16(2+size)
+		load, ok := readFlowInstruction(ex.mem, loc.state, pc)
+		if !ok || load.size != size || load.op.Instruction.Name != name {
+			continue
+		}
+		switch load.op.Addressing {
+		case cpu6502.ZeroPageAddressing, cpu6502.AbsoluteAddressing:
+			return load, true
+		}
+	}
+
+	return flowInstruction{}, false
 }
 
 func (ex *mappingExplorer) inlineROMCursor(state mapper.Snapshot, pc uint16, regs registers) (int, bool) {
@@ -185,5 +222,18 @@ func counterMatchesCompare(step, compare flowInstruction) bool {
 		return step.op.Instruction.Name == cpu6502.InyName || step.op.Instruction.Name == cpu6502.DeyName
 	default:
 		return false
+	}
+}
+
+func counterCompareLoad(compare string) string {
+	switch compare {
+	case cpu6502.CmpName:
+		return cpu6502.LdaName
+	case cpu6502.CpxName:
+		return cpu6502.LdxName
+	case cpu6502.CpyName:
+		return cpu6502.LdyName
+	default:
+		return ""
 	}
 }

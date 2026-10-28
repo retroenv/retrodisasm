@@ -311,6 +311,9 @@ func (ex *mappingExplorer) dependRAM(context int, needs ramInputs) {
 // inputs keep only the bits that all nonempty inputs share. Supplied bits
 // prevent repeated requests. An all-unknown input does not use a slot.
 func (ex *mappingExplorer) widenRAMInputs(key callKey) callKey {
+	if ex.preservesRAMRecord(key.entry.state, key.entry.pc) {
+		return key
+	}
 	// Short word helpers need each pointer value to compute its result.
 	// Their code has no calls or backward branches.
 	if !key.entry.speculative && ex.ramHelper(key.entry)&wordInputHelper != 0 {

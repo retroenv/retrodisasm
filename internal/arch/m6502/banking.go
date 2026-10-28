@@ -280,6 +280,9 @@ type mappingExplorer struct {
 	ramVariants map[callKey]*ramInputVariants
 	ramHelpers  map[callEntry]ramHelperKind
 
+	ramRecords        map[mapper.InstructionLocation]ramRecordAccess
+	ramRecordContexts map[int]ramRecordAccess
+
 	ramInterrupts      []ramInterruptTarget
 	ramPrograms        []mapper.RAMInterruptProgram
 	interruptPointers  map[callEntry]interruptPointer
@@ -451,6 +454,7 @@ func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction
 		}
 	}
 
+	ex.observeRAMRecord(work, ins)
 	regs := ins.apply(ex.mem, loc.state, work.registers)
 	if ex.observeRAMInterrupt(work, ins, regs) {
 		return

@@ -2,9 +2,9 @@
 
 ## 1. Read this first
 
-Handoff date: 2026-10-28. Branch: `bank-views-emulation`. Source base: `0b935e4a679763507787d2a950297a00347b8eae`. This revision completes the entry-order stage described in section 5. Known quality regressions remain. Do not treat this stage as completion of the quality goal.
+Handoff date: 2026-10-28. Branch: `bank-views-emulation`. The entry-order checkpoint is `2824580`. This revision completes the RAM record-input stage in section 5. Known quality regressions remain. Do not treat either stage as completion of the quality goal.
 
-Read section 5 for current validation, section 10 for the next steps, and section 12 for the stage file list. The final source identity is `fallback-commit-source-manifest.json`, with 459 input hashes. It differs from the passing gate manifest only in the location of one function comment in `parser.go`. Documentation is outside these source manifests.
+Read section 5 for current validation, section 10 for the next steps, and sections 12-13 for the file lists. The latest source identity is `initializer-20261028/production-source-manifest.json`, with 462 input hashes. All hashes still matched after the full corpus run. `resume-20261028/fallback-commit-source-manifest.json` identifies the earlier entry-order source. Documentation is outside these source manifests.
 
 The objective is to improve static disassembly of NES ROMs that change PRG banks. Keep exact reassembly. Use execution samples to measure the result. A sample must not become a static-analysis hint unless the run is explicitly marked as hinted.
 
@@ -26,7 +26,7 @@ The earlier `/tmp/retrodisasm-resume-59827e1.tar.gz` is historical. Its bundle e
 4. Read `AGENTS.md` and its applicable `.claude` guidance. The old absolute guidance path can differ on the new PC. The shared source was `code.cornel.contact/ai/aidotfiles`.
 5. Check `git status --short`, `git rev-parse HEAD`, and `go.mod`. Check the restored files against `working-files-sha256.json`. Preserve any later local changes. Do not reset, restore, stash, clean, or overwrite work.
 6. Extract the nested historical archive. It supplies `cases.json`, the 64 accepted baseline reports, the frozen emulator, and the original helper tools. Install the tool versions below. Restore the ROM corpus separately under `internal/testroms/nes`. Use PRG checksums to verify the ROMs.
-7. Read sections 5, 8, 9, and 12. Check whether the checkout contains the completed entry-order stage. Investigate the missing Dizzy input relation next. An older archive needs the later results or a new validation run before a stage commit.
+7. Read sections 5, 8, 9, and 12-13. Check whether the checkout contains the completed stages. Continue with the remaining Dizzy dispatch targets in section 10. An older archive needs the later results or a new validation run before a stage commit.
 
 `current-cases.json` in the new archive gives relative paths to the accepted, fresh HEAD, intermediate, and latest pilot reports. A missing current report is recorded as `null`. Use this index instead of guessing old absolute paths. Its `accepted` paths refer to the historical archive after extraction beside the new archive directory.
 
@@ -197,6 +197,33 @@ The final review records all 14 changed reports. Observed warnings do not change
 
 The source, paired reports, program dumps, runners, and logs are under `/tmp/retrodisasm-check/resume-20261028/`. The transfer snapshot preserves the files that existed when it was made. The later final results use the `fallback-tail-final-*` prefix and must be transferred separately. Keep both fresh HEAD and accepted-baseline comparisons. Do not overwrite the older reports.
 
+### Completed stage: RAM record inputs
+
+Source base: `2824580`. The change keeps input combinations of record decoders. The analysis must observe indirect reads from mapped PRG and indirect writes to RAM before a call or backward branch. Other functions keep their normal RAM input limits. A bank-write port can still supply mapped ROM on a read; use the PRG mapping as evidence.
+
+The loop analysis also keeps known RAM values separate when A, X, or Y loads the value before its comparison. It accepts zero page, internal RAM, and cartridge RAM. A record call can update that value. Ordinary memory writes still use the existing loop rules.
+
+The ROM-independent regression checks returned RAM bytes, not only discovered entries. An entry mark can survive after the caller's pointer value is lost. The regression failed on `2824580` and passes with the new code. It now covers 27 counter variants. Nine prefix cases cover accepted decoders and rejected calls, loops, RAM copies, and direct stores. `gate-ready.log` records the passing full lint and race-test gate.
+
+The production run gained 50 sampled physical and CPU starts in both saved Dizzy samples, with no loss or new conflict against `2824580`. It reaches the real `$F504 -> $87E4` call. Against `319b2b0`, it still loses 52 starts and gains 44. Do not describe the net gain as recovery of all 58 earlier losses.
+
+| Dizzy, fixed 600-frame sample | Before `2824580` | After |
+|---|---:|---:|
+| Decoded physical and CPU starts | 4,268 | 4,318 |
+| Missing starts | 119 | 69 |
+| Operand conflicts | 0 | 0 |
+| Warnings | 10 | 10 |
+
+The isolated narrow prototype took 92.16 seconds and peaked at 1,475,372 KiB RSS. The production corpus run used two native workers; its Dizzy job took 118.54 seconds. The two sources and run conditions differ. These timings are not a controlled speed comparison against `2824580`.
+
+The broader prototype applied the input rule throughout each function. It gained 81 starts but lost 333, took 111.16 seconds, and peaked at 3,186,336 KiB RSS. It was rejected. A RAM-counter change alone also failed to preserve the initializer's script pointer. Do not repeat either experiment as a proved fix.
+
+The final production run accounts for all 46 ROMs: 45 reassembled exactly, and all 63 completed reports have no new sampled loss or conflict against `2824580`. Cosmic alone reached the 300-second limit, as before. The full lint and race-test gate passed on the same source. Eight reports still regress against `319b2b0`.
+
+Only Dizzy's two reports and Metroid changed unsampled output. Dizzy removes 60 unsampled decoded starts and adds 218; its warnings stay equal. Metroid adds five warnings and removes two, all outside the sample. Four cold raw starts are new. No observed warning changes. Keep these uncertain boundaries as a limit of this stage, not as proved improvements. `dizzy-output-review.json` and `metroid-output-review.json` retain the locations.
+
+Evidence and tools are under `/tmp/retrodisasm-check/initializer-20261028/`. `record-corpus-results.json` records every exit. `record-completed-head-comparison.jsonl` and `record-completed-accepted-comparison.jsonl` record the two comparisons. `gate-ready.log` records the passing gate. Earlier diagnostic sources are under `descriptor-20261028/`. Neither directory is in the fixed transfer archive.
+
 ## 6. Verified technical findings
 
 ### RAM and CPU values
@@ -249,7 +276,7 @@ One isolated run changed from 39.35 seconds to 13.20 seconds. Cumulative Go allo
 
 | Case | Evidence to start from |
 |---|---|
-| Dizzy | Physical `$0007E4`, CPU `$87E4`, bank 0 is never marked or queued in the new analysis. The known-bank direct plausibility probe passes. This is missing discovery, not a proven decoder rejection. |
+| Dizzy | The record-input stage recovers physical `$0007E4`, CPU `$87E4`, through the real call. Fifty-two older decoded starts are still lost, including `$000972` onward and code near `$003A4B`. The dispatcher still misses following handlers. Trace script-cursor values through the indirect control transfers. |
 | Kirby 600 | Lost starts: `$07B452@$B452` (`AND #$18`), `$07B454@$B454` and `$07B455@$B455` (`LSR`). New conflicts: `$068C80@$AC80`, `$06CC81@$AC81`. |
 | The Incident | The completed queue stage recovers `RTS` at `$012097@$A097` and the branch at `$01208B@$A08B`. The older false owner at `$012096@$A096` decoded `A1 60` within the true `JMP $A13C` at `$012094`. Unobserved data regions remain uncertain, as section 5 records. |
 | Swords and Runes | Lost `RTS` at `$068286@$8286`. New conflict `$06004D@$804D`. Nearby bytes: `8D 07 20 A9 00 8D 07 20 60 A9 00 8D 07 20 A9 D6`. |
@@ -262,9 +289,9 @@ The Swords diagnostic also lacks the sampled prefix at physical `$06827C`, `$068
 
 For Dizzy, the old `319b2b0` diagnostic first marks `$87E4` through `mark <- markFlow <- guess <- resolveBanks <- resolve <- step <- explore`. A new stack trace on 2026-10-28 identifies the producer: `enqueueFrom` at bank 11 `$87E1`, then `enqueue`, state widening, and `enqueueResolved`. Widening loses the mapped bank and permits a bank-0 guess. No parser exploration entry for `$87E4` was recorded. The earlier claim that a parser hint supplied this entry was incorrect. The preceding bank-0 instruction at `$87E1` is `JMP $879B`.
 
-The runtime trace identifies the real call: physical `$03F504`, CPU `$F504`, contains `JSR $87E4`. Its handler starts at fixed-bank `$F4E1`. The dispatcher at `$F4AC` loads the handler address through a script cursor in `$CB/$CC`. The initial cursor is `$9FDC`, copied from `$C9/$CA`. Script bytes for this path are in PRG bank 1 at physical `$005FDC`. Neither the accepted baseline nor the current static output decodes `$F4E1` or `$F504`. Recover the script inputs and the real call path. Do not restore an accidental cross-bank guess as a substitute.
+The runtime trace identifies the real call: physical `$03F504`, CPU `$F504`, contains `JSR $87E4`. Its handler starts at fixed-bank `$F4E1`. The dispatcher at `$F4AC` loads the handler address through a script cursor in `$CB/$CC`. The initial cursor is `$9FDC`, copied from `$C9/$CA`. Script bytes for this path are in PRG bank 1 at physical `$005FDC`. Neither `319b2b0` nor `2824580` decodes `$F4E1` or `$F504`. The record-input stage recovers them. Do not restore an accidental cross-bank guess as a substitute for a real path.
 
-The current static diagnostic reaches `$F482` and `$F4AC` with unknown `$C9/$CA`, `$CB/$CC`, and target bytes `$1C/$1D`. The source of `$C9/$CA` is an indirect descriptor read through `$50/$51` at `$C5A4/$C5A9`. This narrows the next investigation to descriptor and cursor inputs. The direct known-bank probe at `$87E4` passes.
+At `2824580`, the static diagnostic reaches `$F482` and `$F4AC` with unknown `$C9/$CA`, `$CB/$CC`, and target bytes `$1C/$1D`. Later traces prove that the descriptor reads at `$C5A4/$C5A9` are correct. Function `$C500` returns `$9FDC` to `$84EF`. The call at `$8503` to `$888D` then loses that pointer. An unknown indirect store at `$892B` can clear all tracked RAM. Keeping the record inputs and loop values separate recovers the real call path. The next failure is later in the script dispatch, not the descriptor read.
 
 Evidence from the resumed investigation is in `/tmp/retrodisasm-check/resume-20261028/`: `old-stack-dizzy.log`, `native-dispatch-dizzy.log`, `current-stream-dizzy.log`, and `dizzy-pairs.json`. The fresh comparison of `0b935e4` against `319b2b0` still loses 58 starts and adds no conflicts. The diagnostic runtime sample has the same opcodes, operands, and opcode CPU views as the fixed 600-frame sample. It also records operand CPU views that the older sample omits. Keep the original sample for comparison; these two sample objects are not interchangeable.
 
@@ -335,7 +362,7 @@ Write a JSON list such as `[{"Before":"/absolute/baseline.json.gz","After":"/abs
 "$CHECK/compare" "$CHECK/pairs.json"
 ```
 
-For the entry-order stage, compare against fresh `0b935e4` reports and the accepted `319b2b0` baseline. For later changes, also compare against the 63 final stage reports. Use `59827e1` reports when investigating that earlier checkpoint. A result can preserve the current HEAD but still retain its known regressions. Keep old reports immutable. If measurement rules change, regenerate both reports with the new rules and the same sample.
+For new changes, compare against the 63 `record-corpus` reports and the accepted `319b2b0` baseline. Keep the earlier `2824580` and `0b935e4` reports for feature comparisons. Use `59827e1` reports when investigating that checkpoint. A result can preserve the current HEAD but still retain its known regressions. Keep old reports immutable. If measurement rules change, regenerate both reports with the new rules and the same sample.
 
 For new samples, the adapter command is `measure sample ROM SAMPLE FRAMES`. Keep the recorded frames, all opcode and operand locations, CPU views, and emulator source identity. New input scripts or frames can expose new code; they also change the sample and invalidate a direct comparison with the old one.
 
@@ -358,9 +385,9 @@ Report progress by acceptance conditions: reproduction, failing test, fix, focus
 
 ## 10. Next targets on the new PC
 
-0. **Entry-order stage completed in this revision.** The final run has 45 exact ROMs and 63 reports without a new sampled regression against `0b935e4`. Cosmic remains incomplete. The full gate passes. Section 5 records output review and limits. Start the next target from these files; do not repeat this stage from the older transfer document.
+0. **Entry-order and record-input stages completed.** Each final run has 45 exact ROMs and 63 reports without a new sampled regression against its preceding checkpoint. Cosmic remains incomplete. Both full gates pass. Section 5 records output review and limits. Start from the latest source; do not repeat a stage from the older transfer document.
 
-1. **Restore Dizzy discovery.** Trace the descriptor reads at `$C5A4/$C5A9` into the script cursor and dispatcher described in section 7. Add a generic regression for the lost input relation. Recover the real `$F4E1 -> $F504 -> $87E4` path and all 58 lost starts without new conflicts or losses in Deathbots and Bee 52.
+1. **Finish Dizzy dispatch discovery.** The real `$F4E1 -> $F504 -> $87E4` path is recovered. Trace subsequent cursor values and the missing following handlers at `$B88B` and `$8966`. Check whether a ROM-read prefix that ends in an indirect jump needs correlated inputs too. That is an untested hypothesis. Recover the remaining 52 older losses without new losses or conflicts in other cases.
 2. **Preserve instruction owners and missing inputs.** Diagnose Swords, Kirby, Arcade, Sports, `m071-11`, and `m111-5` individually. Use the exact conflict addresses and reports in section 7. Keep entry strength, decoded flow evidence, branch paths, and bank-helper effects separate. Do not assume all failures share one cause.
 3. **Bound Cosmic work through a measured algorithm change.** Rebuild the archived census against the checkpoint. Compare fixed-duration state counts and a complete native run. The 30-second profile alone cannot establish completion or whole-ROM speed.
 4. **Run the complete acceptance corpus.** All 46 ROMs must reassemble exactly. All 64 strict comparisons must pass against the accepted baseline, with review of unsampled output changes. Run the full lint/test gate on the exact final source. Commit the finished phase when authorized.
@@ -410,7 +437,7 @@ The archive keeps selected evidence, not every old scratch binary or experiment 
 
 ## 12. Files in the entry-order stage
 
-This revision includes all ten files below. At transfer time, seven files were modified and three Go files were untracked. The archive stores those seven files in its patch and the three files under `untracked/`. A branch bundle that ends at `0b935e4` needs both parts.
+Commit `2824580` includes all ten files below. At transfer time, seven files were modified and three Go files were untracked. The archive stores those seven files in its patch and the three files under `untracked/`. A branch bundle that ends at `0b935e4` needs both parts.
 
 | Status at transfer | File | Role |
 |---|---|---|
@@ -430,3 +457,17 @@ The queue, its performance correction, the tail guard, and the tests form one st
 The passing gate can be reused while executable Go source, dependencies, configuration, and test inputs stay unchanged. The later source correction only moved a comment. Final formatting and source-hash checks passed. A new source fix or a different dependency requires checks for the behavior it can affect.
 
 The user previously requested commits for finished stages in this repository and no pushes. Dependency repositories must not be committed. Respect the latest user instruction when work resumes. Do not infer a finished phase, an approval, or a new work request from this document alone.
+
+## 13. Files in the RAM record-input stage
+
+| File | Role |
+|---|---|
+| `internal/arch/m6502/banking.go` | Keep decoder evidence by function and context; observe accesses before each instruction |
+| `internal/arch/m6502/banking_ram_record.go` | Recognize the decoder prefix and retain its correlated RAM inputs |
+| `internal/arch/m6502/banking_ram_inputs.go` | Apply that decision before the ordinary RAM variant join |
+| `internal/arch/m6502/banking_precise_loop.go` | Keep compared RAM values separate across record calls, for A, X, and Y |
+| `internal/arch/m6502/banking_data_reader_loop_test.go` | Check preserved caller RAM across record loops and RAM regions |
+| `internal/arch/m6502/banking_ram_record_test.go` | Check prefix admission, rejected larger functions, and mapped ROM reads |
+| `docs/bank-quality-resume.md` | Record results, limits, retained evidence, and the next target |
+
+Keep the final reports, fixed samples, source manifest, and native helper sources for the next comparison. Keep the rejected prototype sources and result summaries to avoid repeating them. Compiled prototype binaries can be rebuilt and are not required.
