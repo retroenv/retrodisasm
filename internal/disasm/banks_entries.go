@@ -92,6 +92,7 @@ func (vd viewDiscovery) retainEntries(view mapper.View) mapper.View {
 
 	view.Retained = sortedUnique(view.Retained)
 	view.KnownCode = sortedUnique(slices.Concat(view.KnownCode, vd.view.KnownCode))
+	view.IndirectTargets = sortedUnique(slices.Concat(view.IndirectTargets, vd.view.IndirectTargets))
 	view.Known = len(view.KnownCode)
 	view.Code = sortedUnique(slices.Concat(view.Code, view.KnownCode))
 	previous := slices.Concat(vd.view.Speculative, vd.view.RetainedSpeculative)

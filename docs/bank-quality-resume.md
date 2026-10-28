@@ -2,9 +2,9 @@
 
 ## 1. Read this first
 
-Handoff date: 2026-10-28. Branch: `bank-views-emulation`. The entry-order checkpoint is `2824580`; the RAM record-input checkpoint is `e00d882`. This revision completes the stream-loop stage. Its full gate and 63 completed corpus comparisons pass. Cosmic still times out. Six reports still regress against the older accepted baseline. The quality goal is incomplete.
+Handoff date: 2026-10-28. Branch: `bank-views-emulation`. Completed checkpoints are `2824580` for entry order, `e00d882` for RAM record inputs, and `4a74d2f` for stream loops. This revision completes the table-boundary stage. All 63 completed reports preserve the preceding checkpoint, and the final full gate passes. Dizzy decodes all 4,387 sampled starts. Quattro Sports recovers seven older losses. Cosmic still times out, and six reports still regress against the accepted baseline. The quality goal is incomplete.
 
-Read section 5 for current validation, section 10 for the next steps, and sections 12-14 for the file lists. The latest source identity is `dispatch-20261028/commit-source-manifest.json`, with 465 input hashes. The native run's `production-source-manifest.json` differs only in two tests; their later edits add fixture constants and use multiline literals. Production code is equal. `initializer-20261028/production-source-manifest.json` identifies the record-input stage; `resume-20261028/fallback-commit-source-manifest.json` identifies the entry-order stage. Documentation is outside these source manifests.
+Read section 5 for current validation, section 10 for the next steps, and sections 12-15 for the file lists. The latest source identity is `table-boundary-20261028/commit-source-manifest.json`, with 470 input hashes. The native manifest differs only in the later source-confidence regression test; production code is equal. `dispatch-20261028/commit-source-manifest.json` identifies the stream-loop stage; its native manifest differs only in two tests. `initializer-20261028/production-source-manifest.json` identifies the record-input stage; `resume-20261028/fallback-commit-source-manifest.json` identifies the entry-order stage. Documentation is outside these source manifests.
 
 The objective is to improve static disassembly of NES ROMs that change PRG banks. Keep exact reassembly. Use execution samples to measure the result. A sample must not become a static-analysis hint unless the run is explicitly marked as hinted.
 
@@ -26,9 +26,17 @@ The earlier `/tmp/retrodisasm-resume-59827e1.tar.gz` is historical. Its bundle e
 4. Read `AGENTS.md` and its applicable `.claude` guidance. The old absolute guidance path can differ on the new PC. The shared source was `code.cornel.contact/ai/aidotfiles`.
 5. Check `git status --short`, `git rev-parse HEAD`, and `go.mod`. Check the restored files against `working-files-sha256.json`. Preserve any later local changes. Do not reset, restore, stash, clean, or overwrite work.
 6. Extract the nested historical archive. It supplies `cases.json`, the 64 accepted baseline reports, the frozen emulator, and the original helper tools. Install the tool versions below. Restore the ROM corpus separately under `internal/testroms/nes`. Use PRG checksums to verify the ROMs.
-7. Read sections 5, 8, 9, and 12-14. Check whether the checkout contains the completed stages. Continue with a remaining failure in section 10. An older archive needs the later source and results; it does not contain the completed stages.
+7. Read sections 5, 8, 9, and 12-15. Check whether the checkout contains all completed stages. Continue with target 2 in section 10. The fixed archive needs the later source and results; it does not contain these completed stages.
 
 `current-cases.json` in the new archive gives relative paths to the accepted, fresh HEAD, intermediate, and latest pilot reports. A missing current report is recorded as `null`. Use this index instead of guessing old absolute paths. Its `accepted` paths refer to the historical archive after extraction beside the new archive directory.
+
+For later source checkpoints, make a new branch bundle after the stage commit. Copy that bundle, this document, and the later evidence directories with the fixed archive. Clone the new bundle into a new checkout; do not apply the old patch to that checkout. The fixed archive still supplies its historical reports, samples, and frozen emulator.
+
+```sh
+git bundle create /tmp/retrodisasm-latest.bundle bank-views-emulation
+git bundle verify /tmp/retrodisasm-latest.bundle
+git clone -b bank-views-emulation /path/to/retrodisasm-latest.bundle /path/to/new-checkout
+```
 
 Example, with paths selected for the new PC:
 
@@ -249,6 +257,27 @@ All 46 production jobs are terminal: 45 exact reassemblies and Cosmic's existing
 
 Evidence, source hashes, prefix prototypes, runners, and results are under `/tmp/retrodisasm-check/dispatch-20261028/`. `corpus-command.json` records the run. `stream-corpus-results.json` records all exits. `stream-completed-head-comparison.jsonl` and `stream-completed-accepted-comparison.jsonl` record the two comparisons. `stream-completed-output-review.json` records output changes. These files are outside the fixed transfer archive. Keep them and the required helper sources for the next phase; compiled prototypes can be rebuilt.
 
+### Completed stage: resolved indirect targets at table boundaries
+
+Source base: `4a74d2f`. Runtime returns from the script dispatcher at `$F4B7`, then executes `JMP ($C3)` at `$EFB5` and reaches `$8C7D` in bank 0. Static analysis also retains `$C3/$C4 = $8C7D` and decodes that target in the correct bank. Its source path is speculative. Heuristic table growth from `$8C3D` claims a 33rd word at `$8C7D` before the deferred code entry is parsed. This is an output ownership failure.
+
+The change records targets of resolved indirect jumps when their physical bank is known without a guess. It keeps this evidence in each bank view and across analysis rounds. The source path keeps its speculative status. Pointer-table growth checks both bytes for this evidence before it claims a word. A guessed destination bank does not supply the evidence. The numeric `LocationKind` values stay unchanged.
+
+The ROM-independent regression fails with the old table guard and passes with the change. Its variants check a speculative source, a known source, and JMP-shaped bytes without callback evidence. The known-source control calls its callback before the uncertain dispatcher; a direct exploration check confirms the target in `KnownCode`. The old table guard still fails this case because table growth runs before that entry is parsed. Mapper tests check unchanged mapping and confidence, and reject guessed target banks. Jump-engine tests check both bytes of a word and an unmarked control case. `gate-commit.log` records the passing final lint and race-test gate.
+
+Both Dizzy reports decode all 4,387 sampled starts. Each gains one start against `4a74d2f`, with no loss or new conflict. The fixed 1,200-frame Quattro Sports sample gains seven starts; all seven recover older losses against `319b2b0`. Sports now loses 84 starts against that baseline, with its five older new conflicts unchanged.
+
+| Saved sample | Decoded before | Decoded after | Missing before | Missing after | Conflicts before / after |
+|---|---:|---:|---:|---:|---:|
+| Dizzy, 600 frames | 4,386 | 4,387 | 1 | 0 | 0 / 0 |
+| Quattro Sports, 1,200 frames | 11,500 | 11,507 | 113 | 106 | 9 / 9 |
+
+The full run accounts for all 46 ROMs: 45 exact reassemblies and Cosmic's existing 300-second timeout. All 63 completed reports have no new sampled loss or conflict against `4a74d2f`. Six reports still regress against `319b2b0`. The runner exits with an assertion failure only because Cosmic does not exit zero. `boundary-corpus-results.json` records all exits. The two `boundary-completed-*-comparison.jsonl` files record the comparisons.
+
+Only Dizzy's two reports and Sports change output. Dizzy removes the false `$B84C` entry formed by the word `4C B8`; this removes two unsampled decoded starts, three unsampled raw starts, and four warnings. Its warnings drop from 10 to six, with no new warning. Sports adds 17 unsampled starts in the recovered `$A9FD-$AA37` function region. It removes no decoded start or warning and adds no warning. Observed warnings stay equal in both ROMs. Keep the unsampled Sports paths as a limit of the sample. `dizzy-output-review.json`, `sports-output-review.json`, and `boundary-completed-output-review.json` retain the details.
+
+Evidence and runners are under `/tmp/retrodisasm-check/table-boundary-20261028/`. `static.log` records the known continuation pointer, target, and table claim. `native-per-recorder.log` records two runtime paths. Emulator scripts run in parallel; keep diagnostic state in each recorder and identify the recorder in each line. A shared ring mixed runs during the first diagnostic. The valid diagnostic sample matches the saved frames, opcodes, operands, and opcode views, but adds operand views. Keep the original fixed samples for comparison. Keep the reports, manifests, gate logs, and valid helper sources for the next phase. These files are outside the fixed archive; compiled diagnostic binaries can be rebuilt.
+
 ## 6. Verified technical findings
 
 ### RAM and CPU values
@@ -301,14 +330,14 @@ One isolated run changed from 39.35 seconds to 13.20 seconds. Cumulative Go allo
 
 | Case | Evidence to start from |
 |---|---|
-| Dizzy | The stream-loop stage recovers all 52 remaining older losses. One sampled start remains: physical `$000C7D`, CPU `$8C7D`, is classified as a table word. Trace the static code evidence and table end before changing its ownership. |
+| Dizzy | The table-boundary stage decodes all 4,387 sampled starts with no conflict. The current fixed samples have no missing start. New gameplay samples can test later paths. |
 | Kirby 600 | Lost starts: `$07B452@$B452` (`AND #$18`), `$07B454@$B454` and `$07B455@$B455` (`LSR`). New conflicts: `$068C80@$AC80`, `$06CC81@$AC81`. |
 | The Incident | The completed queue stage recovers `RTS` at `$012097@$A097` and the branch at `$01208B@$A08B`. The older false owner at `$012096@$A096` decoded `A1 60` within the true `JMP $A13C` at `$012094`. Unobserved data regions remain uncertain, as section 5 records. |
 | Swords and Runes | Lost `RTS` at `$068286@$8286`. New conflict `$06004D@$804D`. Nearby bytes: `8D 07 20 A9 00 8D 07 20 60 A9 00 8D 07 20 A9 D6`. |
 | `m071-11` | The full comparison found 136 lost starts against `319b2b0`, with no new conflicts. These losses also exist at fresh `0b935e4`. Trace the first lost producer; the earlier checkpoint pilots did not cover this case. |
 | `m111-5` | The full comparison found 24 lost starts against `319b2b0`, with no new conflicts. These losses also exist at fresh `0b935e4`. The producer is not yet diagnosed. |
 | Arcade | New conflict `$02E37B@$E37B` is the `$85` operand of the true `JMP $E385` at `$E37A`. |
-| Sports | First lost function starts at `$03A9FD@$A9FD` with `LDA $04F2`. New conflicts: `$03CAF9@$CAF9`, `$03CB44@$CB44`, `$03EB53@$EB53`, `$03EB55@$EB55`, `$03EB56@$EB56`. |
+| Sports | Seven starts in the `$03A9FD-$03AA37` function are recovered. Eighty-four older losses remain, starting at `$03B86B@$B86B`. New conflicts remain at `$03CAF9@$CAF9`, `$03CB44@$CB44`, `$03EB53@$EB53`, `$03EB55@$EB55`, and `$03EB56@$EB56`. |
 
 The Swords diagnostic also lacks the sampled prefix at physical `$06827C`, `$06827E`, `$068281`, `$068283`, `$068286`, and `$068287`; `$068289` is decoded. The one-start loss against the older baseline does not describe the complete missing path. Its producer remains unverified.
 
@@ -387,7 +416,7 @@ Write a JSON list such as `[{"Before":"/absolute/baseline.json.gz","After":"/abs
 "$CHECK/compare" "$CHECK/pairs.json"
 ```
 
-For new changes, compare against the 63 `stream-corpus` reports and the accepted `319b2b0` baseline. Keep the earlier `record-corpus`, `2824580`, and `0b935e4` reports for feature comparisons. Use `59827e1` reports when investigating that checkpoint. A result can preserve the current HEAD but still retain its known regressions. Keep old reports immutable. If measurement rules change, regenerate both reports with the new rules and the same sample.
+For new changes, compare against the 63 `boundary-corpus` reports and the accepted `319b2b0` baseline. Keep the earlier `stream-corpus`, `record-corpus`, `2824580`, and `0b935e4` reports for feature comparisons. Use `59827e1` reports when investigating that checkpoint. A result can preserve the current HEAD but still retain its known regressions. Keep old reports immutable. If measurement rules change, regenerate both reports with the new rules and the same sample.
 
 For new samples, the adapter command is `measure sample ROM SAMPLE FRAMES`. Keep the recorded frames, all opcode and operand locations, CPU views, and emulator source identity. New input scripts or frames can expose new code; they also change the sample and invalidate a direct comparison with the old one.
 
@@ -410,9 +439,9 @@ Report progress by acceptance conditions: reproduction, failing test, fix, focus
 
 ## 10. Next targets on the new PC
 
-0. **Entry-order, record-input, and stream-loop stages completed.** Each final run has 45 exact ROMs and 63 reports without a new sampled regression against its preceding checkpoint. Cosmic remains incomplete. All full gates pass. Section 5 records output review and limits. Start from the latest source; do not repeat a stage from the older transfer document.
+0. **Entry-order, record-input, stream-loop, and table-boundary stages completed.** Each final run has 45 exact ROMs and 63 reports without a new sampled regression against its preceding checkpoint. Cosmic remains incomplete. All full gates pass. Section 5 records output review and limits. Start from the latest source; do not repeat a stage from the older transfer document.
 
-1. **Resolve the remaining Dizzy table boundary.** Physical `$000C7D`, CPU `$8C7D`, is the only missing start in both saved samples. Its `JMP $EFB8` bytes are classified as a table word. Establish whether static flow discovers the instruction and the table blocks it, or whether its real incoming path is still missing. Add a generic failing test before changing table growth or code ownership. Keep the 68 starts gained by the stream-loop stage.
+1. **Dizzy's fixed-sample recovery is complete.** The record-input, stream-loop, and table-boundary stages recover every missing start in both saved 600-frame samples. Later gameplay is unmeasured. Continue with target 2 and retain all these starts.
 2. **Preserve instruction owners and missing inputs.** Diagnose Swords, Kirby, Arcade, Sports, `m071-11`, and `m111-5` individually. Use the exact conflict addresses and reports in section 7. Keep entry strength, decoded flow evidence, branch paths, and bank-helper effects separate. Do not assume all failures share one cause.
 3. **Bound Cosmic work through a measured algorithm change.** Rebuild the archived census against the checkpoint. Compare fixed-duration state counts and a complete native run. The 30-second profile alone cannot establish completion or whole-ROM speed.
 4. **Run the complete acceptance corpus.** All 46 ROMs must reassemble exactly. All 64 strict comparisons must pass against the accepted baseline, with review of unsampled output changes. Run the full lint/test gate on the exact final source. Commit the finished phase when authorized.
@@ -507,3 +536,14 @@ Keep the final reports, fixed samples, source manifest, and native helper source
 | `internal/arch/m6502/banking_stream_loop_test.go` | Check returned handler results across loop variants |
 | `internal/arch/m6502/banking_stream_prefix_test.go` | Check mapped reads, bank writes, and rejected prefixes |
 | `docs/bank-quality-resume.md` | Record results, limits, and the next target |
+
+## 15. Files in the table-boundary stage
+
+| Files | Role |
+|---|---|
+| `internal/arch/m6502/banking.go`, `banking_indirect_targets.go` | Record resolved indirect targets without changing their source confidence |
+| `internal/mapper/view.go`, `view_indirect_target_test.go` | Keep targets by physical bank and CPU origin; reject guessed destination banks |
+| `internal/disasm/banks.go`, `banks_entries.go`, `disasm.go`, `indirect_targets.go` | Preserve evidence across rounds and expose it to table analysis |
+| `internal/disasm/indirect_table_boundary_test.go` | Check code ownership and an unselected data control case |
+| `internal/jumpengine/jumpengine.go`, `indirect_target_test.go` | Stop table growth before either byte of a resolved target |
+| `docs/bank-quality-resume.md` | Record results, limits, and remaining validation |

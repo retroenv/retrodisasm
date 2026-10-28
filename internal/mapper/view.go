@@ -28,6 +28,9 @@ type View struct {
 	Code          []uint16              // addresses of all explored instructions
 	KnownCode     []uint16              // instructions reached without a guessed path
 	EntryOnly     []uint16              // marked boundaries without instruction analysis
+	// IndirectTargets are targets of indirect jumps with a known bank.
+	// Their source can remain speculative.
+	IndirectTargets []uint16
 	// Speculative entries come from guessed paths. They do not split code
 	// that the static analysis reaches from other entries.
 	Speculative []uint16
@@ -94,6 +97,7 @@ type viewData struct {
 	hints            set.Set[uint16]
 	speculative      set.Set[uint16]
 	speculativeCalls set.Set[uint16]
+	indirectTargets  set.Set[uint16]
 
 	code         set.Set[uint16]
 	instructions set.Set[uint16]
@@ -148,6 +152,24 @@ func (b *ViewBuilder) Add(state Snapshot, address uint16, kind LocationKind) {
 	b.add(state, address, kind)
 }
 
+// AddIndirectTarget records a resolved target in an existing view.
+// It does not change the mapping or the confidence of its code entries.
+func (b *ViewBuilder) AddIndirectTarget(state Snapshot, address uint16) {
+	if b.mem.layout == nil {
+		return
+	}
+	if _, known := b.mem.ReadSnapshot(state.WithoutGuesses(), address); !known {
+		return
+	}
+	key, _, mapped := b.viewKey(state, address)
+	if !mapped {
+		return
+	}
+	if data := b.views[key]; data != nil {
+		data.indirectTargets.Add(address)
+	}
+}
+
 // Views returns the views, ordered by bank and origin.
 func (b *ViewBuilder) Views() []View {
 	b.addHints()
@@ -166,6 +188,7 @@ func (b *ViewBuilder) Views() []View {
 		view.Code = slices.Sorted(maps.Keys(data.code))
 		view.EntryOnly = slices.DeleteFunc(slices.Clone(view.Code), data.instructions.Contains)
 		view.KnownCode = slices.Sorted(maps.Keys(data.known))
+		view.IndirectTargets = set.Sorted(data.indirectTargets)
 		view.Speculative = slices.Sorted(maps.Keys(data.speculative))
 		view.Speculative = slices.DeleteFunc(view.Speculative, func(address uint16) bool {
 			return data.entries.Contains(address) || data.calls.Contains(address)
@@ -321,6 +344,7 @@ func (b *ViewBuilder) add(state Snapshot, address uint16, kind LocationKind) {
 			hints:            set.New[uint16](),
 			speculative:      set.New[uint16](),
 			speculativeCalls: set.New[uint16](),
+			indirectTargets:  set.New[uint16](),
 
 			code:         set.New[uint16](),
 			instructions: set.New[uint16](),

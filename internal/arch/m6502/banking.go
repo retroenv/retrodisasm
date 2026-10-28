@@ -239,9 +239,10 @@ type mappingExplorer struct {
 	dispatchPrefixes set.Set[loopOrigin]
 	nextLoopPath     branchPath
 
-	views *mapper.ViewBuilder
-	marks map[callEntry]mapper.LocationKind // entries and calls of the static analysis
-	stops map[stopKey]uint8                 // windows that each mapper write changes
+	views           *mapper.ViewBuilder
+	marks           map[callEntry]mapper.LocationKind // entries and calls of the static analysis
+	indirectTargets set.Set[callEntry]
+	stops           map[stopKey]uint8 // windows that each mapper write changes
 	// returnStops holds a window only if all observed returns change its bank.
 	returnStops map[stopKey]uint8
 	inlineStops set.Set[stopKey]
@@ -720,6 +721,10 @@ func (ex *mappingExplorer) followJumpTarget(loc, next flowLocation, regs registe
 	if ins.op.Addressing == cpu6502.IndirectAddressing && ex.followInlineReturn(loc, target, regs) {
 		return
 	}
+	if ins.op.Addressing == cpu6502.IndirectAddressing {
+		ex.recordIndirectTarget(loc, target)
+	}
+
 	if target/windowSize != loc.pc/windowSize {
 		ex.jump(loc, target, regs)
 		return
@@ -1571,6 +1576,10 @@ func (ex *mappingExplorer) results() mapper.Exploration {
 
 	for _, mark := range slices.SortedFunc(maps.Keys(ex.marks), compareCallEntries) {
 		ex.views.Add(mark.state, mark.pc, ex.marks[mark])
+	}
+
+	for _, target := range set.SortedFunc(ex.indirectTargets, compareCallEntries) {
+		ex.views.AddIndirectTarget(target.state, target.pc)
 	}
 
 	// Stops are only safe when every successor was explored. A write that

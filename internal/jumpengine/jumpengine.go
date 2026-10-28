@@ -54,6 +54,10 @@ type executionEvidence interface {
 	IsExecutedOpcode(address uint16) bool
 }
 
+type indirectTargetEvidence interface {
+	IsResolvedIndirectTarget(address uint16) bool
+}
+
 // jumpEngineCaller stores info about a caller of a jump engine, which is followed by a list of function addresses
 type jumpEngineCaller struct {
 	entries           int  // count of referenced functions in the table
@@ -352,10 +356,15 @@ func (j *JumpEngine) handleJumpEngineCaller(caller, codeBaseAddress uint16) erro
 	return err
 }
 
-// tableEntryIsExecuted checks both bytes before a table can claim them.
-func (j *JumpEngine) tableEntryIsExecuted(address uint16) bool {
+// tableEntryHasCodeEvidence checks both bytes before a table can claim them.
+func (j *JumpEngine) tableEntryHasCodeEvidence(address uint16) bool {
 	evidence, ok := j.dis.(executionEvidence)
-	return ok && (evidence.IsExecutedOpcode(address) || evidence.IsExecutedOpcode(address+1))
+	if ok && (evidence.IsExecutedOpcode(address) || evidence.IsExecutedOpcode(address+1)) {
+		return true
+	}
+	indirect, ok := j.dis.(indirectTargetEvidence)
+
+	return ok && (indirect.IsResolvedIndirectTarget(address) || indirect.IsResolvedIndirectTarget(address+1))
 }
 
 // processJumpEngineEntry processes a potential function reference in a jump engine table.
@@ -384,7 +393,7 @@ func (j *JumpEngine) processJumpEngineEntry(address uint16, jumpEngine *jumpEngi
 	if offsetInfo1.IsType(program.CodeOffset|program.CodeAsData) ||
 		offsetInfo2.IsType(program.CodeOffset|program.CodeAsData) ||
 		offsetInfo1.CodeHint != program.UnknownOffset || offsetInfo2.CodeHint != program.UnknownOffset ||
-		j.tableEntryIsExecuted(address) {
+		j.tableEntryHasCodeEvidence(address) {
 
 		jumpEngine.terminated = true
 		return false, nil

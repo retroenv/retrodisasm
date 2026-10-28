@@ -325,6 +325,7 @@ func (dis *Disasm) newViewAnalysis(ctx context.Context, view mapper.View, index 
 	next.knownPhysical = index.knownPhysicalCode
 	next.explorationComplete = index.complete
 	next.speculativeCalls = set.NewFromSlice(view.Calls)
+	next.indirectTargets = set.NewFromSlice(view.IndirectTargets)
 	next.deferInferred = true
 	next.deferPendingCode = true
 	next.executed = dis.executed
@@ -638,6 +639,7 @@ func (vd viewDiscovery) matches(view mapper.View, stops []uint16) bool {
 		slices.Equal(vd.view.Hints, view.Hints) && slices.Equal(vd.view.Speculative, view.Speculative) &&
 		slices.Equal(vd.view.KnownCode, view.KnownCode) &&
 		slices.Equal(vd.view.EntryOnly, view.EntryOnly) &&
+		slices.Equal(vd.view.IndirectTargets, view.IndirectTargets) &&
 		slices.Equal(vd.view.Retained, view.Retained) &&
 		slices.Equal(vd.view.RetainedSpeculative, view.RetainedSpeculative) &&
 		slices.Equal(vd.stops, stops)

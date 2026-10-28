@@ -140,6 +140,7 @@ type Disasm struct {
 	// Speculative starts are parsed after other entries.
 	speculative      []uint16
 	speculativeCalls set.Set[uint16]
+	indirectTargets  set.Set[uint16]
 	// Earlier guesses fill gaps after the current speculative paths.
 	retainedSpeculative []uint16
 
