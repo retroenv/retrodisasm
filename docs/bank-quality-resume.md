@@ -4,11 +4,13 @@
 
 Handoff date: 2026-10-29 UTC. Branch: `bank-views-emulation`. The interrupt-callback checkpoint gains 52 decoded CPU starts over `8917abb`: 41 in Swords and 11 in Double Dragon. All 45 completed ROMs reassemble exactly. All 63 completed reports preserve the preceding checkpoint's sampled results. Linus completes on a separate retry; Cosmic still times out. Kirby 600, Quattro Arcade, and Quattro Sports still regress against the accepted `319b2b0` baseline. The quality goal is incomplete.
 
+The Kirby checkpoint records the investigation and pauses work at the user's request. Production source is equal to `4bbf279`. Both diagnostic reports equal that checkpoint's complete reports. The runtime diagnostic reproduces its complete saved 600-frame sample. No quality fix is included. Read the Kirby investigation in section 7 before changing input limits.
+
 Current evidence is in `/tmp/retrodisasm-check/swords-active-20261029/`. `corrected-source-manifest.json` records 475 source inputs. `corrected-gate.log` passes `make lint test`, including race tests. The native measurements use this exact source. `final-corpus-validation-results.json`, the final report-pair files, and the comparison files combine the corrected full run with the Linus retry. Section 5 gives the output review and limits.
 
 The preceding CPU bank-input stage is `8917abb`. Its evidence is in `swords-20261028/`. Its 45 completed ROMs reassemble exactly, and its 63 reports preserve `f94c108`, with 695 added decoded CPU starts across five ROMs. Its source manifest records 474 inputs. Keep this checkpoint for comparison; do not use its measurements to fill a missing current result.
 
-Use the latest branch bundle and this document. The export paths are `/tmp/retrodisasm-interrupt-callbacks-20261029.bundle` and `/tmp/retrodisasm-interrupt-callbacks-20261029.tar.gz`, with adjacent checksum files. Create and verify these exports after each checkpoint commit. The preceding exports use the name `retrodisasm-bank-inputs-20261028`. Section 2 gives the restore procedure. The committed bundle replaces `current-worktree.patch` and `current-untracked/`; do not apply these older files over the bundle.
+Use the latest branch bundle and this document. The export paths are `/tmp/retrodisasm-kirby-investigation-20261029.bundle` and `/tmp/retrodisasm-kirby-investigation-20261029.tar.gz`, with adjacent checksum files. Create and verify these exports after each checkpoint commit. The preceding exports use the names `retrodisasm-interrupt-callbacks-20261029` and `retrodisasm-bank-inputs-20261028`. Section 2 gives the restore procedure. The committed bundle replaces `current-worktree.patch` and `current-untracked/`; do not apply these older files over the bundle.
 
 Read section 5 for current validation, section 10 for the next steps, and sections 12-17 for the file lists. An earlier source identity is `table-boundary-20261028/commit-source-manifest.json`, with 470 input hashes. The native manifest differs only in the later source-confidence regression test; production code is equal. `dispatch-20261028/commit-source-manifest.json` identifies the stream-loop stage; its native manifest differs only in two tests. `initializer-20261028/production-source-manifest.json` identifies the record-input stage; `resume-20261028/fallback-commit-source-manifest.json` identifies the entry-order stage. Documentation is outside these source manifests.
 
@@ -399,6 +401,29 @@ One isolated run changed from 39.35 seconds to 13.20 seconds. Cumulative Go allo
 | Arcade | New conflict `$02E37B@$E37B` is the `$85` operand of the true `JMP $E385` at `$E37A`. |
 | Sports | Seven starts in the `$03A9FD-$03AA37` function are recovered. Eighty-four older losses remain, starting at `$03B86B@$B86B`. New conflicts remain at `$03CAF9@$CAF9`, `$03CB44@$CB44`, `$03EB53@$EB53`, `$03EB55@$EB55`, and `$03EB56@$EB56`. |
 
+### Kirby investigation: 2026-10-29
+
+Evidence is in `/tmp/retrodisasm-check/kirby-ownership-20261029/`. The source check verifies all 475 inputs against the interrupt-callback manifest. The frozen emulator check verifies all 250 recorded inputs. The restored supplement passes its checksum and all 1,231 file hashes. Do not infer that a terminal handle or scratch file from an earlier session still exists.
+
+`run-input-diagnostic.py` completes with exit zero in 243.96 seconds. Both complete Coverage objects equal the `4bbf279` reports, including unsampled output. The static output reassembles exactly. This time describes a diagnostic, not a controlled performance comparison.
+
+| Saved sample | Before: decoded / missing / conflicts | Diagnostic: decoded / missing / conflicts |
+|---|---|---|
+| Kirby 120 frames | 3,151 / 37 / 0 | 3,151 / 37 / 0 |
+| Kirby 600 frames | 3,917 / 58 / 3 | 3,917 / 58 / 3 |
+
+The runtime trace reaches physical `$07B44A` through `$CDA4`, `$D7A5`, `$D7AB`, and `$07B1C3`. The caller loads `$C3/$B1` from `$627E,X` and `$6290,X`. The helper stores these bytes at `$6038/$6039`, then jumps to `$B1C3`. That function calls `$B44A`. Trace this real callback path when investigating the three missing starts at `$B452-$B455`.
+
+Both real `$AC7C` entries, physical `$068C7C` and `$06CC7C`, come from the script handler at `$D1EF`. It reads the two target bytes through `($1E),Y`, stores `$7C/$AC` at `$6038/$6039`, advances the script cursor, and calls `$D7AB` from `$D20C`. The two banks contain different instructions. At physical `$068C7F`, `BD 86 AC` is `LDA $AC86,X`; `$068C80` is its operand. At physical `$06CC7F`, `20 DD C8` is `JSR $C8DD`; `$06CC81` is its operand. The complete diagnostic runtime sample equals the saved 600-frame sample, including operand views.
+
+The first static marks at both false starts come from `mark <- markFlow <- guess <- resolveBanks`. They have speculative kind 2. This proves the mark producer, but does not identify the earlier value loss that permitted the wrong-bank path. The output report lists the real `$AC7C` prefixes and all three older lost starts as data.
+
+`widenCallInputs` also changes exact `$6038/$6039` values into partial values at `$D7AB`. The diagnostic records 284 such exact-pointer changes. It records no changed input with an exact `$AC7C` pointer at the traced entries. This does not prove that input joining causes these five failures. A pointer can be absent before the call, or the path can fail earlier. Do not exempt all indirect helpers or increase limits on this evidence alone.
+
+Resume with `investigation-summary.json`, `inputs.log`, and `native.log`. The private overlays leave work keys and execution order intact. `run-input-diagnostic.py` and `run-native-diagnostic.py` record commands, terminal exits, and complete equality checks. Rebuild their binaries from the adjacent overlay JSON files and the frozen module file. Adapt absolute paths after a transfer. Then trace the script cursor before `$D1EF`, object-record inputs before `$CDA4`, and the predecessor work that reaches the false bank guesses. Require a failing behavior test before a production fix.
+
+The checkpoint passes `GOWORK=off make lint test`, including race tests; the test gate uses valid cached results for unchanged source. `gate.log` and `gate-result.json` record the gate. The full ROM corpus is not repeated because production source is unchanged. Target 2 remains incomplete. Work pauses after this documentation commit at the user's request.
+
 At `f94c108`, the Swords diagnostic also lacks the sampled prefix at physical `$06827C`, `$06827E`, `$068281`, `$068283`, `$068286`, and `$068287`; `$068289` is decoded. The one-start loss against the older baseline does not describe the complete missing path. The combined candidate recovers this drawing path and passes its sampled comparison, as section 5 records.
 
 For Dizzy, the old `319b2b0` diagnostic first marks `$87E4` through `mark <- markFlow <- guess <- resolveBanks <- resolve <- step <- explore`. A new stack trace on 2026-10-28 identifies the producer: `enqueueFrom` at bank 11 `$87E1`, then `enqueue`, state widening, and `enqueueResolved`. Widening loses the mapped bank and permits a bank-0 guess. No parser exploration entry for `$87E4` was recorded. The earlier claim that a parser hint supplied this entry was incorrect. The preceding bank-0 instruction at `$87E1` is `JMP $879B`.
@@ -504,7 +529,7 @@ Report progress by acceptance conditions: reproduction, failing test, fix, focus
 0. **Entry-order, record-input, stream-loop, table-boundary, CPU bank-input, and interrupt-callback checkpoints completed.** Each final run has 45 exact ROMs and 63 reports without a new sampled regression against its preceding checkpoint. Cosmic remains incomplete. All full gates pass. Section 5 records output review and limits. Start from the latest source; do not repeat a stage from the older transfer document.
 
 1. **Dizzy's fixed-sample recovery is complete.** The record-input, stream-loop, and table-boundary stages recover every missing start in both saved 600-frame samples. Later gameplay is unmeasured. Continue with target 2 and retain all these starts.
-2. **Preserve instruction owners and missing inputs.** Swords now decodes all 2,064 starts in its saved sample. Diagnose Kirby, Arcade, and Sports individually. `swords-active-20261029/next-sports-diagnostic.json` classifies Sports' 84 older lost CPU starts: 80 are data and 4 are instruction operands. The first loss, physical `$03B86B` at CPU `$B86B`, is data. Keep Project Blue and Ultimate Stuntman as controls. Use the exact conflict addresses and reports in section 7. Keep entry strength, decoded flow evidence, branch paths, and bank-helper effects separate.
+2. **Preserve instruction owners and missing inputs.** Swords now decodes all 2,064 starts in its saved sample. Resume the Kirby investigation in section 7; the callback paths and false mark producers are verified, but their causal connection remains unproved. Diagnose Kirby, Arcade, and Sports individually. `swords-active-20261029/next-sports-diagnostic.json` classifies Sports' 84 older lost CPU starts: 80 are data and 4 are instruction operands. The first loss, physical `$03B86B` at CPU `$B86B`, is data. Keep Project Blue and Ultimate Stuntman as controls. Use the exact conflict addresses and reports in section 7. Keep entry strength, decoded flow evidence, branch paths, and bank-helper effects separate.
 3. **Reduce Cosmic and Linus analysis work through a measured algorithm change.** At `8917abb`, Linus completed in 575.84 seconds with one worker. The current two-worker run times out at 900 seconds. These are not controlled performance measurements. Start from the isolated retry result in section 5. Preserve sampled code and the GTROM gains. Rebuild the archived state-count diagnostic against the checkpoint. Compare fixed-duration state counts and a complete native run. A short profile cannot establish completion or whole-ROM speed. One unverified hypothesis is that a handler overwrites a discovered pointer before it uses the main-loop value. Measure such inputs before changing admission rules; a simple written-byte filter can lose read-before-write paths.
 4. **Run the complete acceptance corpus.** All 46 ROMs must reassemble exactly. All 64 strict comparisons must pass against the accepted baseline, with review of unsampled output changes. Run the full lint/test gate on the exact final source. Commit the finished phase when authorized.
 5. **Improve remaining mapper coverage.** Mapper 232 has the largest measured gap. GTROM callback/script initialization and low-coverage mapper 79 games also remain useful targets. Trace descriptor and script inputs before callback initializers; a prior alias-store-only experiment left all 116 observed initializer inputs unknown and changed no report.
@@ -516,7 +541,11 @@ For target 3, add diagnostics in private overlays. Start at `Disasm.analyzeMappi
 
 ## 11. Archive index and limits
 
-### Current supplement: `retrodisasm-interrupt-callbacks-20261029.tar.gz`
+### Current supplement: `retrodisasm-kirby-investigation-20261029.tar.gz`
+
+Create this supplement after the documentation commit with `kirby-ownership-20261029/export-stage-handoff.py`. Verify the bundle with that directory's `verify-stage-bundle.py`. The export retains the preceding supplement's evidence and fixed older archive. It replaces the source bundle and document, and adds the Kirby diagnostic sources, runners, reports, logs, input hashes, and summary. It excludes compiled tools and scratch assembly output. `handoff.json` identifies this documentation checkpoint and the unchanged production manifest. Check every file against `files-sha256.json` before use.
+
+### Stage supplement: `retrodisasm-interrupt-callbacks-20261029.tar.gz`
 
 Create this supplement after the current commit with `swords-active-20261029/export-stage-handoff.py`. Verify the source bundle first with that directory's `verify-stage-bundle.py`. The bundle must restore all 475 source inputs and this document in a new clone. `handoff.json` records the exact commit, manifests, gate log, and final corpus results. `files-sha256.json` verifies each included file.
 
