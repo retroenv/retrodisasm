@@ -119,18 +119,143 @@ func TestDataPointerPathsKeepAllIndexes(t *testing.T) {
 		path:    7,
 	}
 	paths := set.New[branchPath]()
+	table := splitDispatch{
+		table: splitJumpTable{
+			low:  0xe400,
+			high: 0xe401,
+		},
+	}
 	for index := range 256 {
-		path := ex.dataPointerPath(loc, byte(index))
+		path := ex.dataPointerPath(loc, table.table.low+uint16(index), table.table.high+uint16(index))
 		assert.False(t, paths.Contains(path))
-		assert.Equal(t, path, ex.dataPointerPath(loc, byte(index)))
+		assert.Equal(t, path, ex.dataPointerPath(loc, table.table.low+uint16(index), table.table.high+uint16(index)))
 		_, local := ex.localLoopPaths[path]
 		assert.False(t, local)
 		paths.Add(path)
 	}
+	assert.Len(t, ex.dataPointerPaths, 1)
+	assert.Equal(t, loopPathSpan, ex.nextLoopPath)
 
 	loc.pc = 0x2000
-	assert.Equal(t, loc.path, ex.dataPointerPath(loc, 0))
+	assert.Equal(t, loc.path, ex.dataPointerPath(loc, table.table.low, table.table.high))
 	ex.nextLoopPath = ^branchPath(0) - 1
 	loc.pc = 0xe020
-	assert.Equal(t, loc.path, ex.dataPointerPath(loc, 0))
+	assert.Equal(t, loc.path, ex.dataPointerPath(loc, table.table.low, table.table.high))
+}
+
+func TestDataPointerChoiceKeepsAnalysisInputsSeparate(t *testing.T) {
+	mem, err := mapper.New(&Arch6502{}, tableDataPointerCart(0xbd, false, false))
+	assert.NoError(t, err)
+	ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
+	loc := flowLocation{
+		state: mem.PowerOn(),
+		pc:    0xe010,
+	}
+	table := splitDispatch{
+		table: splitJumpTable{
+			low:  0xe400,
+			high: 0xe401,
+		},
+	}
+	paths := set.New[branchPath]()
+	for context := range 32 {
+		loc.context = context
+		path := ex.dataPointerPath(loc, table.table.low, table.table.high)
+		assert.False(t, paths.Contains(path))
+		assert.Equal(t, path, ex.dataPointerPath(loc, table.table.low, table.table.high))
+		paths.Add(path)
+	}
+}
+
+func TestDataPointerPagesKeepBytePairsSeparate(t *testing.T) {
+	mem, err := mapper.New(&Arch6502{}, tableDataPointerCart(0xbd, false, false))
+	assert.NoError(t, err)
+	ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
+	loc := flowLocation{
+		context: rootContext,
+		state:   mem.PowerOn(),
+		pc:      0xe010,
+	}
+	paths := set.New[branchPath]()
+	for _, pair := range [][2]uint16{
+		{0xe400, 0xe401},
+		{0xe401, 0xe402},
+		{0xe400, 0xe402},
+		{0xe4ff, 0xe500},
+		{0xe500, 0xe501},
+		{0xe4ff, 0xe400},
+	} {
+		path := ex.dataPointerPath(loc, pair[0], pair[1])
+		assert.False(t, paths.Contains(path))
+		assert.Equal(t, path, ex.dataPointerPath(loc, pair[0], pair[1]))
+		paths.Add(path)
+	}
+	assert.Len(t, ex.dataPointerPaths, 4)
+}
+
+func TestDataPointerChoiceKeepsSourceBanksSeparate(t *testing.T) {
+	mem, err := mapper.New(&Arch6502{}, tableDataPointerCart(0xbd, false, false))
+	assert.NoError(t, err)
+	ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
+	first, handled := mem.Write(mem.PowerOn(), 0xa000, 0)
+	assert.True(t, handled)
+	second, handled := mem.Write(first, 0xa000, 1)
+	assert.True(t, handled)
+	loc := flowLocation{
+		context: rootContext,
+		state:   first,
+		pc:      0xe010,
+	}
+	table := splitDispatch{
+		table: splitJumpTable{
+			low:  0x8000,
+			high: 0x8001,
+		},
+	}
+	path := ex.dataPointerPath(loc, table.table.low, table.table.high)
+	loc.state = second
+	assert.NotEqual(t, path, ex.dataPointerPath(loc, table.table.low, table.table.high))
+	table.table.low = 0xe400
+	table.table.high = 0xe401
+	path = ex.dataPointerPath(loc, table.table.low, table.table.high)
+	loc.state = first
+	assert.Equal(t, path, ex.dataPointerPath(loc, table.table.low, table.table.high))
+}
+
+func TestDataPointerChoiceRetiresObsoleteInputs(t *testing.T) {
+	mem, err := mapper.New(&Arch6502{}, tableDataPointerCart(0xbd, false, false))
+	assert.NoError(t, err)
+	ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
+	ex.summaries = []*callSummary{
+		{},
+		{
+			obsolete: true,
+		},
+	}
+	paths := make(map[int]branchPath)
+	for _, context := range []int{rootContext, 0, 1} {
+		loc := flowLocation{
+			context: context,
+			state:   mem.PowerOn(),
+			pc:      0xe010,
+		}
+		paths[context] = ex.dataPointerPath(loc, 0xe400, 0xe401)
+	}
+	ex.retireLoopPaths()
+	assert.Len(t, ex.dataPointerPaths, 2)
+	for _, context := range []int{rootContext, 0} {
+		loc := flowLocation{
+			context: context,
+			state:   mem.PowerOn(),
+			pc:      0xe010,
+		}
+		assert.Equal(t, paths[context], ex.dataPointerPath(loc, 0xe400, 0xe401))
+	}
+	ex.summaries = append(ex.summaries, &callSummary{})
+	loc := flowLocation{
+		context: 2,
+		state:   mem.PowerOn(),
+		pc:      0xe010,
+	}
+	assert.True(t, ex.dataPointerPath(loc, 0xe400, 0xe401) > paths[1])
 }

@@ -192,9 +192,9 @@ func (ex *mappingExplorer) ramInputKind(entry callEntry) ramHelperKind {
 	return 0
 }
 
-// helperValueSource identifies a value that RAM word arithmetic would otherwise lose.
+// helperValueSource identifies an input that bank or RAM word arithmetic can lose.
 func (ex *mappingExplorer) helperValueSource(work flowWork, ins flowInstruction) valueSource {
-	if work.location.context == rootContext || ex.ramInputHelper(work.location)&wordInputHelper == 0 {
+	if work.location.context == rootContext || ex.ramInputHelper(work.location)&(bankInputHelper|wordInputHelper) == 0 {
 		return 0
 	}
 	var value knownByte

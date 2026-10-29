@@ -282,8 +282,11 @@ type mappingExplorer struct {
 	ramVariants map[callKey]*ramInputVariants
 	ramHelpers  map[callEntry]ramHelperKind
 
-	ramRecords        map[mapper.InstructionLocation]ramRecordAccess
-	ramRecordContexts map[int]ramRecordAccess
+	ramRecords          map[mapper.InstructionLocation]ramRecordAccess
+	ramRecordContexts   map[int]ramRecordAccess
+	returnedWordTables  map[[2]uint16][]returnedWordTable
+	returnedWordTargets set.Set[callEntry]
+	dataPointerPaths    map[dataPointerPage]branchPath
 
 	ramInterrupts      []ramInterruptTarget
 	ramPrograms        []mapper.RAMInterruptProgram
@@ -462,6 +465,7 @@ func (ex *mappingExplorer) executeInstruction(work flowWork, ins flowInstruction
 		return
 	}
 	ex.followTableDataPointers(loc, next, regs, ins)
+	ex.rememberReturnedWordTable(loc, next, regs, ins)
 	ex.followInstruction(loc, next, regs, ins)
 }
 
@@ -723,6 +727,7 @@ func (ex *mappingExplorer) followJumpTarget(loc, next flowLocation, regs registe
 	}
 	if ins.op.Addressing == cpu6502.IndirectAddressing {
 		ex.recordIndirectTarget(loc, target)
+		ex.seedReturnedWordTargets(loc, ins, target)
 	}
 
 	if target/windowSize != loc.pc/windowSize {
@@ -869,8 +874,7 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 		registers: regs,
 	}
 	key = ex.callStack(key, site)
-	key = ex.widenCPUInputs(key)
-	key = ex.widenRAMInputs(key)
+	key = ex.widenCallInputs(key, site.state)
 	regs = key.registers
 	id, ok := ex.contexts[key]
 	if !ok {

@@ -26,7 +26,7 @@ func (ex *mappingExplorer) followAdjacentJumpVectors(loc, next flowLocation, reg
 	}
 	low := regs.readMemory(ex.mem, loc.state, jump.operand)
 	high := regs.readMemory(ex.mem, loc.state, samePageNext(jump.operand))
-	for index, vector := range vectors {
+	for _, vector := range vectors {
 		target := vector.address
 		if !sameModuleBank(ex.mem, loc.state, loc.pc, vector.target) ||
 			byte(target)&low.mask != low.value || byte(target>>8)&high.mask != high.value {
@@ -40,7 +40,7 @@ func (ex *mappingExplorer) followAdjacentJumpVectors(loc, next flowLocation, reg
 		values.ram.written = written
 		branch := loc
 		branch.speculative = true
-		branch.path = ex.dataPointerPath(loc, byte(index))
+		branch.path = ex.dataPointerPath(loc, vector.address+1, vector.address+2)
 		next.path = branch.path
 		next.speculative = true
 		ex.markFlow(branch, vector.target, mapper.EntryLocation)

@@ -5,6 +5,15 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
+type dataPointerPage struct {
+	context     int
+	code        int
+	pc          uint16
+	lowBase     int
+	highDelta   int
+	speculative bool
+}
+
 // followTableDataPointers keeps the selected word of a ROM pointer table.
 // A following indirect data read must use the stored pointer.
 func (ex *mappingExplorer) followTableDataPointers(loc, next flowLocation, regs registers, ins flowInstruction) {
@@ -62,7 +71,7 @@ func (ex *mappingExplorer) followDataPointerEntries(loc, next flowLocation, regs
 			continue
 		}
 		branch := next
-		branch.path = ex.dataPointerPath(loc, offset)
+		branch.path = ex.dataPointerPath(loc, table.table.low+uint16(offset), table.table.high+uint16(offset))
 		branch.speculative = true
 		ex.enqueueFrom(loc, branch, table.registers(regs, offset, entry))
 	}
@@ -102,16 +111,42 @@ func (ex *mappingExplorer) tableDataPointers(state mapper.Snapshot, table splitD
 	return entries
 }
 
-// dataPointerPath keeps a selected data pointer through function returns.
-func (ex *mappingExplorer) dataPointerPath(loc flowLocation, index byte) branchPath {
+// dataPointerPath keeps a selected ROM word through function returns.
+// Different source banks and function inputs need separate choices.
+func (ex *mappingExplorer) dataPointerPath(loc flowLocation, lowAddress, highAddress uint16) branchPath {
 	origin, ok := ex.loopOriginOf(loc)
 	if !ok {
 		return loc.path
 	}
-	paths := ex.originLoopPaths(origin)
-	if paths == nil {
+	mapping := ex.views.Mapping(loc.state)
+	low, lowKnown := mapping.Physical(lowAddress)
+	high, highKnown := mapping.Physical(highAddress)
+	if !lowKnown || !highKnown {
 		return loc.path
 	}
+	page := dataPointerPage{
+		context:     origin.context,
+		code:        origin.physical,
+		pc:          origin.pc,
+		lowBase:     low &^ 0xff,
+		highDelta:   high - low,
+		speculative: origin.speculative,
+	}
+	// One page shares a path span. The byte offset and high-byte distance
+	// keep each physical source pair separate.
+	index := (branchPath(byte(low)) + 1) * 2
+	if base, exists := ex.dataPointerPaths[page]; exists {
+		return base + index
+	}
+	base, allocated := ex.allocateLoopPaths()
+	if !allocated {
+		return loc.path
+	}
+	if ex.dataPointerPaths == nil {
+		ex.dataPointerPaths = make(map[dataPointerPage]branchPath)
+	}
 
-	return paths.base + (branchPath(index)+1)*2
+	ex.dataPointerPaths[page] = base
+
+	return base + index
 }

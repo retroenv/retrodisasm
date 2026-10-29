@@ -1,6 +1,8 @@
 package disasm
 
 import (
+	"bytes"
+	"fmt"
 	"testing"
 
 	"github.com/retroenv/retrodisasm/internal/assembler"
@@ -8,7 +10,142 @@ import (
 	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/assert"
+	"github.com/retroenv/retrogolib/set"
 )
+
+func TestConditionalFallbackKeepsFallthroughPastProtectedTarget(t *testing.T) {
+	for _, branch := range []byte{0x10, 0x30, 0x50, 0x70, 0x90, 0xb0, 0xd0, 0xf0} {
+		for _, retained := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%02X/retained%v", branch, retained), func(t *testing.T) {
+				cart := newNROMCartridge()
+				code := bytes.Repeat([]byte{0xea}, 0x20)
+				code[0] = 0x60
+				copy(code[8:], []byte{0xc9, 0x98})
+				copy(code[0x10:], []byte{branch, 0xf7, 0x29, 0x42, 0x60})
+				dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, code)
+				if retained {
+					dis.retained = []uint16{0x8008}
+				} else {
+					dis.speculative = []uint16{0x8008}
+				}
+				app, err := dis.analyzeMappings(t.Context())
+				assert.NoError(t, err)
+				bank := app.PRG[0]
+				assert.Equal(t, "cmp #$98", bank.Offsets[8].Code)
+				assert.Equal(t, []byte{0xc9, 0x98}, bank.Offsets[8].Data)
+				assert.Equal(t, []byte{branch, 0xf7}, bank.Offsets[0x10].Data)
+				assert.NotEmpty(t, bank.Offsets[0x10].Code)
+				assert.Equal(t, "and #$42", bank.Offsets[0x12].Code)
+				assert.Equal(t, "rts", bank.Offsets[0x14].Code)
+				assert.False(t, dis.branchDestinations.Contains(0x8009))
+			})
+		}
+	}
+}
+
+func TestConditionalFallbackKeepsKnownOperandProtected(t *testing.T) {
+	cart := newNROMCartridge()
+	code := make([]byte, 0x20)
+	copy(code, []byte{0xc9, 0x98, 0x60})
+	copy(code[0x10:], []byte{0xd0, 0xef, 0x29, 0x42, 0x60})
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, code)
+	dis.knownExplored = set.NewFromSlice([]uint64{codeKey(0, 0x8000)})
+	dis.speculative = []uint16{0x8010}
+	app, err := dis.analyzeMappings(t.Context())
+	assert.NoError(t, err)
+	assert.Equal(t, "cmp #$98", app.PRG[0].Offsets[0].Code)
+	assert.Equal(t, []byte{0xc9, 0x98}, app.PRG[0].Offsets[0].Data)
+	assert.False(t, app.PRG[0].Offsets[0x10].IsType(program.CodeOffset))
+	assert.Empty(t, app.PRG[0].Offsets[0x12].Code)
+	assert.False(t, dis.branchDestinations.Contains(0x8001))
+}
+
+func TestConditionalFallbackRejectsNonJoiningOperand(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		owner []byte
+	}{
+		{
+			name:  "return",
+			owner: []byte{0xc9, 0x60},
+		},
+		{
+			name:  "two-byte target",
+			owner: []byte{0xc9, 0xa9},
+		},
+		{
+			name:  "unofficial target",
+			owner: []byte{0xc9, 0x02},
+		},
+		{
+			name:  "three-byte owner",
+			owner: []byte{0xad, 0x98, 0xea},
+		},
+		{
+			name:  "RAM operand",
+			owner: []byte{0xa5, 0x98},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cart := newNROMCartridge()
+			code := bytes.Repeat([]byte{0xea}, 0x20)
+			code[0] = 0x60
+			copy(code[8:], test.owner)
+			copy(code[0x10:], []byte{0xd0, 0xf7, 0x29, 0x42, 0x60})
+			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, code)
+			dis.speculative = []uint16{0x8008}
+			app, err := dis.analyzeMappings(t.Context())
+			assert.NoError(t, err)
+			assert.Equal(t, test.owner, app.PRG[0].Offsets[8].Data)
+			assert.False(t, app.PRG[0].Offsets[0x10].IsType(program.CodeOffset))
+			assert.Empty(t, app.PRG[0].Offsets[0x12].Code)
+			assert.False(t, dis.branchDestinations.Contains(0x8009))
+		})
+	}
+}
+
+func TestConditionalFallbackChecksLoopBody(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		body []byte
+		want bool
+	}{
+		{
+			name: "return",
+			body: []byte{0x60},
+		},
+		{
+			name: "external conditional edge",
+			body: []byte{0xd0, 0x20},
+		},
+		{
+			name: "internal conditional edge",
+			body: []byte{0xd0, 0xfd},
+			want: true,
+		},
+		{
+			name: "unofficial body",
+			body: []byte{0x02},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cart := newNROMCartridge()
+			code := bytes.Repeat([]byte{0xea}, 0x20)
+			code[0] = 0x60
+			copy(code[8:], []byte{0xc9, 0x98})
+			copy(code[0xa:], test.body)
+			copy(code[0x10:], []byte{0xd0, 0xf7, 0x29, 0x42, 0x60})
+			dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, code)
+			dis.speculative = []uint16{0x8008, 0x8010}
+			app, err := dis.analyzeMappings(t.Context())
+			assert.NoError(t, err)
+			assert.Equal(t, "cmp #$98", app.PRG[0].Offsets[8].Code)
+			assert.Equal(t, test.want, app.PRG[0].Offsets[0x10].IsType(program.CodeOffset))
+			assert.Equal(t, test.want, app.PRG[0].Offsets[0x12].Code != "")
+			assert.False(t, dis.branchDestinations.Contains(0x8009))
+		})
+	}
+}
 
 func TestFallbackEntriesKeepCompleteInstructionPaths(t *testing.T) {
 	for _, kind := range []string{"speculative", "retained"} {

@@ -54,6 +54,46 @@ func TestRTSTableRejectsUnprovenContinuation(t *testing.T) {
 	}
 }
 
+func TestRTSTableReadsPreviouslyDecodedBytes(t *testing.T) {
+	for _, load := range []byte{0xbd, 0xb9} {
+		for _, interleaved := range []bool{false, true} {
+			for _, protected := range []string{"none", "code hint", "pointer record"} {
+				t.Run(fmt.Sprintf("load%02x/interleaved%v/%s", load, interleaved, protected), func(t *testing.T) {
+					cart := newBankedCartridge(mmc2Mapper)
+					cart.PRG[0xe000] = 0x60
+					copy(cart.PRG[0xe100:], []byte{
+						0xa6, 0, 0xa4, 1, load, 2, 0xe2, 0x48, load, 0, 0xe2, 0x48, 0x60,
+					})
+					copy(cart.PRG[0xe200:], []byte{0xa9, 0x60, 0xe3, 0xe3, 0xff, 0xff})
+					if interleaved {
+						cart.PRG[0xe105] = 1
+						copy(cart.PRG[0xe200:], []byte{0x60, 0xe3, 0xa9, 0xe3})
+					}
+					copy(cart.PRG[0xe3aa:], []byte{0xa9, 0x42, 0x60})
+					copy(cart.PRG[0xe361:], []byte{0xa9, 0x43, 0x60})
+					copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
+					dis := newNESTestProgram(t, cart)
+					dis.AddAddressToParse(0xe200, 0xe200, 0, nil, false)
+					assert.NoError(t, dis.followExecutionFlow(t.Context()))
+					before := dis.mapper.OffsetInfo(0xe200).Code
+					assert.True(t, before != "")
+					switch protected {
+					case "code hint":
+						dis.mapper.OffsetInfo(0xe200).CodeHint = program.CodeOffset
+					case "pointer record":
+						dis.mapper.OffsetInfo(0xe200).SetType(program.FunctionReference)
+					}
+					dis.AddAddressToParse(0xe100, 0xe100, 0, nil, false)
+					assert.NoError(t, dis.followExecutionFlow(t.Context()))
+					assert.Equal(t, protected == "none", dis.mapper.OffsetInfo(0xe3aa).Code != "")
+					assert.Equal(t, protected == "none", dis.mapper.OffsetInfo(0xe361).Code != "")
+					assert.Equal(t, before, dis.mapper.OffsetInfo(0xe200).Code)
+				})
+			}
+		}
+	}
+}
+
 func assertRTSContinuation(t *testing.T, id uint16, load byte, prefix []byte, want bool) {
 	t.Helper()
 	cart := newBankedCartridge(id)

@@ -110,7 +110,10 @@ func (dis *Disasm) analyzeMappings(ctx context.Context) (*program.Program, error
 			log.Int("entries", len(entries)),
 			log.Bool("limited", exploration.Limited))
 
-		if len(entries) == 0 || exploration.Limited || round == mappingRoundLimit {
+		// New destinations can reach code that the previous round's location
+		// limit excluded. A limited round needs a primary destination or an
+		// interrupt origin to continue. Each round keeps the same location limit.
+		if round == mappingRoundLimit || !mappingRoundHasNextEntries(entries, exploration.Limited) {
 			if exploration.Limited {
 				dis.logger.Warn("Mapper exploration limit reached; some bank code can be missing")
 			}
@@ -730,6 +733,19 @@ func (ei *explorationIndex) destinationEntries(mem *mapper.Mapper, view mapper.V
 	}
 
 	return entries
+}
+
+func mappingRoundHasNextEntries(entries []mapper.Entry, limited bool) bool {
+	if !limited {
+		return len(entries) != 0
+	}
+	for _, entry := range entries {
+		if !entry.Speculative || entry.Vector != 0 {
+			return true
+		}
+	}
+
+	return false
 }
 
 // resolveEntry returns the states of a view that map the ROM offset at the

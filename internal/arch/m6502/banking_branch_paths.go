@@ -143,6 +143,12 @@ func (ex *mappingExplorer) retireLoopPaths() {
 		}
 	}
 
+	for choice := range ex.dataPointerPaths {
+		if !ex.currentInputs(choice.context) {
+			delete(ex.dataPointerPaths, choice)
+		}
+	}
+
 	for path, context := range ex.localLoopPaths {
 		if !ex.currentInputs(context) {
 			delete(ex.localLoopPaths, path)

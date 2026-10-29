@@ -79,8 +79,10 @@ func (ar *Arch6502) hasCodeEvidence(address uint16) bool {
 	return ar.dis.IsBranchDestination(address) || ar.isEvidencedOpcode(address)
 }
 
-// branchesIntoProtectedCode rejects unexecuted branches into operand bytes
-// owned by stronger code.
+// branchesIntoProtectedCode rejects unexecuted absolute transfers to operands
+// owned by stronger code. Conditional branches can pass an inferred operand
+// when its instruction rejoins the original instruction's fall-through path.
+// Executed and known explored operands keep their protection.
 func (ar *Arch6502) branchesIntoProtectedCode(address uint16, opcode cpu6502.Opcode) bool {
 	checker, ok := ar.dis.(codeEvidence)
 	if !ok || checker.IsExecutedOpcode(address) || checker.IsKnownExploredOpcode(address) {
@@ -90,27 +92,72 @@ func (ar *Arch6502) branchesIntoProtectedCode(address uint16, opcode cpu6502.Opc
 		return false
 	}
 
-	var target uint16
-	switch opcode.Addressing {
-	case cpu6502.RelativeAddressing:
+	if opcode.Addressing == cpu6502.RelativeAddressing {
 		offset, err := ar.dis.ReadMemory(address + 1)
 		if err != nil {
 			return false
 		}
-		target = relativeBranchTarget(address, offset)
+		target := relativeBranchTarget(address, offset)
 
-	case cpu6502.AbsoluteAddressing:
-		word, err := ar.dis.ReadMemoryWord(address + 1)
-		if err != nil {
-			return false
-		}
-		target = word
-
-	default:
+		return checker.IsProtectedOperand(target) &&
+			(ar.IsExploredOperand(target, checker.IsExecutedOpcode) ||
+				ar.IsExploredOperand(target, checker.IsKnownExploredOpcode) || !ar.inferredOperandRejoins(address, target))
+	}
+	if opcode.Addressing != cpu6502.AbsoluteAddressing {
 		return false
 	}
+	target, err := ar.dis.ReadMemoryWord(address + 1)
 
-	return checker.IsProtectedOperand(target)
+	return err == nil && checker.IsProtectedOperand(target)
+}
+
+// inferredOperandRejoins checks a one-byte instruction in an immediate operand.
+// Both entries must continue at the byte after the original instruction.
+func (ar *Arch6502) inferredOperandRejoins(from, target uint16) bool {
+	if target == 0 || target >= from {
+		return false
+	}
+	owner := ar.mapper.OffsetInfo(target - 1)
+	if owner == nil || len(owner.Data) != 2 || !owner.IsType(program.CodeOffset) ||
+		cpu6502.Opcodes[owner.Data[0]].Addressing != cpu6502.ImmediateAddressing {
+
+		return false
+	}
+	alternate := flowInstruction{
+		op: cpu6502.Opcodes[owner.Data[1]],
+	}
+
+	return alternate.op.Instruction != nil && !isUnofficialInstruction(alternate.op.Instruction) &&
+		flowInstructionSize(alternate.op) == 1 && !alternate.endsLinearPrefix() && ar.inferredLoopBody(target, from)
+}
+
+// inferredLoopBody requires parsed official code between the operand and branch.
+// Conditional edges must stay in the loop. Other transfers stop the check.
+func (ar *Arch6502) inferredLoopBody(target, end uint16) bool {
+	address := target + 1
+	for address < end {
+		info := ar.mapper.OffsetInfo(address)
+		if info == nil || info.Code == "" {
+			return false
+		}
+		ins, valid := decodeTableInstruction(info.Data)
+		if !valid || isUnofficialInstruction(ins.op.Instruction) {
+			return false
+		}
+		next := address + uint16(ins.size)
+		if ins.op.Addressing == cpu6502.RelativeAddressing {
+			branch := ins.branchTarget(next)
+			if branch < target || branch > end {
+				return false
+			}
+		} else if ins.endsLinearPrefix() {
+			return false
+		}
+
+		address = next
+	}
+
+	return address == end
 }
 
 // processParamInstruction processes an instruction with parameters.

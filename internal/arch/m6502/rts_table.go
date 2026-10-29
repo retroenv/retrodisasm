@@ -39,7 +39,7 @@ func (ar *Arch6502) followRTSTableEntries(table rtsJumpTable) {
 	for i := range table.count {
 		low := int(table.low) + i*table.stride
 		high := int(table.high) + i*table.stride
-		if max(low, high) >= limit || !ar.isTableByte(uint16(low)) || !ar.isTableByte(uint16(high)) {
+		if max(low, high) >= limit || !ar.isSplitTableByte(uint16(low)) || !ar.isSplitTableByte(uint16(high)) {
 			return
 		}
 		lo, err := ar.dis.ReadMemory(uint16(low))

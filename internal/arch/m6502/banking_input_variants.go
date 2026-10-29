@@ -1,6 +1,9 @@
 package m6502
 
-import "github.com/retroenv/retrogolib/set"
+import (
+	"github.com/retroenv/retrodisasm/internal/mapper"
+	"github.com/retroenv/retrogolib/set"
+)
 
 const cpuInputVariantLimit = 8
 
@@ -9,6 +12,18 @@ type cpuInputs [3]knownByte
 type cpuInputVariants struct {
 	values set.Set[cpuInputs]
 	joined cpuInputs
+}
+
+// widenCallInputs keeps exact CPU selectors for short bank helpers.
+func (ex *mappingExplorer) widenCallInputs(key callKey, state mapper.Snapshot) callKey {
+	// Read the helper in the caller's bank before entry state inheritance.
+	helper := key.entry
+	helper.state = state
+	if ex.ramHelper(helper)&bankInputHelper == 0 {
+		key = ex.widenCPUInputs(key)
+	}
+
+	return ex.widenRAMInputs(key)
 }
 
 // widenCPUInputs bounds combinations of requested CPU input values. The first
