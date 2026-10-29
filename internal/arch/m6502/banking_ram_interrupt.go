@@ -141,10 +141,11 @@ func (ex *mappingExplorer) recordRAMInterrupt(loc flowLocation, entry uint16, ra
 			ex.ramInterrupts = append(ex.ramInterrupts, target)
 		}
 
-		pointer := ex.interruptPointer(program.state, target.address)
-		if pointer.valid {
-			loc.state = program.state
-			return ex.observeInterruptPointer(loc, target.address, pointer.bytes[0], ram)
+		loc.state = program.state
+		for _, pointer := range ex.interruptPointerCandidates(program.state, target.address) {
+			if ex.recordInterruptPointer(loc, target.address, pointer, ram) {
+				return true
+			}
 		}
 	}
 

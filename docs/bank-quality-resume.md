@@ -2,13 +2,15 @@
 
 ## 1. Read this first
 
-Handoff date: 2026-10-28. Branch: `bank-views-emulation`. The CPU bank-input and returned-word-table stage is complete. All 45 completed ROMs reassemble exactly. All 63 comparable reports preserve `f94c108`, with 695 added decoded CPU starts across five ROMs. Cosmic still times out. Kirby 600, Quattro Arcade, and Quattro Sports still regress against the accepted `319b2b0` baseline. The quality goal is incomplete.
+Handoff date: 2026-10-29 UTC. Branch: `bank-views-emulation`. The interrupt-callback checkpoint gains 52 decoded CPU starts over `8917abb`: 41 in Swords and 11 in Double Dragon. All 45 completed ROMs reassemble exactly. All 63 completed reports preserve the preceding checkpoint's sampled results. Linus completes on a separate retry; Cosmic still times out. Kirby 600, Quattro Arcade, and Quattro Sports still regress against the accepted `319b2b0` baseline. The quality goal is incomplete.
 
-The stage evidence is in `/tmp/retrodisasm-check/swords-20261028/`. `commit-source-manifest.json` records 474 source inputs. `commit-final-gate.log` passes `make lint test`, including race tests. `evidence-source-manifest.json` identifies the native corpus. `native-source-equivalence.json` verifies that later production changes contain only whitespace, trailing commas, and comment placement. Other differences are test layout and reuse of the same test entry.
+Current evidence is in `/tmp/retrodisasm-check/swords-active-20261029/`. `corrected-source-manifest.json` records 475 source inputs. `corrected-gate.log` passes `make lint test`, including race tests. The native measurements use this exact source. `final-corpus-validation-results.json`, the final report-pair files, and the comparison files combine the corrected full run with the Linus retry. Section 5 gives the output review and limits.
 
-Use the latest branch bundle and this document. The stage export paths are `/tmp/retrodisasm-bank-inputs-20261028.bundle` and `/tmp/retrodisasm-bank-inputs-20261028.tar.gz`, with adjacent checksum files. Run `verify-stage-bundle.py` and `export-stage-handoff.py` after the commit to create and verify them. The source bundle and the supplement replace the old uncommitted snapshot. Section 2 gives the restore procedure.
+The preceding CPU bank-input stage is `8917abb`. Its evidence is in `swords-20261028/`. Its 45 completed ROMs reassemble exactly, and its 63 reports preserve `f94c108`, with 695 added decoded CPU starts across five ROMs. Its source manifest records 474 inputs. Keep this checkpoint for comparison; do not use its measurements to fill a missing current result.
 
-Read section 5 for current validation, section 10 for the next steps, and sections 12-16 for the file lists. The preceding source identity is `table-boundary-20261028/commit-source-manifest.json`, with 470 input hashes. The native manifest differs only in the later source-confidence regression test; production code is equal. `dispatch-20261028/commit-source-manifest.json` identifies the stream-loop stage; its native manifest differs only in two tests. `initializer-20261028/production-source-manifest.json` identifies the record-input stage; `resume-20261028/fallback-commit-source-manifest.json` identifies the entry-order stage. Documentation is outside these source manifests.
+Use the latest branch bundle and this document. The export paths are `/tmp/retrodisasm-interrupt-callbacks-20261029.bundle` and `/tmp/retrodisasm-interrupt-callbacks-20261029.tar.gz`, with adjacent checksum files. Create and verify these exports after each checkpoint commit. The preceding exports use the name `retrodisasm-bank-inputs-20261028`. Section 2 gives the restore procedure. The committed bundle replaces `current-worktree.patch` and `current-untracked/`; do not apply these older files over the bundle.
+
+Read section 5 for current validation, section 10 for the next steps, and sections 12-17 for the file lists. An earlier source identity is `table-boundary-20261028/commit-source-manifest.json`, with 470 input hashes. The native manifest differs only in the later source-confidence regression test; production code is equal. `dispatch-20261028/commit-source-manifest.json` identifies the stream-loop stage; its native manifest differs only in two tests. `initializer-20261028/production-source-manifest.json` identifies the record-input stage; `resume-20261028/fallback-commit-source-manifest.json` identifies the entry-order stage. Documentation is outside these source manifests.
 
 The objective is to improve static disassembly of NES ROMs that change PRG banks. Keep exact reassembly. Use execution samples to measure the result. A sample must not become a static-analysis hint unless the run is explicitly marked as hinted.
 
@@ -55,6 +57,7 @@ Keep the latest bundle and document with the fixed archive. The archive's `curre
 | Item | Recorded value |
 |---|---|
 | Go language version | `1.25.0` in `go.mod` |
+| Measured Go compiler | `go1.27.3`, recorded in `swords-active-20261029/corrected-native-build.txt` |
 | `nesgoemu` pin | `v0.0.0-20261027004052-fd5bc4174b48` |
 | `retrogolib` pin | `v0.0.0-20261019010930-ea8b2c344b4e` |
 | `golangci-lint` | `v2.15.0`, from the Makefile |
@@ -315,6 +318,26 @@ Keep these rejected approaches and diagnostic limits:
 
 The quality report still omits `mapper.Exploration.Limited`. A later measurement change should expose bounded-analysis status and test report compatibility. An absent field does not prove complete exploration. Preserve saved samples and frozen dependency identity when the report format changes. Source and report filenames retain historical names; a name such as `final` does not establish acceptance.
 
+### Interrupt callback checkpoint
+
+Source base: `8917abb`. Evidence is in `/tmp/retrodisasm-check/swords-active-20261029/`. The native diagnostic reproduces the saved 600-frame Swords sample exactly. The static diagnostic reproduces its complete baseline report. NMI calls `$E12F`, which jumps through `$0002/$0003`; callback `$E23A` calls `$C0E3`. The main loop writes that pointer from the ROM table at `$E191`. The old interrupt-pointer scan stops at NMI's branch and call, so interrupt roots do not receive the observed pointer.
+
+The implementation retains all pointer candidates found on short control-flow paths. Paths share the existing 16-instruction limit and a visited-work list. Calls supply their actual return bytes to the prefix stack and apply the existing RAM stack-write rule. Return continuations are not scanned. Mapper writes still require known values. Interrupt replay supplies only the observed pointer and uses fresh CPU registers and other RAM.
+
+`corrected-source-manifest.json` records 475 inputs. `corrected-gate.log` passes the full lint and race-test gate. Regression tests fail before the control-flow change and pass after it. They cover both branch directions, all eight branch opcodes, direct calls and jumps, RAM mirrors and page wrap, two dispatchers, return-byte bank selection, handler overwrites, loops, unsupported returns, and unknown bank writes. Review found that the first scanner omitted JSR's RAM stack effect. `stack-call-before.log` proves that it incorrectly retained a known byte in `$0100`. The corrected tests reject that byte and preserve zero-page and cartridge-RAM values; see `stack-call-fixed.log`.
+
+The Swords report decodes all 2,064 sampled starts, with zero missing starts, zero conflicts, and exact reassembly. It gains 41 starts over `8917abb`. Warnings rise from 113 to 143, all outside the sample. The Double Dragon report improves from 1,746 to 1,757 decoded starts without a loss or new conflict. Its warnings remain at 36. `corrected-pilot-cold-review.json` records the warning and unobserved-output changes. Swords adds 771 unobserved decoded physical starts and loses 36. These starts are not independent proof of correct code discovery.
+
+The corrected full run attempts 46 ROMs with two workers and unchanged fixed samples. It completes 44 ROMs and 62 reports. A separate Linus retry increases this to 45 exact ROMs and 63 reports. All 63 reports have no sampled regression against `8917abb` and gain the same 52 starts. Linus and both Kirby reports are completely equal to that checkpoint's reports. The three known regressions against `319b2b0` remain: Kirby 600 loses 3 CPU starts with 2 new conflicts; Arcade adds 1 conflict; Sports loses 84 starts with 5 new conflicts. See `final-corpus-head-comparison.jsonl`, `final-corpus-accepted-comparison.jsonl`, and `final-corpus-output-review.json`.
+
+Cosmic times out at 600.20 seconds. The two-worker Linus run times out at 900.29 seconds; its separate retry completes in 1,207.77 seconds. The retry uses one worker, the same binary and sample, and a 1,800-second deadline. GNU time records 1,265.23 user CPU seconds, 8.81 system CPU seconds, and 1,876,096 KiB peak RSS. The command, log, resource counts, and terminal result use the `linus-isolated` prefix. `linus-report-equivalence.json` records complete report equality with `8917abb`.
+
+Several other cases take approximately twice their earlier wall time. `contention-observation.json` and `isolated-contention-observation.json` record host CPU pressure. This does not establish a source regression or its cause. Earlier runs did not record matching CPU and memory counts. Treat these wall times as observations, not a controlled performance comparison. No other agent-started native, build, test, lint, or profile job ran during the separate Linus retry.
+
+`corrected-measurement-input-manifest.json` records the native binary, adapter, module file, and frozen emulator. `corrected-native-build.txt` records Go and dependency identity. The first candidate's `interrupt-corpus` results precede the stack-RAM correction. Keep its failure proof, but use `corrected-corpus` results for current acceptance.
+
+Next: diagnose the remaining quality regressions and analysis cost in section 10. Keep Cosmic's missing measurement explicit. Do not add an unmeasured input filter or increase exploration limits to hide a timeout.
+
 ## 6. Verified technical findings
 
 ### RAM and CPU values
@@ -370,7 +393,7 @@ One isolated run changed from 39.35 seconds to 13.20 seconds. Cumulative Go allo
 | Dizzy | The table-boundary stage decodes all 4,387 sampled starts with no conflict. The current fixed samples have no missing start. New gameplay samples can test later paths. |
 | Kirby 600 | Lost starts: `$07B452@$B452` (`AND #$18`), `$07B454@$B454` and `$07B455@$B455` (`LSR`). New conflicts: `$068C80@$AC80`, `$06CC81@$AC81`. |
 | The Incident | The completed queue stage recovers `RTS` at `$012097@$A097` and the branch at `$01208B@$A08B`. The older false owner at `$012096@$A096` decoded `A1 60` within the true `JMP $A13C` at `$012094`. Unobserved data regions remain uncertain, as section 5 records. |
-| Swords and Runes | The final pilot recovers the old drawing-path loss and removes conflict `$06004D@$804D`. It still misses 41 starts in bank 0, first at physical `$0040E3`, CPU `$C0E3`. Continue from the later reports in section 5. |
+| Swords and Runes | The interrupt-callback change recovers all 41 remaining starts, including physical `$0040E3`, CPU `$C0E3`. The saved sample has 2,064 decoded starts and no conflict. Unsampled code still needs review; see section 5. |
 | Ultimate Stuntman, `m071-11` | The `loop` candidate recovers all 136 older losses. This stage preserves the recovery. Its unsampled warnings increase, as section 5 records. |
 | Project Blue, `m111-5` | This stage recovers all 24 older losses. Its full report equals the `loop` report. Keep it as a control for limited-round discovery. |
 | Arcade | New conflict `$02E37B@$E37B` is the `$85` operand of the true `JMP $E385` at `$E37A`. |
@@ -453,7 +476,7 @@ Write a JSON list such as `[{"Before":"/absolute/baseline.json.gz","After":"/abs
 "$CHECK/compare" "$CHECK/pairs.json"
 ```
 
-For new changes, compare against the 63 `evidence-pilot` reports in `swords-20261028/` and the accepted `319b2b0` baseline. Keep the earlier `boundary-corpus`, `stream-corpus`, `record-corpus`, `2824580`, and `0b935e4` reports for feature comparisons. Use `59827e1` reports when investigating that checkpoint. A result can preserve the current HEAD but still retain its known regressions. Keep old reports immutable. If measurement rules change, regenerate both reports with the new rules and the same sample.
+For new changes, compare against the latest completed reports in `swords-active-20261029/`, the 63 preceding `evidence-pilot` reports in `swords-20261028/`, and the accepted `319b2b0` baseline. A timeout supplies no current report. Keep the earlier `boundary-corpus`, `stream-corpus`, `record-corpus`, `2824580`, and `0b935e4` reports for feature comparisons. Use `59827e1` reports when investigating that checkpoint. A result can preserve the current HEAD but still retain its known regressions. Keep old reports immutable. If measurement rules change, regenerate both reports with the new rules and the same sample.
 
 For new samples, the adapter command is `measure sample ROM SAMPLE FRAMES`. Keep the recorded frames, all opcode and operand locations, CPU views, and emulator source identity. New input scripts or frames can expose new code; they also change the sample and invalidate a direct comparison with the old one.
 
@@ -472,22 +495,32 @@ For new samples, the adapter command is `measure sample ROM SAMPLE FRAMES`. Keep
 
 Read and edit bounded file sections. Check each command result before dependent work. If a diagnostic result is truncated, read the missing part. In scripts, replace a function by its boundaries and review the resulting diff; broad text replacements previously changed the wrong block.
 
+Use the tool's original execution handle to check a running job. A process list from another tool call can use a different PID namespace and omit that job. A missing PID in that list does not prove termination. Do not start a duplicate run or signal an unrelated process. Record terminal status before starting dependent work.
+
 Report progress by acceptance conditions: reproduction, failing test, fix, focused checks, ROM pilots, full gate, corpus, and commit. Do not invent a phase percentage from elapsed time or source file count. Coverage percentage and work completion percentage are different measurements.
 
 ## 10. Next targets on the new PC
 
-0. **Entry-order, record-input, stream-loop, table-boundary, and CPU bank-input stages completed.** Each final run has 45 exact ROMs and 63 reports without a new sampled regression against its preceding checkpoint. Cosmic remains incomplete. All full gates pass. Section 5 records output review and limits. Start from the latest source; do not repeat a stage from the older transfer document.
+0. **Entry-order, record-input, stream-loop, table-boundary, CPU bank-input, and interrupt-callback checkpoints completed.** Each final run has 45 exact ROMs and 63 reports without a new sampled regression against its preceding checkpoint. Cosmic remains incomplete. All full gates pass. Section 5 records output review and limits. Start from the latest source; do not repeat a stage from the older transfer document.
 
 1. **Dizzy's fixed-sample recovery is complete.** The record-input, stream-loop, and table-boundary stages recover every missing start in both saved 600-frame samples. Later gameplay is unmeasured. Continue with target 2 and retain all these starts.
-2. **Preserve instruction owners and missing inputs.** The CPU bank-input stage passes all 63 completed comparisons against `f94c108`. Diagnose the 41 remaining Swords starts, Kirby, Arcade, and Sports individually. Keep Project Blue and Ultimate Stuntman as controls for the recovered losses. Use the exact conflict addresses and reports in section 7. Keep entry strength, decoded flow evidence, branch paths, and bank-helper effects separate. Do not assume all failures share one cause.
-3. **Reduce Cosmic and Linus analysis work through a measured algorithm change.** Linus now completes in 575.84 seconds, but repeated limited rounds remain costly. Preserve its sampled code and the GTROM gains. Rebuild the archived census against the checkpoint. Compare fixed-duration state counts and a complete native run. The 30-second profile alone cannot establish completion or whole-ROM speed.
+2. **Preserve instruction owners and missing inputs.** Swords now decodes all 2,064 starts in its saved sample. Diagnose Kirby, Arcade, and Sports individually. `swords-active-20261029/next-sports-diagnostic.json` classifies Sports' 84 older lost CPU starts: 80 are data and 4 are instruction operands. The first loss, physical `$03B86B` at CPU `$B86B`, is data. Keep Project Blue and Ultimate Stuntman as controls. Use the exact conflict addresses and reports in section 7. Keep entry strength, decoded flow evidence, branch paths, and bank-helper effects separate.
+3. **Reduce Cosmic and Linus analysis work through a measured algorithm change.** At `8917abb`, Linus completed in 575.84 seconds with one worker. The current two-worker run times out at 900 seconds. These are not controlled performance measurements. Start from the isolated retry result in section 5. Preserve sampled code and the GTROM gains. Rebuild the archived state-count diagnostic against the checkpoint. Compare fixed-duration state counts and a complete native run. A short profile cannot establish completion or whole-ROM speed. One unverified hypothesis is that a handler overwrites a discovered pointer before it uses the main-loop value. Measure such inputs before changing admission rules; a simple written-byte filter can lose read-before-write paths.
 4. **Run the complete acceptance corpus.** All 46 ROMs must reassemble exactly. All 64 strict comparisons must pass against the accepted baseline, with review of unsampled output changes. Run the full lint/test gate on the exact final source. Commit the finished phase when authorized.
 5. **Improve remaining mapper coverage.** Mapper 232 has the largest measured gap. GTROM callback/script initialization and low-coverage mapper 79 games also remain useful targets. Trace descriptor and script inputs before callback initializers; a prior alias-store-only experiment left all 116 observed initializer inputs unknown and changed no report.
 6. **Update the emulator pin separately when suitable.** Verify published mapper 232 support, sample behavior, dependency tests, and checksum effects. Do not make the historical baseline depend on a moving local checkout.
 
 Targets 1 and 2 share evidence rules. Target 3 can be investigated separately with the same source. Avoid combining several speculative mechanisms into one large unmeasured patch. A checkpoint commit is allowed when explicitly requested, but must identify remaining regressions as `59827e1` does.
 
+For target 3, add diagnostics in private overlays. Start at `Disasm.analyzeMappings` in `internal/disasm/banks.go` for round duration and new entries. Use `mappingExplorer.results` in `internal/arch/m6502/banking.go` for seen locations, RAM locations, contexts, and pending work. Record pointer candidates in `banking_interrupt_pointer.go`. Keep the work keys and execution order unchanged. Do not call analysis helpers only to collect a count if those helpers change caches. First compare these counts, then change one measured source of excess work.
+
 ## 11. Archive index and limits
+
+### Current supplement: `retrodisasm-interrupt-callbacks-20261029.tar.gz`
+
+Create this supplement after the current commit with `swords-active-20261029/export-stage-handoff.py`. Verify the source bundle first with that directory's `verify-stage-bundle.py`. The bundle must restore all 475 source inputs and this document in a new clone. `handoff.json` records the exact commit, manifests, gate log, and final corpus results. `files-sha256.json` verifies each included file.
+
+The supplement includes current corrected reports, fixed samples, the isolated Linus result when complete, preceding `8917abb` reports, comparison sources, case lists, diagnostic sources, and the fixed older archive. Evidence is under `evidence/check/`. It excludes ROMs, wiki files, compiled tools, obsolete source patches, and earlier intermediate compressed reports. `previous-handoff.tar.gz` supplies the frozen emulator and the accepted baseline. Old absolute paths in commands and manifests must be adapted before tools run on the new PC.
 
 ### Stage supplement: `retrodisasm-bank-inputs-20261028.tar.gz`
 
@@ -602,3 +635,15 @@ Keep the final reports, fixed samples, source manifest, and native helper source
 | `internal/disasm/banks.go`, `banks_limited_test.go` | Admit another limited round from new primary or interrupt evidence |
 
 The `banking_*`, architecture `parser.go`, and `rts_table.go` files are under `internal/arch/m6502/`. The disassembly tests are under `internal/disasm/`. This document is the stage handoff. The supplement keeps current reports and samples, manifests, comparisons, gate logs, helper sources, and diagnostic records. Older intermediate compressed reports and compiled prototypes are excluded. Keep the new source bundle and supplement with the fixed older archive until restore verification succeeds on the other PC.
+
+## 17. Files in the interrupt-callback checkpoint
+
+| File under `internal/arch/m6502/` | Role |
+|---|---|
+| `banking.go` | Cache all discovered pointer candidates for an interrupt entry and mapper state |
+| `banking_interrupt_pointer.go` | Follow bounded branches, calls, and direct jumps; retain the call stack and RAM effects; replay observed pointer values |
+| `banking_ram_interrupt.go` | Use the same pointer candidates after a copied RAM interrupt path |
+| `banking_interrupt_pointer_test.go` | Update cache and unsupported-prefix tests |
+| `banking_interrupt_control_flow_test.go` | Check branch paths, dispatcher calls, RAM regions, fresh interrupt inputs, return bytes, and stack-RAM invalidation |
+
+This document records the results and transfer procedure. The change keeps the shared 16-instruction prefix limit. It does not follow a callee's normal return continuation. It retains every distinct candidate found within that budget. Preserve these constraints unless a new failing test and measurements justify a change. Keep the corrected source manifest, gate log, reports, fixed samples, comparator, and diagnostic source until the next checkpoint is verified. Compiled tools can be rebuilt and are not required for transfer.

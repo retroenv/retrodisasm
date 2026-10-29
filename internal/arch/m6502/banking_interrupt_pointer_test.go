@@ -48,12 +48,15 @@ func TestInterruptPointerKeepsObservedTargetsSeparate(t *testing.T) {
 	assert.True(t, markedEntry(mem, ex, lowerBank(0x4000), 0x8010))
 }
 
-func TestInterruptPointerRejectsUncertainPrefixes(t *testing.T) {
+func TestInterruptPointerRejectsUnsupportedPrefixes(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		code []byte
 	}{
-		{name: "branch", code: []byte{0xd0, 0, 0x6c, 0x10, 3}},
+		{
+			name: "branch loop",
+			code: []byte{0xd0, 0xfe, 0x40},
+		},
 		{name: "call", code: []byte{0x20, 0, 0xe2, 0x6c, 0x10, 3}},
 		{name: "unknown bank", code: []byte{0x8d, 0, 0xa0, 0x6c, 0x10, 3}},
 		{name: "unknown store address", code: []byte{0x9d, 0, 0, 0x6c, 0x10, 3}},
@@ -69,8 +72,8 @@ func TestInterruptPointerRejectsUncertainPrefixes(t *testing.T) {
 			mem, err := mapper.New(&Arch6502{}, cart)
 			assert.NoError(t, err)
 			ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
-			assert.False(t, ex.interruptPointer(mem.PowerOn(), 0xe100).valid)
-			assert.False(t, ex.interruptPointer(mem.PowerOn(), 0xe100).valid)
+			assert.Empty(t, ex.interruptPointerCandidates(mem.PowerOn(), 0xe100))
+			assert.Empty(t, ex.interruptPointerCandidates(mem.PowerOn(), 0xe100))
 		})
 	}
 }
@@ -84,10 +87,10 @@ func TestInterruptPointerFollowsChangedCodeBank(t *testing.T) {
 	state, handled := mem.Write(mem.PowerOn(), 0xa000, 0)
 	assert.True(t, handled)
 	ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)
-	pointer := ex.interruptPointer(state, 0x8000)
-	assert.True(t, pointer.valid)
-	assert.Equal(t, uint16(0x310), pointer.address)
-	assert.Equal(t, pointer, ex.interruptPointer(state, 0x8000))
+	pointers := ex.interruptPointerCandidates(state, 0x8000)
+	assert.Len(t, pointers, 1)
+	assert.Equal(t, uint16(0x310), pointers[0].address)
+	assert.Equal(t, pointers, ex.interruptPointerCandidates(state, 0x8000))
 }
 
 func TestInterruptPointerRequestsSetterInputs(t *testing.T) {

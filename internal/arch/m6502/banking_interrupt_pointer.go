@@ -7,6 +7,14 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
+const interruptPointerInstructionLimit = 16
+
+type interruptPointerWork struct {
+	state     mapper.Snapshot
+	pc        uint16
+	registers registers
+}
+
 type interruptPointer struct {
 	address uint16
 	bytes   [2]uint16
@@ -35,10 +43,18 @@ func (ex *mappingExplorer) observeInterruptPointers(loc flowLocation, entry, wri
 // observeInterruptPointer records complete RAM pointers used by interrupt handlers.
 // Each pointer value must have been written on one known path.
 func (ex *mappingExplorer) observeInterruptPointer(loc flowLocation, entry, written uint16, ram ramConstants) bool {
-	pointer := ex.interruptPointer(loc.state, entry)
-	if !pointer.valid || !slices.Contains(pointer.bytes[:], written) {
-		return false
+	for _, pointer := range ex.interruptPointerCandidates(loc.state, entry) {
+		if slices.Contains(pointer.bytes[:], written) && ex.recordInterruptPointer(loc, entry, pointer, ram) {
+			return true
+		}
 	}
+
+	return false
+}
+
+func (ex *mappingExplorer) recordInterruptPointer(loc flowLocation, entry uint16, pointer interruptPointer,
+	ram ramConstants) bool {
+
 	if ex.requireRAMInterruptInputs(loc, pointer.bytes[:], ram) {
 		return true
 	}
@@ -55,49 +71,100 @@ func (ex *mappingExplorer) observeInterruptPointer(loc flowLocation, entry, writ
 	return false
 }
 
-func (ex *mappingExplorer) interruptPointer(state mapper.Snapshot, entry uint16) interruptPointer {
+func (ex *mappingExplorer) interruptPointerCandidates(state mapper.Snapshot, entry uint16) []interruptPointer {
 	key := callEntry{
 		state: state,
 		pc:    entry,
 	}
-	if pointer, checked := ex.interruptPointers[key]; checked {
-		return pointer
+	if pointers, checked := ex.interruptPointers[key]; checked {
+		return pointers
 	}
 	if ex.interruptPointers == nil {
-		ex.interruptPointers = make(map[callEntry]interruptPointer)
+		ex.interruptPointers = make(map[callEntry][]interruptPointer)
 	}
 
-	pointer := ex.findInterruptPointer(state, entry)
-	ex.interruptPointers[key] = pointer
+	pointers := ex.findInterruptPointers(state, entry)
+	ex.interruptPointers[key] = pointers
 
-	return pointer
+	return pointers
 }
 
-// findInterruptPointer checks a short handler prefix without branches or calls.
-// Literal mapper writes take effect before the pointer read.
-func (ex *mappingExplorer) findInterruptPointer(state mapper.Snapshot, pc uint16) interruptPointer {
-	var regs registers
-	for range 16 {
-		ins, ok := readFlowInstruction(ex.mem, state, pc)
-		if !ok || ins.op.Instruction.Unofficial || ins.op.Instruction.Name == cpu6502.KilName {
-			return interruptPointer{}
+// findInterruptPointers follows short handler paths until an indirect jump.
+// Calls can lead to a dispatcher. Return continuations are not scanned.
+// All paths share the instruction limit. Literal mapper writes take effect.
+func (ex *mappingExplorer) findInterruptPointers(state mapper.Snapshot, pc uint16) []interruptPointer {
+	pending := []interruptPointerWork{
+		{
+			state: state,
+			pc:    pc,
+		},
+	}
+	var seen []interruptPointerWork
+	var pointers []interruptPointer
+	for range interruptPointerInstructionLimit {
+		if len(pending) == 0 {
+			break
+		}
+		work := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if slices.Contains(seen, work) {
+			continue
+		}
+		seen = append(seen, work)
+		ins, valid := readFlowInstruction(ex.mem, work.state, work.pc)
+		if !valid || ins.op.Instruction.Unofficial || ins.op.Instruction.Name == cpu6502.KilName {
+			continue
 		}
 		if ins.op.Instruction.Name == cpu6502.JmpName && ins.op.Addressing == cpu6502.IndirectAddressing {
-			return ex.interruptRAMPointer(state, ins.operand)
+			pointer := ex.interruptRAMPointer(work.state, ins.operand)
+			if pointer.valid && !slices.Contains(pointers, pointer) {
+				pointers = append(pointers, pointer)
+			}
+
+			continue
 		}
-		if ins.endsLinearPrefix() {
-			return interruptPointer{}
-		}
-		after, valid := ex.interruptPrefixWrite(state, ins, regs)
-		if !valid {
-			return interruptPointer{}
-		}
-		regs = ins.apply(ex.mem, state, regs)
-		state = after
-		pc += uint16(ins.size)
+
+		pending = ex.appendInterruptPointerWork(pending, work, ins)
 	}
 
-	return interruptPointer{}
+	return pointers
+}
+
+func (ex *mappingExplorer) appendInterruptPointerWork(pending []interruptPointerWork, work interruptPointerWork,
+	ins flowInstruction) []interruptPointerWork {
+
+	next := work
+	next.pc += uint16(ins.size)
+	if ins.op.Addressing == cpu6502.RelativeAddressing {
+		branch := next
+		branch.pc = ins.branchTarget(next.pc)
+
+		return append(pending, branch, next)
+	}
+	if ins.op.Instruction.Name == cpu6502.JsrName {
+		// Apply the RAM stack write before the helper reads memory.
+		next.registers.ram = ins.applyRAM(ex.mem, work.state, work.registers)
+		address := next.pc - 1
+		next.registers.stack = next.registers.stack.push(fullyKnown(byte(address >> 8))).push(fullyKnown(byte(address)))
+		next.pc = ins.operand
+
+		return append(pending, next)
+	}
+	if ins.op.Instruction.Name == cpu6502.JmpName && ins.op.Addressing == cpu6502.AbsoluteAddressing {
+		next.pc = ins.operand
+		return append(pending, next)
+	}
+	if ins.endsLinearPrefix() {
+		return pending
+	}
+	after, valid := ex.interruptPrefixWrite(work.state, ins, work.registers)
+	if !valid {
+		return pending
+	}
+	next.registers = ins.apply(ex.mem, work.state, work.registers)
+	next.state = after
+
+	return append(pending, next)
 }
 
 func (ex *mappingExplorer) interruptPrefixWrite(state mapper.Snapshot, ins flowInstruction,

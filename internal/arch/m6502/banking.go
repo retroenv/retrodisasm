@@ -290,7 +290,7 @@ type mappingExplorer struct {
 
 	ramInterrupts      []ramInterruptTarget
 	ramPrograms        []mapper.RAMInterruptProgram
-	interruptPointers  map[callEntry]interruptPointer
+	interruptPointers  map[callEntry][]interruptPointer
 	indirectInterrupts []indirectInterruptTarget
 	interruptPaths     map[indirectInterruptTarget]branchPath
 }
