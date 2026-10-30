@@ -1727,7 +1727,7 @@ The guard that turns code which starts with JSR or JMP into unreadable I/O into 
 
 ## 9. Progress record
 
-No stage has merged. Fill in each part when its stage merges. The review refactor of 2026-10-27 is recorded first, because it changes the fixed source.
+Stage S1 merged to local `main` on 2026-10-29 (not pushed). No other stage has merged. Fill in each part when its stage merges. The review refactor of 2026-10-27 is recorded first, because it changes the fixed source.
 
 ### Review refactor on the source branch (2026-10-27)
 
@@ -1765,11 +1765,11 @@ No stage has merged. Fill in each part when its stage merges. The review refacto
 
 ### Part 3: Stop tracing at KIL opcodes
 
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
+- Status: merged (stage S1), local `main` only, not pushed
+- Target commit: `3585045` ("m6502: stop code tracing at kil opcodes") on `main` at `8e3efb7`. `main` moved by one Makefile commit since the plan base `7551dcd`; later stages build on `3585045`.
+- Included files: `internal/arch/m6502/m6502.go` (the KIL condition of 8d82c00), `internal/disasm/halt_test.go` (final text of `099b6a9`). The test calls `testProgram` with ca65 NES options, because `newNESTestProgram` of the refactor is not on `main`.
+- Checks that ran (isolated worktree of `main`, `GOWORK=off GOPROXY=off`, memory cap 4G): `TestDisasmStopsAtKIL` fails without the fix and passes with it. `make lint`: 0 issues. `make test`: all packages pass with `-race`. `git diff --cached --check` printed nothing.
+- Results: passed. No stage measurement (the plan starts it at S2).
 
 ### Part 4: Mapper register-state model
 
