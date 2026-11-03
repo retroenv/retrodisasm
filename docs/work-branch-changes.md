@@ -117,9 +117,9 @@ Project gates (from the `Makefile`):
 
 | Gate | Command |
 |------|---------|
-| Build | `make build-all` (`go build ./...`) |
+| Build | `make build` (`CGO_ENABLED=0 go build ./...`) |
 | Tests | `make test` (`go install -buildvcs=false .`, then `go test -timeout 180s -race ./...`) |
-| Lint | `make lint` (`golangci-lint run`, then `retrogolint`) |
+| Lint | `make lint` (`CGO_ENABLED=0 golangci-lint run`, then `retrogolint`) |
 
 Cap the memory of test runs and ROM runs. Example: `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 env GOMAXPROCS=4 GOMEMLIMIT=3GiB make test`.
 
@@ -905,7 +905,7 @@ Commit `6e7f614` committed these three edits. They are in the source now.
 ```sh
 git diff --check
 git diff <fixed-source> <target-after-S19> --stat   # expect only the documentation fixes
-make build-all test lint
+make build test lint
 ```
 
 **Exit condition.** The final tree equals the fixed source commit except for the listed documentation fixes and the held work of S19. The planning documents are removed.
