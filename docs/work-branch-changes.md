@@ -1727,7 +1727,7 @@ The guard that turns code which starts with JSR or JMP into unreadable I/O into 
 
 ## 9. Progress record
 
-Stage S1 merged to local `main` on 2026-10-29 (not pushed). No other stage has merged. Fill in each part when its stage merges. The review refactor of 2026-10-27 is recorded first, because it changes the fixed source.
+Stage S1 is on `main` as `f793210`. Stage S2 merged to local `main` on 2026-11-02 as `62e2028` (not pushed). No other stage has merged. Fill in each part when its stage merges. The review refactor of 2026-10-27 is recorded first, because it changes the fixed source.
 
 ### Review refactor on the source branch (2026-10-27)
 
@@ -1749,24 +1749,25 @@ Stage S1 merged to local `main` on 2026-10-29 (not pushed). No other stage has m
 
 ### Part 1: Quality measurement library
 
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
+- Status: merged (stage S2), local `main` only, not pushed
+- Target commit: `62e2028` ("pipeline: add quality report options") on `main` at `f793210`.
+- Included files: all files of `internal/quality` at `099b6a9`, without changes. `internal/mapper/instruction_location.go` and its test, without changes. `internal/mapper/expansion.go` with the constants that this part needs (see "Later stages" in Part 20).
+- Checks that ran: see Part 20.
+- Results: passed. See Part 20.
 
 ### Part 2: Emulation recorder and nesgoemu dependency
 
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
+- Status: merged (stage S2), local `main` only, not pushed
+- Target commit: `62e2028` ("pipeline: add quality report options") on `main` at `f793210`.
+- Included files: `go.mod`, `go.sum`, `internal/emulation/emulation.go`, `internal/emulation/emulation_test.go`, and `internal/emulation/operand_views_test.go`, all without changes from `099b6a9`.
+- Not included: `internal/emulation/camerica_test.go` and `internal/emulation/nina003_test.go` (Part 27), `internal/emulation/gtrom_test.go` (Part 38).
+- Checks that ran: `go mod tidy` made no change. `go.mod` and `go.sum` are equal to `099b6a9`. They have no `replace` line. See Part 20 for the other checks.
+- Results: passed. See Part 20.
 
 ### Part 3: Stop tracing at KIL opcodes
 
 - Status: merged (stage S1), local `main` only, not pushed
-- Target commit: `3585045` ("m6502: stop code tracing at kil opcodes") on `main` at `8e3efb7`. `main` moved by one Makefile commit since the plan base `7551dcd`; later stages build on `3585045`.
+- Target commit: `f793210` ("m6502: stop code tracing at kil opcodes") on `main` at `8e3efb7`. `main` moved by one Makefile commit since the plan base `7551dcd`. This record first named `3585045`. That commit is not on `main`. `f793210` has the same parent and adds three lines to `internal/disasm/halt_test.go`.
 - Included files: `internal/arch/m6502/m6502.go` (the KIL condition of 8d82c00), `internal/disasm/halt_test.go` (final text of `099b6a9`). The test calls `testProgram` with ca65 NES options, because `newNESTestProgram` of the refactor is not on `main`.
 - Checks that ran (isolated worktree of `main`, `GOWORK=off GOPROXY=off`, memory cap 4G): `TestDisasmStopsAtKIL` fails without the fix and passes with it. `make lint`: 0 issues. `make test`: all packages pass with `-race`. `git diff --cached --check` printed nothing.
 - Results: passed. No stage measurement (the plan starts it at S2).
@@ -1901,11 +1902,44 @@ Stage S1 merged to local `main` on 2026-10-29 (not pushed). No other stage has m
 
 ### Part 20: The `-quality` and `-quality-frames` options
 
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
+- Status: merged (stage S2), local `main` only, not pushed
+- Target commit: `62e2028` ("pipeline: add quality report options") on `main` at `f793210`. The commit has 41 files, 4995 insertions, and 8 deletions.
+- Source: `099b6a9`. The commits `099b6a9..bc9f099` change no file of this stage.
+- Included files: `internal/pipeline/pipeline.go` and `internal/pipeline/quality.go` without changes. These files differ from `099b6a9` by design:
+  - `internal/options/options.go`: no `Emulate` flag and no `EmulateFrames` field.
+  - `internal/pipeline/quality_test.go`: no `hinted` subtest and no `TestProtectedOperandBranchRoundTrip`.
+  - `internal/disasm/executed.go`: the 25-line shim that this plan specifies.
+  - `internal/mapper/expansion.go`: also has the GTROM and NINA-003 control port constants. The plan named only the GTROM constants, but `HasExpansionRegister` also reads the NINA-003 constants.
+  - `docs/options.md`: no `-emulate` section, no references to `-emulate`, and no paragraph about executed-opcode priority (Part 26, stage S12).
+- Later stages:
+  - Stage S4 must move the constants of `expansion.go` to `nina003.go` and `gtrom.go`.
+  - Stage S12 must replace the shim, and restore the items of the list above: the `Emulate` lines, the two tests, and the `docs/options.md` text. It must also add the `EmulateFrames` line of `internal/cli/cli.go`.
+- Checks that ran (isolated worktree of `main`, `GOWORK=off GOPROXY=off`, memory cap 4G):
+  - The focused checks of Parts 1, 2, and 20, and `TestInstructionLocationOrder`.
+  - `make build`. `make test`: all packages pass with `-race`. `make lint`: `golangci-lint run` reported 0 issues; `retrogolint` printed nothing.
+  - `-binary -quality-frames 1` returns the error "execution quality sampling requires a NES cartridge" and exit status 1.
+  - `git diff --cached --check` printed nothing. A build of the staged tree is byte-identical to the measured binary.
+- Stage measurement: one ROM at a time, memory cap 3G, `GOMAXPROCS=4`, `-quality-frames 300`, with `-verify`. S2 adds an option and does not change the analysis, so the check compares the output with `main` at `f793210`.
+- Results: passed. On all 14 ROMs, the output of the candidate is byte-identical to `main`, without and with `-quality-frames`. All 14 ROMs reassemble. The maximum RSS without `-quality-frames` changed by less than 13%. The table is the coverage baseline for later stages. The checksum is the first 12 digits of the SHA-1 of the complete `.nes` file, not of the PRG data.
+
+| ROM | Mapper | SHA-1 | Sampled coverage | Time with sample (s) | Maximum RSS with sample (KiB) |
+|-----|--------|-------|------------------|----------------------|-------------------------------|
+| 10-Yard Fight | NROM | `6416170dd2b2` | 100.00% | 4.47 | 49444 |
+| 1942 | NROM | `1fc8410c2714` | 35.16% | 3.45 | 48800 |
+| 720 Degrees | MMC1 | `6a7533cd7491` | 85.82% | 3.84 | 85692 |
+| Abadox | MMC1 | `e20d3f4fefa0` | 37.75% | 3.61 | 80456 |
+| Addams Family (Pugsley's) | MMC1 | `4fc0d34e3914` | 76.84% | 3.28 | 94784 |
+| 1943 | UNROM | `443d235fbdd0` | 97.98% | 4.06 | 87464 |
+| 3-D WorldRunner | UNROM | `75b6cc94a952` | 45.94% | 3.58 | 79772 |
+| L'Abbaye des Morts | UNROM | `9f5f5232f611` | 97.20% | 4.11 | 83884 |
+| 8 Eyes | MMC3 | `fddc581f9837` | 72.47% | 4.81 | 96052 |
+| Adventure Island 3 | MMC3 | `9f8d51762125` | 43.28% | 4.67 | 95980 |
+| Adventure Island II | MMC3 | `f53fd2b03cfc` | 41.74% | 5.17 | 94468 |
+| Aladdin | AxROM | `3c15a0e5d3d6` | 87.56% | 3.33 | 124940 |
+| Arch Rivals | AxROM | `5b530e973604` | 58.30% | 3.16 | 80332 |
+| Battletoads-Double Dragon | AxROM | `61832d0f955c` | 31.93% | 4.22 | 119948 |
+
+Six `main` values are higher than in the S5 probe table of section 1: 720 Degrees (85.7%), Addams Family (74.2%), L'Abbaye des Morts (93.3%), 8 Eyes (67.4%), Adventure Island 3 (42.1%), and Adventure Island II (38.9%). The probe used an older `main`. The cause of the differences was not examined. Compare later stages with this table, and not with the probe table.
 
 ### Part 21: Documentation and final audit
 
@@ -1949,11 +1983,11 @@ Stage S1 merged to local `main` on 2026-10-29 (not pushed). No other stage has m
 
 ### Part 26: Execution evidence at CPU addresses and quality report extensions
 
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
+- Status: partly merged. The quality files, `internal/mapper/instruction_location.go`, and the operand views of `internal/emulation` merged in stage S2 (`62e2028`, local `main` only, not pushed). The other hunks are planned for stage S12.
+- Target commit: `62e2028` for the merged files.
+- Included files: see Parts 1 and 2.
+- Checks that ran: see Part 20.
+- Results: passed for the merged files. See Part 20.
 
 ### Part 27: Emulator hints for mappers 71 and 79
 
@@ -2069,11 +2103,11 @@ Stage S1 merged to local `main` on 2026-10-29 (not pushed). No other stage has m
 
 ### Part 41: Bank output origin by instruction quality
 
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
+- Status: partly merged. The quality files merged in stage S2 (`62e2028`, local `main` only, not pushed). `AnalyzeBank`, `CleanInstructionScore`, and `PreservesDecodedBank` have no caller outside the tests on `main` until stage S6. The other hunks are planned for stage S6.
+- Target commit: `62e2028` for the merged files.
+- Included files: see Part 1.
+- Checks that ran: see Part 20.
+- Results: passed for the merged files. See Part 20.
 
 ### Part 42: Checkpoint 59827e1
 
