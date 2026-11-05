@@ -275,6 +275,11 @@ possible banks. Each bank must keep the same physical dispatcher instructions.
 These target paths stay speculative. If the path makes no mapper write,
 a return keeps the caller's bank value.
 Adjacent table bytes can form interleaved words when the index is word-aligned.
+A known low index bit must select even offsets. A program can also keep the
+index in RAM, so that the low bit is unknown. Then the word at the first odd
+offset must be invalid, and only the even offsets can hold the table. An
+index step of one between the two loads also selects one word. An increment
+needs an even index, and a decrement needs an odd index.
 This scan stops at an invalid word or target code, and has at most 128 entries.
 These new table inferences require a dispatcher reached without code-bank guesses.
 

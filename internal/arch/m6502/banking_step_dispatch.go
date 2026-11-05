@@ -57,18 +57,30 @@ func loadIndexesY(load byte) bool {
 	return cpu6502.Opcodes[load].Addressing == cpu6502.AbsoluteYAddressing
 }
 
+// steppedTableIndex returns the table offset of the word that a stepped
+// dispatcher reads. An increment needs an even index and a decrement needs an
+// odd index. A known index with the other low bit gives a known odd offset.
+// An unknown low bit stays unknown.
 func steppedTableIndex(index knownByte, step int8) knownByte {
 	parity := byte(0)
 	if step < 0 {
 		parity = 1
 	}
 
-	if index.mask&1 == 0 || index.value&1 != parity {
-		return knownByte{}
+	if index.mask&1 != 0 && index.value&1 != parity {
+		return knownByte{
+			value: 1,
+			mask:  1,
+		}
 	}
 	index.value &^= 1
 
 	return index
+}
+
+// wordAligned reports whether a table offset is known to be even.
+func wordAligned(index knownByte) bool {
+	return index.mask&1 != 0 && index.value&1 == 0
 }
 
 // steppedPointerTableSources uses the even index of each word. The two loads

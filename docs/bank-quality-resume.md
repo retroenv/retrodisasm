@@ -188,6 +188,12 @@ Double Dare adds one `code-as-data` warning outside the sample, at ROM `$00081C`
 
 The gate `GOWORK=off make lint test` passes on the exact source of this stage.
 
+### Completed stage: interleaved index alignment
+
+An interleaved dispatcher needs an index that selects complete words. Before this stage, the explorer required a known low bit of the index. A program can keep the index in RAM, so that the low bit is unknown. Now the explorer also accepts an unknown low bit when the word at the first odd offset is invalid. Then only the even offsets can hold the table. The same rule applies to stepped dispatchers, where one index step is between the two loads. A known index with the wrong parity for the step gives an odd table offset. The parser also requires a known even offset for a stepped table.
+
+The comparison with the register-argument stage uses the same samples. It has 42 reports and no regression. Only Deathbots changes: it adds 303 sampled starts and 198 starts outside the sample. The total increases to 124,644 / 128,290 sampled starts, with 17 conflicts. The gate passes on the exact source of this stage.
+
 ### Last complete corpus: `319b2b0`
 
 The run covered 46 ROMs and 64 reports. All 46 ROMs reassembled exactly. All 64 reports were completely equal to the preceding `61f6214` reports. The status table selects the largest recorded sample for each PRG checksum: 143,106 of 168,658 sampled physical starts decoded, with 47 conflicts. These are sampled coverage counts, not the percentage of project work completed.
@@ -577,7 +583,7 @@ Report progress by acceptance conditions: reproduction, failing test, fix, focus
 
 Current queue on 2026-11-05, measured against the fresh baseline in section 5:
 
-1. **Unknown index parity in interleaved dispatchers.** Deathbots dispatches through `$938F` and `$AAD5` with an index from RAM. The low bit of the index is unknown. The explorer stops there, and the `$93C8-$9553` and `$AAE6` code stays missing.
+1. **Unknown index parity in interleaved dispatchers.** Completed; see "Completed stage: interleaved index alignment" in section 5. Deathbots dispatches through `$938F` and `$AAD5` with an index from RAM. The low bit of the index is unknown.
 2. **Word tables that a caller loads for a jump helper.** Deathbots loads a high-byte-first table at `$AB61` with `iny` between the two loads, pushes A, and calls `$AB85`, which only executes `jmp ($FA)`. The index scan stops at the conditional branches before the loads. Most of the remaining Deathbots code is reached from these targets.
 3. **Interrupt vectors that point to a JMP instruction in RAM.** Trolls on Treasure Island and Dudes with Attitude store `$4C` at `$07FD` at reset and store the target word later in another function. The explorer does not record this RAM program in these games. About 60 test ROMs use an interrupt vector in RAM with a stored JMP opcode.
 4. **Later targets.** Trolls calls an inline switch helper at `$EC00`: a 16-bit count, then 4-byte records of value and target, then a default target. Deathbots has a two-level dispatch at `$AA7D` that reads the second word through `($FA),Y`. Also examine Stunt Kids, Micro Machines, Krazy Kreatures, and Anguna. Cosmic needs less analysis work. Mapper 232 needs an emulator pin with mapper 232 support before its samples can be made again.

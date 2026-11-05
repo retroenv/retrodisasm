@@ -31,7 +31,7 @@ func (ar *Arch6502) followSteppedJumpTable(end uint16, jump *offset.DisasmOffset
 	}
 	index := ar.callbackTableIndex(addresses[0], code[0], context[0].Context)
 	index = steppedTableIndex(index, step)
-	if index.mask&1 == 0 {
+	if !wordAligned(index) {
 		return false
 	}
 	ar.followInterleavedTableEntries(low, high, index)

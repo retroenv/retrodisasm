@@ -11,7 +11,7 @@ import (
 func (ex *mappingExplorer) followInterleavedDispatch(loc, next flowLocation, regs registers, jump flowInstruction,
 	table splitDispatch, index knownByte) {
 
-	if index.mask&1 == 0 || index.value&1 != 0 {
+	if !ex.interleavedIndexAligned(loc, table, index) {
 		return
 	}
 	loc.speculative = true
@@ -23,6 +23,25 @@ func (ex *mappingExplorer) followInterleavedDispatch(loc, next flowLocation, reg
 		values := table.registers(regs, offset, entry)
 		ex.followJumpTarget(loc, next, values, jump, entry.target)
 	}
+}
+
+// interleavedIndexAligned reports whether the index selects words at even
+// offsets. A known index must be even. A program can also keep the index in
+// RAM without a known low bit. Then the words at odd offsets must start with
+// an invalid word, so that only the even offsets can hold the table.
+func (ex *mappingExplorer) interleavedIndexAligned(loc flowLocation, table splitDispatch, index knownByte) bool {
+	if index.mask&1 != 0 {
+		return index.value&1 == 0
+	}
+
+	odd := table
+	odd.table.low++
+	odd.table.high++
+	for range ex.interleavedDispatchEntries(loc, odd) {
+		return false
+	}
+
+	return true
 }
 
 func (ex *mappingExplorer) interleavedDispatchEntries(loc flowLocation,

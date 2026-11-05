@@ -94,32 +94,59 @@ func TestSteppedDispatchJoinsEntryIndexes(t *testing.T) {
 	ex.seen[loc] = registers{
 		x: fullyKnown(7),
 	}
-	assert.Equal(t, knownByte{}, ex.splitDispatchIndex(loc, table, registers{}))
+	// The joined index 2 or 7 keeps bit 1 and the high bits, but not bit 0.
+	assert.Equal(t, knownByte{
+		value: 2,
+		mask:  0xfa,
+	}, ex.splitDispatchIndex(loc, table, registers{}))
 }
 
+func TestSteppedTableIndexParity(t *testing.T) {
+	oddOffset := knownByte{
+		value: 1,
+		mask:  1,
+	}
+	unknownLowBit := knownByte{
+		value: 4,
+		mask:  0xfe,
+	}
+	for _, test := range []struct {
+		index knownByte
+		step  int8
+		want  knownByte
+	}{
+		{index: fullyKnown(6), step: 1, want: fullyKnown(6)},
+		{index: fullyKnown(7), step: -1, want: fullyKnown(6)},
+		{index: fullyKnown(7), step: 1, want: oddOffset},
+		{index: fullyKnown(6), step: -1, want: oddOffset},
+		{index: unknownLowBit, step: -1, want: unknownLowBit},
+		{index: knownByte{}, step: 1, want: knownByte{}},
+	} {
+		assert.Equal(t, test.want, steppedTableIndex(test.index, test.step), "%v %d", test.index, test.step)
+	}
+}
+
+// TestSteppedDispatchRequiresIndexParity checks a known index that selects
+// words at odd offsets. TestSteppedDispatchUsesOnlyValidAlignment checks an
+// unknown index.
 func TestSteppedDispatchRequiresIndexParity(t *testing.T) {
 	for _, step := range []byte{0xe8, 0xca} {
-		for _, wrongParity := range []bool{false, true} {
-			test := stepDispatchTest{
-				load:     0xbd,
-				store:    0x85,
-				transfer: 0xaa,
-				step:     step,
-			}
-			cart := stepDispatchCartridge(test)
-			reset := []byte{0xad, 0x16, 0x40}
-			if wrongParity {
-				reset = append(reset, 0x0a)
-				if step == 0xe8 {
-					reset = append(reset, 0x09, 1)
-				}
-			}
-			reset = append(reset, 0xaa, 0x20, 0, 0xe1, 0x60)
-			copy(cart.PRG[0xe000:], reset)
-			mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-			assert.False(t, markedEntry(mem, ex, anyStepDispatchMapping, 0xe300))
-			assert.False(t, markedEntry(mem, ex, anyStepDispatchMapping, 0xe320))
+		test := stepDispatchTest{
+			load:     0xbd,
+			store:    0x85,
+			transfer: 0xaa,
+			step:     step,
 		}
+		cart := stepDispatchCartridge(test)
+		reset := []byte{0xad, 0x16, 0x40, 0x0a}
+		if step == 0xe8 {
+			reset = append(reset, 0x09, 1)
+		}
+		reset = append(reset, 0xaa, 0x20, 0, 0xe1, 0x60)
+		copy(cart.PRG[0xe000:], reset)
+		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+		assert.False(t, markedEntry(mem, ex, anyStepDispatchMapping, 0xe300))
+		assert.False(t, markedEntry(mem, ex, anyStepDispatchMapping, 0xe320))
 	}
 }
 
