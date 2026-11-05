@@ -41,10 +41,13 @@ func (ar *Arch6502) callbackTablePointer(first, second uint16) (callbackPointer,
 
 // callbackTableIndex uses decoded straight-line preparation to bound an index.
 // A branch destination can bypass earlier instructions and ends the scan.
+// A conditional branch does not change the registers when it continues at
+// the next instruction, so the scan continues before it.
 func (ar *Arch6502) callbackTableIndex(address uint16, opcode byte, context uint16) knownByte {
 	prefix, _ := ar.previousInstructions(address, ar.backwardScanLimit(address, context),
 		func(end uint16, info *offset.DisasmOffset) bool {
-			return !ar.dis.IsBranchDestination(end) && info.Context == context && localTableSource(info)
+			return !ar.dis.IsBranchDestination(end) && info.Context == context &&
+				(localTableSource(info) || conditionalBranch(info))
 		})
 
 	regs := registers{}

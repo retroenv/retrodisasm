@@ -8,6 +8,7 @@ import (
 
 // followCallerSplitTable follows a split table supplied to a linear helper.
 // The helper ends with an indirect jump and keeps the JSR return address.
+// The caller can also load the two pointer bytes from a table of words.
 func (ar *Arch6502) followCallerSplitTable(address, destination uint16, call *offset.DisasmOffset) {
 	mem, ok := ar.mapper.(*mapper.Mapper)
 	if !ok {
@@ -21,6 +22,26 @@ func (ar *Arch6502) followCallerSplitTable(address, destination uint16, call *of
 	if !ok {
 		return
 	}
+	ar.applyCallerContext(&trace, address, call)
+	for _, ins := range helper.code {
+		if !trace.apply(ins) {
+			return
+		}
+	}
+
+	table, ok := trace.table()
+	if ok && min(table.low, table.high) >= ar.codeBaseAddress {
+		ar.followSplitTableEntries(table)
+		return
+	}
+	if words, ok := trace.wordTable(); ok {
+		ar.followCallerWordTable(words)
+	}
+}
+
+// applyCallerContext applies the caller instructions before the call. A gap
+// in the instructions or an unsupported instruction discards earlier sources.
+func (ar *Arch6502) applyCallerContext(trace *splitCallerState, address uint16, call *offset.DisasmOffset) {
 	context, addresses := ar.jumpEngine.JumpContextInfo(address, call)
 	end := uint16(0)
 	for i, info := range context {
@@ -28,8 +49,9 @@ func (ar *Arch6502) followCallerSplitTable(address, destination uint16, call *of
 			trace.reset()
 		}
 
+		trace.pc = addresses[i]
 		ins, decoded := decodeTableInstruction(info.Data)
-		if info.Opcode == nil || !decoded || !trace.apply(ins) {
+		if info.Opcode == nil || !decoded || !trace.applyCaller(ins) {
 			trace.reset()
 		}
 
@@ -40,15 +62,20 @@ func (ar *Arch6502) followCallerSplitTable(address, destination uint16, call *of
 		trace.reset()
 	}
 
-	for _, ins := range helper.code {
-		if !trace.apply(ins) {
-			return
-		}
-	}
+	trace.pc = 0
+}
 
-	table, ok := trace.table()
-	if ok && min(table.low, table.high) >= ar.codeBaseAddress {
-		ar.followSplitTableEntries(table)
+// followCallerWordTable follows a table of words that a caller loads. The
+// index at the first load must select complete words.
+func (ar *Arch6502) followCallerWordTable(table callerWordTable) {
+	info := ar.mapper.OffsetInfo(table.first)
+	if info == nil || len(info.Data) == 0 || min(table.low, table.high) < ar.codeBaseAddress {
+		return
+	}
+	index := ar.callbackTableIndex(table.first, info.Data[0], info.Context)
+	index = steppedTableIndex(index, table.step)
+	if wordAligned(index) {
+		ar.followInterleavedTableEntries(table.low, table.high, index)
 	}
 }
 

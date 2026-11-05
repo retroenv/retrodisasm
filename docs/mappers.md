@@ -290,6 +290,13 @@ the call. It checks that the index has the same value for both table loads.
 A branch or an unknown operation discards earlier caller sources. Helpers
 cannot branch or write the stack or mapper registers.
 CPU RAM mirrors and the indirect-jump page wrap are included.
+The caller can also load the two pointer bytes from one table of words. The
+two loads must be in the caller and use the same index value. They can read
+adjacent bytes in either order. An index step of one between the two loads
+can also select the second byte from the same base address. The index scan
+before the first load must give complete words, as for interleaved tables.
+A push in the caller does not discard the sources, because the pointer is
+not in the stack page.
 
 An RTS dispatcher can load a high byte, push it, load a low byte, push it,
 and execute `RTS`. Both loads must use the same X or Y index. The analysis
@@ -341,7 +348,9 @@ another code context reaches.
 
 Two adjacent indexed load/store pairs can supply a callback from a ROM
 table. Both loads must use the same index. The analysis checks decoded
-index preparation before the first load. Separate byte arrays use the
+index preparation before the first load. A conditional branch in this
+preparation does not end the scan, because the code after the branch keeps
+the register values. A branch destination ends the scan. Separate byte arrays use the
 distance between the arrays as a bound. Interleaved words require a known
 index or a known low index bit. An invalid target ends a table scan. A
 known index reads its entry directly. An indirect use must refer to the

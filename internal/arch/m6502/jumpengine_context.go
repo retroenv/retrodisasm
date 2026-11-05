@@ -103,3 +103,12 @@ func localTableSource(info *offset.DisasmOffset) bool {
 
 	return !terminal
 }
+
+// conditionalBranch reports whether the instruction is a branch that can
+// continue at the next instruction.
+func conditionalBranch(info *offset.DisasmOffset) bool {
+	ins := info.Opcode.Instruction()
+
+	return !ins.IsNil() && !ins.Unofficial() && ins.Name() != cpu6502.BraName &&
+		info.Opcode.Addressing() == int(cpu6502.RelativeAddressing)
+}

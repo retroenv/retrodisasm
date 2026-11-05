@@ -194,6 +194,14 @@ An interleaved dispatcher needs an index that selects complete words. Before thi
 
 The comparison with the register-argument stage uses the same samples. It has 42 reports and no regression. Only Deathbots changes: it adds 303 sampled starts and 198 starts outside the sample. The total increases to 124,644 / 128,290 sampled starts, with 17 conflicts. The gate passes on the exact source of this stage.
 
+### Completed stage: caller word tables
+
+A caller can load the two pointer bytes of a jump helper from one table of words. Before this stage, the caller analysis accepted only separate byte arrays. Now it also accepts two loads of adjacent bytes with the same index value, in either order. An index step of one between the loads can also select the second byte from the same base address. The index scan of callback tables also continues before a conditional branch, because the code after the branch keeps the register values. A branch destination still ends the scan.
+
+The comparison with the interleaved-alignment stage has 42 reports and no regression. Deathbots adds 830 sampled starts and 455 starts outside the sample. Battletoads-Double Dragon adds 1,375 starts outside the sample in 48 regions of bank 0, and the new code is plausible. It loses two starts at bank 0 `$FF71-$FF76`: the bytes there are `jsr $FF6E` inside the `$FF6E` bank switch helper. In bank 0, this call never returns, so a correct program does not execute these bytes. The total increases to 125,474 / 128,290 sampled starts, with 17 conflicts. The gate passes on the exact source of this stage.
+
+Battletoads-Double Dragon also adds one false code start at bank 2 `$F664` in a data table, with one `unofficial` warning. The new paths reach `$F664` in more mapper states than the widening limit. The explorer then joins the states and guesses the bank again, and the plausibility probe accepts bank 2. The probe follows `bmi $F670` into real code, and that path uses the complete budget of 64 instructions. The probe does not check the bytes after the branch, which include the unofficial opcode `$04` at `$F669`. Queue item 5 records this problem.
+
 ### Last complete corpus: `319b2b0`
 
 The run covered 46 ROMs and 64 reports. All 46 ROMs reassembled exactly. All 64 reports were completely equal to the preceding `61f6214` reports. The status table selects the largest recorded sample for each PRG checksum: 143,106 of 168,658 sampled physical starts decoded, with 47 conflicts. These are sampled coverage counts, not the percentage of project work completed.
@@ -584,9 +592,10 @@ Report progress by acceptance conditions: reproduction, failing test, fix, focus
 Current queue on 2026-11-05, measured against the fresh baseline in section 5:
 
 1. **Unknown index parity in interleaved dispatchers.** Completed; see "Completed stage: interleaved index alignment" in section 5. Deathbots dispatches through `$938F` and `$AAD5` with an index from RAM. The low bit of the index is unknown.
-2. **Word tables that a caller loads for a jump helper.** Deathbots loads a high-byte-first table at `$AB61` with `iny` between the two loads, pushes A, and calls `$AB85`, which only executes `jmp ($FA)`. The index scan stops at the conditional branches before the loads. Most of the remaining Deathbots code is reached from these targets.
+2. **Word tables that a caller loads for a jump helper.** Completed; see "Completed stage: caller word tables" in section 5. Deathbots loads a high-byte-first table at `$AB61` with `iny` between the two loads, pushes A, and calls `$AB85`, which only executes `jmp ($FA)`.
 3. **Interrupt vectors that point to a JMP instruction in RAM.** Trolls on Treasure Island and Dudes with Attitude store `$4C` at `$07FD` at reset and store the target word later in another function. The explorer does not record this RAM program in these games. About 60 test ROMs use an interrupt vector in RAM with a stored JMP opcode.
 4. **Later targets.** Trolls calls an inline switch helper at `$EC00`: a 16-bit count, then 4-byte records of value and target, then a default target. Deathbots has a two-level dispatch at `$AA7D` that reads the second word through `($FA),Y`. Also examine Stunt Kids, Micro Machines, Krazy Kreatures, and Anguna. Cosmic needs less analysis work. Mapper 232 needs an emulator pin with mapper 232 support before its samples can be made again.
+5. **Plausibility probe after a branch.** The probe shares one budget of 64 instructions between a branch target and the bytes after the branch. A long branch path can use the complete budget, so that the probe does not check the bytes after the branch. Battletoads-Double Dragon decodes a false start at bank 2 `$F664` for this reason; see "Completed stage: caller word tables" in section 5. Check the bytes after a branch before the branch target, or keep a part of the budget for them. Measure the change on the full corpus, because the probe affects all guessed banks.
 
 The older targets below are from the 2026-10-29 handoff. Their evidence paths are not on this PC.
 
