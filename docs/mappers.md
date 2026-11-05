@@ -368,6 +368,13 @@ values that it needs from its callers. Writes from guessed code do not
 establish a trampoline. Each target starts with fresh registers in the
 common interrupt mapper state. These entries stay speculative and cannot
 divide an ordinary instruction. Other instructions in RAM are not executed.
+A program can also store the `JMP` opcode and the target in different code
+paths, for example the opcode at reset and the target before it enables the
+interrupt. An immediate load and a store of the `JMP` opcode to the RAM
+entry of an interrupt vector then mark the next two RAM bytes as a callback
+pointer. The static analysis follows the literal values that the program
+stores in this pointer. With more than one mapper state, the opcode store
+must be explored code.
 
 Each exploration round has a limit of 1,048,576 active control-flow locations.
 Replaced function analyses release their states and keep their code addresses.

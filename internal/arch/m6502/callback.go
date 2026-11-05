@@ -121,6 +121,7 @@ func (ar *Arch6502) recordCallbackAssignment(address uint16, store *offset.Disas
 		ar.recordRegisterCallbackAssignment(address, store)
 		return
 	}
+	ar.recordRAMInterruptJump(address, store)
 	ar.recordCallbackTableAssignment(address, store)
 	ar.recordParallelCallbackAssignment(address, store)
 	for _, firstStoreSize := range []int{2, 3} {
