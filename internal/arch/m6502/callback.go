@@ -110,10 +110,15 @@ func (ar *Arch6502) useCallbackPointer(pointer callbackPointer) {
 
 // recordCallbackAssignment checks adjacent load/store pairs that supply a
 // literal value or ROM table bytes. The instructions must be complete and in
-// the current context.
+// the current context. A direct call or jump can also supply a literal word
+// in two registers to a helper that stores them.
 // A matching indirect use can be parsed before or after the assignment.
 func (ar *Arch6502) recordCallbackAssignment(address uint16, store *offset.DisasmOffset) {
-	if len(store.Data) < 2 || store.IsType(program.CodeAsData) || !literalStoreOpcode(store.Data[0]) {
+	if len(store.Data) < 2 || store.IsType(program.CodeAsData) {
+		return
+	}
+	if !literalStoreOpcode(store.Data[0]) {
+		ar.recordRegisterCallbackAssignment(address, store)
 		return
 	}
 	ar.recordCallbackTableAssignment(address, store)
@@ -156,7 +161,7 @@ func (ar *Arch6502) precedingInstructions(end, context uint16, sizes []int, rule
 		total += size
 	}
 
-	if int(end) < int(max(ar.codeBaseAddress, context))+total {
+	if int(end) < int(ar.sequenceLowerBound(context, rules))+total {
 		return 0, nil, false
 	}
 
@@ -164,18 +169,53 @@ func (ar *Arch6502) precedingInstructions(end, context uint16, sizes []int, rule
 	address := start
 	var code []byte
 	for _, size := range sizes {
-		info := ar.mapper.OffsetInfo(address)
-		if info == nil || info.Opcode == nil || len(info.Data) != size ||
-			rules&sequenceSameContext != 0 && info.Context != context ||
-			rules&sequenceNoCodeAsData != 0 && info.IsType(program.CodeAsData) {
-
+		info, valid := ar.sequenceInstruction(address, context, size, rules)
+		if !valid || address != start && ar.sequenceEntry(address, context, rules) {
 			return 0, nil, false
 		}
+
 		code = append(code, info.Data...)
 		address += uint16(size)
 	}
 
+	if ar.sequenceEntry(end, context, rules) {
+		return 0, nil, false
+	}
+
 	return start, code, true
+}
+
+// sequenceLowerBound returns the lowest start address of a sequence. Without
+// the sequenceNoEntry rule, a sequence cannot start before its context entry.
+func (ar *Arch6502) sequenceLowerBound(context uint16, rules sequenceRule) uint16 {
+	if rules&sequenceNoEntry != 0 {
+		return ar.codeBaseAddress
+	}
+
+	return max(ar.codeBaseAddress, context)
+}
+
+// sequenceInstruction returns the decoded instruction at the address if it
+// has the size and passes the checks of the rules.
+func (ar *Arch6502) sequenceInstruction(address, context uint16, size int,
+	rules sequenceRule) (*offset.DisasmOffset, bool) {
+
+	info := ar.mapper.OffsetInfo(address)
+	if info == nil || info.Opcode == nil || len(info.Data) != size ||
+		rules&sequenceSameContext != 0 && info.Context != context ||
+		rules&sequenceNoCodeAsData != 0 && info.IsType(program.CodeAsData) {
+
+		return nil, false
+	}
+
+	return info, true
+}
+
+// sequenceEntry reports whether control flow can enter a sequence at the
+// address, after its first instruction. Only the sequenceNoEntry rule checks
+// this.
+func (ar *Arch6502) sequenceEntry(address, context uint16, rules sequenceRule) bool {
+	return rules&sequenceNoEntry != 0 && (address == context || ar.dis.IsBranchDestination(address))
 }
 
 func (ar *Arch6502) callbackRAMAddress(address uint16) (uint16, bool) {
@@ -249,6 +289,10 @@ const (
 	sequenceSameContext sequenceRule = 1 << iota
 	// sequenceNoCodeAsData rejects instructions that are output as data.
 	sequenceNoCodeAsData
+	// sequenceNoEntry rejects a context entry or branch destination after the
+	// first instruction, also at the end address. The sequence can then start
+	// before the context entry, for example in code that a jump reaches.
+	sequenceNoEntry
 )
 
 type callbackRAM interface {

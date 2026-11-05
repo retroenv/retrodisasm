@@ -327,6 +327,13 @@ These callback entries are inferred. They are parsed after ordinary code and
 cannot divide its instructions. Their mapping exploration is speculative.
 Main RAM values are not copied into interrupt entry states.
 
+A direct `JMP` or `JSR` can also supply a callback word in two registers.
+Two immediate loads of different registers must come directly before it.
+The first two instructions of the target must store these two registers in
+RAM, in either order. A branch destination or a code context entry after the
+first load rejects the loads. The loads can be in code that a jump from
+another code context reaches.
+
 Two adjacent indexed load/store pairs can supply a callback from a ROM
 table. Both loads must use the same index. The analysis checks decoded
 index preparation before the first load. Separate byte arrays use the

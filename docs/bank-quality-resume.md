@@ -2,6 +2,8 @@
 
 ## 1. Read this first
 
+Update 2026-11-05: The evidence paths and archives in `/tmp` that this document names do not exist on this PC. Measurements now use the committed tool `internal/cmd/qualityprobe` and its corpus script. Section 5, "Fresh baseline", gives the procedure and the new results. The new samples come from the current `nesgoemu` pin. Thus their counts are different from the older counts in this document. Do not compare a new report with an older report. Section 10 gives the current queue.
+
 Handoff date: 2026-10-29 UTC. Branch: `bank-views-emulation`. The interrupt-callback checkpoint gains 52 decoded CPU starts over `8917abb`: 41 in Swords and 11 in Double Dragon. All 45 completed ROMs reassemble exactly. All 63 completed reports preserve the preceding checkpoint's sampled results. Linus completes on a separate retry; Cosmic still times out. Kirby 600, Quattro Arcade, and Quattro Sports still regress against the accepted `319b2b0` baseline. The quality goal is incomplete.
 
 The Kirby checkpoint records the investigation and pauses work at the user's request. Production source is equal to `4bbf279`. Both diagnostic reports equal that checkpoint's complete reports. The runtime diagnostic reproduces its complete saved 600-frame sample. No quality fix is included. Read the Kirby investigation in section 7 before changing input limits.
@@ -138,6 +140,53 @@ Useful commit boundaries, in order:
 - Do not add ROM names, numeric fingerprints, whitelist exceptions, weaker comparison rules, or sample-derived static hints to make a result pass.
 
 The quality package is useful and has already been extended for these distinctions. Extend it again only when a measured failure needs evidence that it cannot express. Add a behavior test for the distinction. A single aggregate score is not a sufficient acceptance gate.
+
+### Fresh baseline: `fae968b`
+
+The tool `internal/cmd/qualityprobe` has four commands:
+
+- `sample [-frames n] [-timeout d] rom sample.json.gz` records an execution sample.
+- `measure sample report -- [retrodisasm options] rom` disassembles the ROM, checks the reassembly, and writes the report.
+- `show [-all] report` shows the summary. With `-all`, it also shows each missing start.
+- `compare [-details n] before after ...` compares report pairs. The exit status is 1 when a report has a regression.
+
+`internal/cmd/qualityprobe/corpus.sh` runs the 46 cases in `cases.txt`. All runs use the samples in `<runs>/samples`, so that each comparison uses the same sample. Each run writes `report/`, `log/`, `results.tsv`, and `source.txt`. The measure step uses `-a ca65 -verify` and deletes the assembly output. Example commands, from the worktree root:
+
+```sh
+GOWORK=off CGO_ENABLED=0 go build -o ../quality-runs/NAME/qualityprobe ./internal/cmd/qualityprobe
+internal/cmd/qualityprobe/corpus.sh run -j 3 -t 1500 -b ../quality-runs/NAME/qualityprobe -r ROMDIR ../quality-runs/NAME
+internal/cmd/qualityprobe/corpus.sh compare ../quality-runs/BEFORE ../quality-runs/NAME
+```
+
+Keep run outputs out of `/tmp`. The `/tmp` quota is shared, and full outputs filled it before. On this PC, the runs are in `quality-runs/` next to the worktree directory. Each job has a memory limit of 3 GiB.
+
+The baseline at `fae968b` has 42 complete reports. Each of these ROMs reassembles exactly. Cosmic times out at 1,500 seconds. The pinned emulator does not support mapper 232, so the three Quattro samples fail. The older Quattro samples came from a frozen emulator source that is not on this PC.
+
+| Mapper | ROMs | Decoded / sampled starts | Coverage | Conflicts |
+|---|---:|---:|---:|---:|
+| 1 | 1 | 2,628 / 2,630 | 99.92% | 2 |
+| 4 | 1 | 3,917 / 3,975 | 98.54% | 3 |
+| 7 | 2 | 2,748 / 2,943 | 93.37% | 0 |
+| 66 | 1 | 2,251 / 2,251 | 100.00% | 0 |
+| 71 | 11 | 37,965 / 38,909 | 97.57% | 1 |
+| 79 | 15 | 33,336 / 36,162 | 92.19% | 5 |
+| 111 | 10 | 37,809 / 37,928 | 99.69% | 6 |
+| 180 | 1 | 3,492 / 3,492 | 100.00% | 0 |
+| All | 42 | 124,146 / 128,290 | 96.77% | 17 |
+
+The largest gaps at this baseline, as missing starts / sampled starts: Deathbots 1,209 / 3,768, Trolls on Treasure Island 872 / 2,003, Stunt Kids 524 / 6,059, Dudes with Attitude 519 / 2,586, Micro Machines 354 / 3,133, Krazy Kreatures 222 / 3,719, Double Dare 195 / 1,186, Anguna 90 / 5,410, Dizzy the Adventurer 66 / 3,763, and Kirby 58 / 3,975.
+
+### Completed stage: register-argument callbacks
+
+A caller can load a word into two registers with immediate loads, and then call or jump to a helper. The first two instructions of the helper store the two registers in RAM. An interrupt handler later jumps through that RAM word. Double Dare uses this form for its continuations. `callback_register.go` records the stored word as a callback assignment. The existing callback rules follow the word only when an indirect JMP in the same bank view uses the same RAM bytes.
+
+The loads can be in code that a jump from a later context reaches. The new sequence rule `sequenceNoEntry` permits this. It rejects the sequence when a branch or a context entry can enter it after the first load.
+
+The comparison with `fae968b` uses the same samples. It has 42 reports and no regression. Double Dare decodes all 1,186 sampled starts; the baseline decodes 991. Mapper 7 increases to 2,943 / 2,943, and the total increases to 124,341 / 128,290. Battletoads-Double Dragon adds 382 starts outside the sample. There, `ldx #$97; ldy #$83; jmp $85CF` supplies `$8397`. The helper stores X and Y at `$2A/$2B`, and the code at `$FDFD` executes `jmp ($2A)`. The new code at `$8397` is a game loop with PPU and APU writes. Kirby adds 29 starts outside the sample at `$FB43` in the fixed bank. There, `ldy #$43; ldx #$FB; jmp $CB62` supplies the word, and the helper stores Y and X at `$33/$34`. The new code writes the PPU scroll and the MMC3 CHR banks, as a raster IRQ handler does. The output has no `jmp ($33)`. The IRQ vector is `$0029` in RAM, so the use is probably a recorded RAM interrupt program. This last point is not verified.
+
+Double Dare adds one `code-as-data` warning outside the sample, at ROM `$00081C` (`$881C`). The baseline already decodes a false `INC $D6,X` at `$881D`. Its bytes are in the true `JSR $D6F6` at `$881C`. The new code shows this older false owner. It is not a new loss.
+
+The gate `GOWORK=off make lint test` passes on the exact source of this stage.
 
 ### Last complete corpus: `319b2b0`
 
@@ -525,6 +574,15 @@ Use the tool's original execution handle to check a running job. A process list 
 Report progress by acceptance conditions: reproduction, failing test, fix, focused checks, ROM pilots, full gate, corpus, and commit. Do not invent a phase percentage from elapsed time or source file count. Coverage percentage and work completion percentage are different measurements.
 
 ## 10. Next targets on the new PC
+
+Current queue on 2026-11-05, measured against the fresh baseline in section 5:
+
+1. **Unknown index parity in interleaved dispatchers.** Deathbots dispatches through `$938F` and `$AAD5` with an index from RAM. The low bit of the index is unknown. The explorer stops there, and the `$93C8-$9553` and `$AAE6` code stays missing.
+2. **Word tables that a caller loads for a jump helper.** Deathbots loads a high-byte-first table at `$AB61` with `iny` between the two loads, pushes A, and calls `$AB85`, which only executes `jmp ($FA)`. The index scan stops at the conditional branches before the loads. Most of the remaining Deathbots code is reached from these targets.
+3. **Interrupt vectors that point to a JMP instruction in RAM.** Trolls on Treasure Island and Dudes with Attitude store `$4C` at `$07FD` at reset and store the target word later in another function. The explorer does not record this RAM program in these games. About 60 test ROMs use an interrupt vector in RAM with a stored JMP opcode.
+4. **Later targets.** Trolls calls an inline switch helper at `$EC00`: a 16-bit count, then 4-byte records of value and target, then a default target. Deathbots has a two-level dispatch at `$AA7D` that reads the second word through `($FA),Y`. Also examine Stunt Kids, Micro Machines, Krazy Kreatures, and Anguna. Cosmic needs less analysis work. Mapper 232 needs an emulator pin with mapper 232 support before its samples can be made again.
+
+The older targets below are from the 2026-10-29 handoff. Their evidence paths are not on this PC.
 
 0. **Entry-order, record-input, stream-loop, table-boundary, CPU bank-input, and interrupt-callback checkpoints completed.** Each final run has 45 exact ROMs and 63 reports without a new sampled regression against its preceding checkpoint. Cosmic remains incomplete. All full gates pass. Section 5 records output review and limits. Start from the latest source; do not repeat a stage from the older transfer document.
 

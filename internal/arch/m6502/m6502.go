@@ -37,6 +37,7 @@ const (
 	opcodeIny          = 0xc8
 	opcodeJmpAbsolute  = 0x4c
 	opcodeJmpIndirect  = 0x6c
+	opcodeJsrAbsolute  = 0x20
 	opcodeLdaAbsolute  = 0xad
 	opcodeLdaAbsoluteX = 0xbd
 	opcodeLdaAbsoluteY = 0xb9
