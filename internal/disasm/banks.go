@@ -138,23 +138,23 @@ func (dis *Disasm) discoverViews(ctx context.Context, exploration mapper.Explora
 		if !ok || !result.matches(view, stops) || !slices.Equal(result.physicalCode, index.physicalCodeList) ||
 			!slices.Equal(result.knownPhysicalCode, index.knownPhysicalCodeList) {
 
-			destinations, err := dis.discoverView(ctx, view, index, stops)
+			discovered, err := dis.discoverView(ctx, view, index, stops)
 			if err != nil {
 				return nil, 0, err
 			}
-			result = viewDiscovery{
-				view:              view,
-				stops:             stops,
-				destinations:      destinations,
-				physicalCode:      index.physicalCodeList,
-				knownPhysicalCode: index.knownPhysicalCodeList,
-			}
+			result = discovered
+			result.view = view
+			result.stops = stops
+			result.physicalCode = index.physicalCodeList
+			result.knownPhysicalCode = index.knownPhysicalCodeList
 			rounds.discovered[view.Key()] = result
 			analyzed++
 		}
 
 		entries = append(entries, index.newEntries(dis.mapper, view, result.destinations, rounds.seeded)...)
 	}
+
+	entries = append(entries, dis.viewCallbackEntries(exploration.Views, index, rounds)...)
 
 	return entries, analyzed, nil
 }
@@ -287,16 +287,69 @@ func (dis *Disasm) mergeViews(ctx context.Context, exploration mapper.Exploratio
 // discoverView follows the code of a view and returns the code addresses that
 // the exploration did not reach.
 func (dis *Disasm) discoverView(ctx context.Context, view mapper.View, index *explorationIndex,
-	stops []uint16) ([]explorationDestination, error) {
+	stops []uint16) (viewDiscovery, error) {
 
 	next, err := dis.newViewAnalysis(ctx, view, index, stops)
 	if err != nil {
-		return nil, err
+		return viewDiscovery{}, err
 	}
 	if err := next.discover(ctx); err != nil {
-		return nil, fmt.Errorf("analyzing bank %d at $%04X: %w", view.Bank, view.Origin, err)
+		return viewDiscovery{}, fmt.Errorf("analyzing bank %d at $%04X: %w", view.Bank, view.Origin, err)
 	}
-	return next.unexploredEntries(), nil
+	result := viewDiscovery{
+		destinations: next.unexploredEntries(),
+	}
+	if callbacks, ok := next.arch.(ramCallbacks); ok {
+		result.callbacks = callbacks.RAMCallbacks()
+	}
+
+	return result, nil
+}
+
+// viewCallbackEntries returns the code addresses that one view stores in a
+// RAM pointer when an indirect jump of another view reads this pointer. RAM
+// is the same in all views. The address must map to the same ROM bytes in
+// both views, so that the target does not depend on a bank guess. A target
+// that one view connects with its own store and jump is already code in
+// that view, and it is not returned.
+func (dis *Disasm) viewCallbackEntries(views []mapper.View, index *explorationIndex,
+	rounds *mappingRounds) []mapper.Entry {
+
+	connected := set.New[int]()
+	for _, view := range views {
+		for _, target := range rounds.discovered[view.Key()].callbacks.Connected {
+			if physical, ok := view.Mapping.Physical(target); ok {
+				connected.Add(physical)
+			}
+		}
+	}
+
+	var entries []mapper.Entry
+	for _, use := range views {
+		uses := rounds.discovered[use.Key()].callbacks.Uses
+		if len(uses) == 0 {
+			continue
+		}
+
+		var destinations []explorationDestination
+		for _, store := range views {
+			if store.Key() == use.Key() {
+				continue
+			}
+			for _, callback := range rounds.discovered[store.Key()].callbacks.Stores {
+				physical, ok := sameViewBytes(use, store, callback.Target)
+				if ok && slices.Contains(uses, callback.Pointer) && !connected.Contains(physical) {
+					destinations = append(destinations, explorationDestination{
+						address: callback.Target,
+					})
+				}
+			}
+		}
+
+		entries = append(entries, index.newEntries(dis.mapper, use, destinations, rounds.seeded)...)
+	}
+
+	return entries
 }
 
 // newViewAnalysis returns a disassembler for one view. Its mapper maps the
@@ -551,12 +604,19 @@ type ramInterruptRecorder interface {
 	SetRAMInterrupts(entries []mapper.RAMInterruptProgram)
 }
 
+// ramCallbacks returns the RAM callback results of the analysis of a view.
+type ramCallbacks interface {
+	RAMCallbacks() mapper.RAMCallbacks
+}
+
 // viewDiscovery holds the code addresses that the analysis of a view found
 // and the exploration did not reach.
 type viewDiscovery struct {
 	view         mapper.View
 	stops        []uint16
 	destinations []explorationDestination
+
+	callbacks mapper.RAMCallbacks
 
 	physicalCode      []int
 	knownPhysicalCode []int
@@ -733,6 +793,15 @@ func (ei *explorationIndex) destinationEntries(mem *mapper.Mapper, view mapper.V
 	}
 
 	return entries
+}
+
+// sameViewBytes returns the ROM offset of the address if two views map the
+// address to the same ROM offset.
+func sameViewBytes(first, second mapper.View, address uint16) (int, bool) {
+	firstPhysical, firstMapped := first.Mapping.Physical(address)
+	secondPhysical, secondMapped := second.Mapping.Physical(address)
+
+	return firstPhysical, firstMapped && secondMapped && firstPhysical == secondPhysical
 }
 
 func mappingRoundHasNextEntries(entries []mapper.Entry, limited bool) bool {

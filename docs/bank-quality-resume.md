@@ -236,6 +236,14 @@ The bounded code check of a guessed bank shares one budget of 64 instructions wi
 
 The comparison with the zero-first-word stage has 42 reports and no sampled change. Battletoads-Double Dragon shows `$F663` as data again and loses its warning at ROM `$017669`. Outside the sample, the total warnings decrease from 67,343 to 67,335, and the decoded starts increase by 91. Kirby's Adventure, Incident, Swords and Runes III, and Nescape have the largest changes in both directions. The total stays at 127,085 / 128,290 sampled starts, with 17 conflicts. The gate passes on the exact source of this stage.
 
+### Completed stage: callbacks across bank views
+
+Stunt Kids stores literal continuation addresses, for example `$D577`, `$CE6F`, and `$C914`, in `$017E/$017F`. The stores are in banks 1 and 6 and in the fixed bank 7. The `jmp ($017E)` is in bank 0 at `$A6DD`. Each bank view has a separate analysis, so the targets were not followed before this stage. Now the analysis of each view returns its literal pointer stores in explored code and the pointers of its indirect jumps. A store in one view supplies an entry for a jump in another view if the target maps to the same ROM bytes in both views.
+
+The first version added false code to Ultimate Stuntman: 42 new warnings and false code in banks 0, 3, 6, and 8. This game stores fixed-bank targets in `$01FE/$01FF` and jumps through this pointer in the same banks. These targets entered the exploration again from other views, and the new paths decoded false code. Its local dispatchers also store `$01FE/$01FF` from a table directly before `jmp ($01FE)`. Three rules remove the false code. A jump does not use the stores of other views if the linear code before it stores a byte of its pointer. Only literal pairs supply targets, not table assignments. A target that a view connects with its own store and jump is already code in that view, and the other views do not start at it. Pointers that `(pointer),Y` data accesses also use are excluded, as in the analysis of one view. The regression test has cases for a fixed-bank target, a switched-bank target, a jump after a local store, and a shared data pointer.
+
+The comparison with the probe-order stage has 42 reports and no regression. Only Stunt Kids changes: it adds 520 sampled starts, 239 starts outside the sample, and no warnings. The total increases to 127,605 / 128,290 sampled starts, with 17 conflicts. The gate passes on the exact source of this stage.
+
 ### Last complete corpus: `319b2b0`
 
 The run covered 46 ROMs and 64 reports. All 46 ROMs reassembled exactly. All 64 reports were completely equal to the preceding `61f6214` reports. The status table selects the largest recorded sample for each PRG checksum: 143,106 of 168,658 sampled physical starts decoded, with 47 conflicts. These are sampled coverage counts, not the percentage of project work completed.

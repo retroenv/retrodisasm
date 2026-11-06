@@ -91,6 +91,7 @@ func (ar *Arch6502) recordCallbackUse(address uint16, jump *offset.DisasmOffset)
 
 	if pointer, ok := ar.jumpPointerRAM(binary.LittleEndian.Uint16(jump.Data[1:])); ok {
 		ar.useCallbackPointer(pointer)
+		ar.recordOpenCallbackUse(address, jump.Context, pointer)
 	}
 }
 
@@ -149,6 +150,11 @@ func (ar *Arch6502) addLiteralCallbackPair(first, second uint16, value1, value2 
 	if !ok {
 		return
 	}
+	if ar.literalStores == nil {
+		ar.literalStores = set.New[uint16]()
+	}
+
+	ar.literalStores.Add(from)
 	ar.addCallbackStore(pointer, uint16(value1)|uint16(value2)<<8, from)
 	ar.addCallbackStore(pointer.reversed(), uint16(value2)|uint16(value1)<<8, from)
 }

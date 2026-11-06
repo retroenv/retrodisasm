@@ -61,6 +61,33 @@ type RAMInterruptOrigin struct {
 	Prefix string
 }
 
+// RAMPointer identifies two pointer bytes by their physical RAM offsets.
+type RAMPointer struct {
+	Low, High uint16
+}
+
+// RAMCallback is a code address that a program stores in a RAM pointer.
+// From is the address of the store instruction.
+type RAMCallback struct {
+	Pointer RAMPointer
+	Target  uint16
+	From    uint16
+}
+
+// RAMCallbacks holds the RAM callback results of the analysis of one bank
+// view.
+type RAMCallbacks struct {
+	// Uses holds the pointers of indirect jumps that the code before the
+	// jump does not write. Pointers of indirect data accesses are excluded.
+	Uses []RAMPointer
+	// Stores holds the literal words that explored code stores in pointers.
+	// Pointers of indirect data accesses are excluded.
+	Stores []RAMCallback
+	// Connected holds the targets that the view connects with its own
+	// stores and jumps.
+	Connected []uint16
+}
+
 // Stop is a mapper register write or a call that returns into another bank.
 // The static analysis must not continue after it if it changes a window
 // that the analysis maps. Windows has bit n set for the 8 KiB CPU window at

@@ -157,6 +157,11 @@ type Arch6502 struct {
 	callbackUses    set.Set[callbackPointer]
 	callbackData    set.Set[callbackPointer]
 	callbackSources map[callbackTarget][]callbackPointer
+	// openCallbackUses holds the pointers of indirect jumps that the code
+	// before the jump does not write. literalStores holds the addresses of
+	// the stores that supply a literal word.
+	openCallbackUses set.Set[callbackPointer]
+	literalStores    set.Set[uint16]
 
 	// The RAM interrupt fields keep the RAM prefixes that interrupt vectors
 	// run before their indirect jump.

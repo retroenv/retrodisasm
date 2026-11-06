@@ -372,6 +372,19 @@ These callback entries are inferred. They are parsed after ordinary code and
 cannot divide its instructions. Their mapping exploration is speculative.
 Main RAM values are not copied into interrupt entry states.
 
+RAM is the same in all bank views. Thus a literal pair in one view can
+supply the target of an indirect `JMP` in another view. The analysis of each
+view returns its literal pairs in explored code and the pointers of its
+indirect jumps. A jump does not use the pairs of other views if the linear
+code before the jump stores a byte of its pointer. Then the jump reads a
+local value, for example a table entry. Pointers that `(pointer),Y` data
+accesses also use are excluded. The target must map to the same ROM bytes in
+both views, so that it does not depend on a bank guess. The next exploration
+round starts at the target as at other code that the view with the jump
+found and the exploration did not reach. Known code is not started again. A
+target that a view connects with its own pair and jump is already code in
+that view, and the other views do not start at it.
+
 A direct `JMP` or `JSR` can also supply a callback word in two registers.
 Two immediate loads of different registers must come directly before it.
 The first two instructions of the target must store these two registers in
