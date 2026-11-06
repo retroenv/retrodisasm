@@ -2,6 +2,7 @@ package m6502
 
 import (
 	"bytes"
+	"slices"
 	"testing"
 
 	"github.com/retroenv/retrodisasm/internal/mapper"
@@ -104,6 +105,21 @@ func TestPlausibleCodeChecksBranchTargets(t *testing.T) {
 	// A loop must not exceed the instruction budget.
 	assertPlausibleCode(t, []byte{0xd0, 0xfe, 0x60}, nil, true)
 	assertPlausibleCode(t, []byte{0xd0, 0xfe, 0x00}, nil, false)
+}
+
+func TestPlausibleCodeChecksFallThroughFirst(t *testing.T) {
+	// PHP and BMI $8010. The branch target is valid code that is longer than
+	// the instruction budget.
+	entry := slices.Concat([]byte{0x08, 0x30, 0x0d}, make([]byte, 0x0d),
+		bytes.Repeat([]byte{0xea}, plausibleInstructions+8), []byte{0x60})
+
+	// ORA #$08 and the unofficial opcode $04 follow the branch.
+	copy(entry[3:], []byte{0x09, 0x08, 0x04, 0x08})
+	assertPlausibleCode(t, entry, nil, false)
+
+	// RTS follows the branch.
+	copy(entry[3:], []byte{0x09, 0x08, 0x60, 0x00})
+	assertPlausibleCode(t, entry, nil, true)
 }
 
 func TestPlausibleCodeRejectsLongPointerDataPrefix(t *testing.T) {

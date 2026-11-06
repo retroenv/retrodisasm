@@ -107,7 +107,10 @@ If a state merge removes a bank value, the analysis requests that value from
 the callers again. Guessed banks use a bounded code check before they add
 new entry points. This check stops at a call to a short linear dispatcher
 that removes the return address and ends with an indirect jump. The bytes
-after that call can contain an inline table.
+after that call can contain an inline table. The check has one budget of 64
+instructions for all its paths. It checks the instructions after a branch
+before the branch target. Thus a long branch path cannot use the complete
+budget before the check reaches the bytes after the branch.
 
 A new static entry has no caller context. If its ROM location is known, it
 keeps a caller-supplied bank value only when that value selects the entry's

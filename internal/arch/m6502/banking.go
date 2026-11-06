@@ -616,58 +616,68 @@ func (ex *mappingExplorer) plausibleCode(state mapper.Snapshot, pc uint16) bool 
 	return plausible
 }
 
-// plausiblePath shares one instruction budget with all branch paths.
+// plausiblePath shares one instruction budget with all branch paths. It
+// checks the instructions after a branch before the branch target. A long
+// target path can use the complete budget, and the bytes directly after the
+// start are the best evidence.
 func (ex *mappingExplorer) plausiblePath(state mapper.Snapshot, pc uint16, seen set.Set[uint16]) bool {
+	pending := []uint16{pc}
+	for len(pending) != 0 && seen.Size() < plausibleInstructions {
+		targets, ok := ex.plausibleLinearPath(state, pending[0], seen)
+		if !ok {
+			return false
+		}
+
+		pending = append(pending[1:], targets...)
+	}
+
+	return true
+}
+
+// plausibleLinearPath checks the instructions from pc to the end of a linear
+// path. It follows direct jumps in the same CPU window and returns the
+// targets of the branches on the path.
+func (ex *mappingExplorer) plausibleLinearPath(state mapper.Snapshot, pc uint16,
+	seen set.Set[uint16]) ([]uint16, bool) {
+
+	var targets []uint16
 	followJumps := true
 	for seen.Size() < plausibleInstructions {
 		if seen.Contains(pc) {
-			return true
+			return targets, true
 		}
 		seen.Add(pc)
 		if _, mapped := ex.mem.ReadSnapshot(state, pc); !mapped {
-			return true // The next window has an unknown bank.
+			return targets, true // The next window has an unknown bank.
 		}
 		ins, ok := readFlowInstruction(ex.mem, state, pc)
 		if !ok || !ex.plausibleProbeInstruction(state, pc, ins, seen, followJumps) {
-			return false
+			return nil, false
 		}
 		if ex.endsInlineCall(state, ins, followJumps) {
-			return true
+			return targets, true
 		}
 		followJumps = followJumps && !ex.changesJumpMapping(ins)
-		if !ex.plausibleBranch(state, pc, ins, seen, followJumps) {
-			return false
+		if target, ok := plausibleBranchTarget(pc, ins, followJumps); ok {
+			targets = append(targets, target)
 		}
 
 		switch ins.op.Instruction.Name {
 		case cpu6502.RtsName, cpu6502.RtiName:
-			return true
+			return targets, true
 
 		case cpu6502.JmpName:
 			if followJumps && ins.op.Addressing == cpu6502.AbsoluteAddressing && pc/windowSize == ins.operand/windowSize {
 				pc = ins.operand
 				continue
 			}
-			return true
+			return targets, true
 		}
 
 		pc += uint16(ins.size)
 	}
 
-	return true
-}
-
-func (ex *mappingExplorer) plausibleBranch(state mapper.Snapshot, pc uint16, ins flowInstruction, seen set.Set[uint16],
-	follow bool) bool {
-
-	if !follow || ins.op.Addressing != cpu6502.RelativeAddressing {
-		return true
-	}
-	target := ins.branchTarget(pc + uint16(ins.size))
-	if target/windowSize != pc/windowSize {
-		return true
-	}
-	return ex.plausiblePath(state, target, seen)
+	return targets, true
 }
 
 // changesJumpMapping reports instructions that can change a later jump's
@@ -1656,6 +1666,18 @@ func cpuDependency(register valueSource) dependency {
 		return 0
 	}
 	return 1 << (8 + register - entryA)
+}
+
+// plausibleBranchTarget returns the target of a branch that the probe checks.
+// The probe does not follow a branch to another CPU window, or a branch after
+// an instruction that can change the mapping.
+func plausibleBranchTarget(pc uint16, ins flowInstruction, follow bool) (uint16, bool) {
+	if !follow || ins.op.Addressing != cpu6502.RelativeAddressing {
+		return 0, false
+	}
+	target := ins.branchTarget(pc + uint16(ins.size))
+
+	return target, target/windowSize == pc/windowSize
 }
 
 // plausibleOperand reports whether an absolute operand addresses memory that
