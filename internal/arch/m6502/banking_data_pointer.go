@@ -5,6 +5,10 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
+// pointerDispatchSteps limits the instructions between a pointer store and
+// an indirect jump after the data read.
+const pointerDispatchSteps = 24
+
 type dataPointerPage struct {
 	context     int
 	code        int
@@ -15,7 +19,8 @@ type dataPointerPage struct {
 }
 
 // followTableDataPointers keeps the selected word of a ROM pointer table.
-// A following indirect data read must use the stored pointer.
+// A following indirect data read must use the stored pointer. The read can
+// also follow a forward branch when an indirect jump follows the read.
 func (ex *mappingExplorer) followTableDataPointers(loc, next flowLocation, regs registers, ins flowInstruction) {
 	if loc.speculative || ins.op.Instruction.Name != cpu6502.StaName ||
 		ins.op.Addressing != cpu6502.ZeroPageAddressing && ins.op.Addressing != cpu6502.AbsoluteAddressing {
@@ -26,7 +31,12 @@ func (ex *mappingExplorer) followTableDataPointers(loc, next flowLocation, regs 
 	end.pc = next.pc
 	for _, pointer := range []uint16{ins.operand, samePagePrevious(ins.operand)} {
 		table, valid := ex.splitDispatchSource(end, pointer)
-		if !valid || !table.interleaved || !ex.tablePointerDataRead(next, table) {
+		if !valid || !table.interleaved {
+			continue
+		}
+		if !ex.tablePointerDataRead(next, table) &&
+			!ex.pointerDispatch(next.state, next.pc, table, false, pointerDispatchSteps) {
+
 			continue
 		}
 		index := ex.splitDispatchIndex(end, table, regs)
@@ -62,7 +72,10 @@ func (ex *mappingExplorer) followDataPointerEntries(loc, next flowLocation, regs
 	index knownByte) {
 
 	entries := ex.tableDataPointers(loc.state, table, index.value&1)
-	if !splitDispatchIndexBounded(index, len(entries)*2+int(index.value&1)) {
+	bounded := splitDispatchIndexBounded(index, len(entries)*2+int(index.value&1))
+	if !bounded && (!offsetTable(table, entries, index.value&1) ||
+		!ex.pointerDispatch(next.state, next.pc, table, false, pointerDispatchSteps)) {
+
 		return
 	}
 	for position, entry := range entries {
@@ -149,4 +162,70 @@ func (ex *mappingExplorer) dataPointerPath(loc flowLocation, lowAddress, highAdd
 	ex.dataPointerPaths[page] = base
 
 	return base + index
+}
+
+// pointerDispatch reports whether an indirect jump follows a data read
+// through the stored pointer. Then the words of the data are code
+// addresses, for example the routines of a script. The scan follows both
+// paths of forward branches.
+func (ex *mappingExplorer) pointerDispatch(state mapper.Snapshot, pc uint16, table splitDispatch, read bool,
+	steps int) bool {
+
+	for ; steps > 0; steps-- {
+		ins, valid := readFlowInstruction(ex.mem, state, pc)
+		if !valid || isUnofficialInstruction(ins.op.Instruction) {
+			return false
+		}
+		if ins.op.Instruction.Name == cpu6502.JmpName {
+			return read && ins.op.Addressing == cpu6502.IndirectAddressing
+		}
+
+		read = read || ex.readsTablePointer(state, ins, table)
+		next := pc + uint16(ins.size)
+		if ins.op.Addressing == cpu6502.RelativeAddressing {
+			target := ins.branchTarget(next)
+			return target > next && (ex.pointerDispatch(state, next, table, read, steps-1) ||
+				ex.pointerDispatch(state, target, table, read, steps-1))
+		}
+		if leavesLinearCode(ins) {
+			return false
+		}
+		pc = next
+	}
+
+	return false
+}
+
+// readsTablePointer reports whether an instruction reads data through the
+// stored table pointer.
+func (ex *mappingExplorer) readsTablePointer(state mapper.Snapshot, ins flowInstruction, table splitDispatch) bool {
+	if ins.op.Addressing != cpu6502.IndirectYAddressing {
+		return false
+	}
+	low, lowAccess := memoryRAM(ex.mem, state, uint16(byte(ins.operand)))
+	high, highAccess := memoryRAM(ex.mem, state, uint16(byte(ins.operand+1)))
+
+	return lowAccess&mapper.RAMRead != 0 && highAccess&mapper.RAMRead != 0 &&
+		low == table.lowRAM && high == table.highRAM
+}
+
+// offsetTable reports whether the words of a table point into the data that
+// directly follows the table, in order. The first word then gives the end of
+// the table, so an index without a bound check cannot select a word outside
+// of it.
+func offsetTable(table splitDispatch, entries []splitDispatchEntry, parity byte) bool {
+	if len(entries) < 2 {
+		return false
+	}
+	end := int(min(table.table.low, table.table.high)) + int(parity) + 2*len(entries)
+	if int(entries[0].target) != end {
+		return false
+	}
+	for i := 1; i < len(entries); i++ {
+		if entries[i].target < entries[i-1].target {
+			return false
+		}
+	}
+
+	return true
 }

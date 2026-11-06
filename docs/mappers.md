@@ -447,6 +447,17 @@ also apply to these targets.
 Stack-page pointers are excluded because calls and interrupts can overwrite
 these bytes.
 
+A ROM table of words can also supply a data pointer. Two indexed loads store
+a word in RAM, and a `(pointer),Y` read through these bytes follows within
+eight instructions. The exploration then continues once for each word of the
+table. The index must stay in the table. A script interpreter can also read
+code addresses through the pointer and jump through them. When an indirect
+`JMP` follows the read, the read can follow a forward branch, for example
+after a check for the end of a script. For such an interpreter, an offset
+table needs no index bound: its words do not decrease, and the first word
+points to the byte after the table. Thus the words point into data that
+directly follows the table.
+
 An interrupt vector can point to an absolute `JMP` instruction in RAM.
 The analysis records its target when a RAM write supplies three known
 instruction bytes on one path. Known copy loops also record these targets.

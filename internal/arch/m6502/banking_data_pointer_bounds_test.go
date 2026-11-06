@@ -259,3 +259,76 @@ func TestDataPointerChoiceRetiresObsoleteInputs(t *testing.T) {
 	}
 	assert.True(t, ex.dataPointerPath(loc, 0xe400, 0xe401) > paths[1])
 }
+
+// TestTableDataPointerReadAfterBranch checks a data read that follows a
+// forward branch after the pointer stores. An indirect jump must use the
+// read words.
+func TestTableDataPointerReadAfterBranch(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		end  byte
+		want bool
+	}{
+		{name: "jump through the data", end: 0x6c, want: true},
+		{name: "no jump through the data", end: 0x60},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cart := tableDataPointerCart(0xbd, false, false)
+			copy(cart.PRG[0xe011:], []byte{
+				0xc9, 0xff, 0xd0, 0x01, 0x60, // cmp #$FF, bne +1, rts
+				0xa0, 0, 0xb1, 0x10, 0x85, 0x20, // ldy #0, lda ($10),Y, sta $20
+				0xc8, 0xb1, 0x10, 0x85, 0x21, // iny, lda ($10),Y, sta $21
+				test.end, 0x20, 0, // jmp ($20) or rts
+			})
+			_, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+			assert.Equal(t, test.want, explorationPaths(ex, 0xe018) > 1)
+		})
+	}
+}
+
+// TestOffsetTableAcceptsUnboundedIndex checks a table of words that point
+// into the data after the table, in order. The first word gives the end of
+// the table, so the index needs no bound check when an indirect jump uses
+// the data.
+func TestOffsetTableAcceptsUnboundedIndex(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		table  []uint16
+		noJump bool
+		want   bool
+	}{
+		{name: "data after the table", table: []uint16{0xe404, 0xe406}, want: true},
+		{name: "no jump through the data", table: []uint16{0xe404, 0xe406}, noJump: true},
+		{name: "decreasing words", table: []uint16{0xe406, 0xe40a, 0xe408}},
+		{name: "gap after the table", table: []uint16{0xe406, 0xe408}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			cart := tableDataPointerCart(0xbd, false, false)
+			copy(cart.PRG[0xe000:], []byte{0xad, 0x16, 0x40, 0x0a, 0xaa, 0xea, 0xea}) // lda $4016, asl, tax
+			if test.noJump {
+				cart.PRG[0xe01c] = 0x60 // rts in place of jmp ($20)
+			}
+			for i, target := range test.table {
+				copy(cart.PRG[0xe400+2*i:], []byte{byte(target), byte(target >> 8)})
+			}
+			for i, target := range test.table {
+				code := uint16(0xe200 + 0x10*(i%2))
+				copy(cart.PRG[target:], []byte{byte(code), byte(code >> 8)})
+			}
+			_, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
+			assert.Equal(t, test.want, explorationPaths(ex, 0xe013) > 1)
+		})
+	}
+}
+
+// explorationPaths returns the number of branch paths that reach an address.
+// Each word of a followed table adds a path.
+func explorationPaths(ex *mappingExplorer, pc uint16) int {
+	paths := set.New[branchPath]()
+	for loc := range ex.seen {
+		if loc.pc == pc {
+			paths.Add(loc.path)
+		}
+	}
+	return len(paths)
+}
