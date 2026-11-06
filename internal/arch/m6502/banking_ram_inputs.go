@@ -145,6 +145,8 @@ func (ex *mappingExplorer) ramInputHelper(loc flowLocation) ramHelperKind {
 func (ex *mappingExplorer) ramHelper(entry callEntry) ramHelperKind {
 	helper, checked := ex.ramHelpers[entry]
 	if !checked {
+		// A helper that calls itself is no bank helper.
+		ex.ramHelpers[entry] = 0
 		helper = ex.ramInputKind(entry)
 		ex.ramHelpers[entry] = helper
 	}
@@ -154,8 +156,9 @@ func (ex *mappingExplorer) ramHelper(entry callEntry) ramHelperKind {
 
 // ramInputKind checks short mapper stores, RAM word arithmetic, stack pointer
 // saves, and jumps through RAM pointers. A call after a mapper store ends a
-// far-call helper. Other calls and backward branches stop the check. Forward
-// targets must precede its return or call.
+// far-call helper. A call to a short bank helper ends a helper that sets the
+// bank from its CPU inputs. Other calls and backward branches stop the check.
+// Forward targets must precede its return or call.
 func (ex *mappingExplorer) ramInputKind(entry callEntry) ramHelperKind {
 	var evidence helperStoreEvidence
 	lastTarget := entry.pc
@@ -170,7 +173,7 @@ func (ex *mappingExplorer) ramInputKind(entry callEntry) ramHelperKind {
 			if entry.pc < lastTarget {
 				return 0
 			}
-			return ex.helperEndKind(entry.state, ins, evidence, branched)
+			return ex.helperEndKind(entry, ins, evidence, branched)
 
 		case cpu6502.BrkName, cpu6502.RtiName:
 			return 0
@@ -196,15 +199,30 @@ func (ex *mappingExplorer) ramInputKind(entry callEntry) ramHelperKind {
 
 // helperEndKind returns the kind of a short helper at its return, jump, or
 // call. A far-call helper selects the bank of a target and then calls a
-// helper that jumps to the target.
-func (ex *mappingExplorer) helperEndKind(state mapper.Snapshot, ins flowInstruction, evidence helperStoreEvidence,
+// helper that jumps to the target. A helper can also calculate the bank from
+// its CPU inputs and call a bank helper to select it. When the helper loads a
+// register before the call, the loaded value usually selects the bank and
+// not the CPU inputs.
+func (ex *mappingExplorer) helperEndKind(entry callEntry, ins flowInstruction, evidence helperStoreEvidence,
 	branched bool) ramHelperKind {
 
+	state := entry.state
 	if ins.op.Instruction.Name == cpu6502.JsrName {
-		if evidence.bank && !branched {
+		switch {
+		case branched:
+			return 0
+		case evidence.bank:
 			return bankInputHelper
+		case evidence.load:
+			return 0
 		}
-		return 0
+
+		callee := callEntry{
+			state:       state,
+			pc:          ins.operand,
+			speculative: entry.speculative,
+		}
+		return ex.ramHelper(callee) & bankInputHelper
 	}
 
 	kind := evidence.kind(branched)

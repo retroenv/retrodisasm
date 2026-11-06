@@ -22,6 +22,7 @@ type helperStoreEvidence struct {
 	bank       bool
 	indexStore bool
 	stackRead  bool
+	load       bool // a register load
 
 	written    ramInputs
 	word       bool
@@ -52,6 +53,9 @@ func (evidence *helperStoreEvidence) observe(mem *mapper.Mapper, state mapper.Sn
 
 	case cpu6502.TsxName:
 		evidence.stackRead = true
+
+	case cpu6502.LdaName, cpu6502.LdxName, cpu6502.LdyName:
+		evidence.load = true
 	}
 
 	if !ins.writesRAM() {
@@ -63,6 +67,12 @@ func (evidence *helperStoreEvidence) observe(mem *mapper.Mapper, state mapper.Sn
 		return
 	}
 
+	evidence.observeWrite(address, ins)
+}
+
+// observeWrite records a RAM store. A store next to an earlier store
+// identifies a word helper.
+func (evidence *helperStoreEvidence) observeWrite(address uint16, ins flowInstruction) {
 	previous := samePagePrevious(address)
 	next := samePageNext(address)
 	evidence.word = evidence.word || evidence.written.contains(previous) || evidence.written.contains(next)

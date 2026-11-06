@@ -8,9 +8,10 @@ import (
 )
 
 type ramHelperKindTest struct {
-	name string
-	code []byte
-	want ramHelperKind
+	name   string
+	code   []byte
+	callee []byte // code at $E500
+	want   ramHelperKind
 }
 
 func TestRAMHelperKinds(t *testing.T) {
@@ -112,12 +113,45 @@ func TestStackSaveHelperKinds(t *testing.T) {
 	})
 }
 
+// TestNestedBankHelperKinds checks helpers that call a bank helper.
+func TestNestedBankHelperKinds(t *testing.T) {
+	bankStore := []byte{0x09, 0x30, 0x8d, 0, 0xa0, 0x60} // ora #$30, sta $A000, rts
+	testRAMHelperKinds(t, []ramHelperKindTest{
+		{
+			name:   "call to bank helper",
+			code:   []byte{0x4a, 0x4a, 0x20, 0x00, 0xe5, 0x60},
+			callee: bankStore,
+			want:   bankInputHelper,
+		},
+		{
+			name:   "RAM load before call to bank helper",
+			code:   []byte{0x48, 0xad, 0x03, 0x02, 0x20, 0x00, 0xe5, 0x68, 0x60},
+			callee: bankStore,
+		},
+		{
+			name:   "constant before call to bank helper",
+			code:   []byte{0xa9, 0x12, 0x20, 0x00, 0xe5, 0x60},
+			callee: bankStore,
+		},
+		{
+			name:   "call to other helper",
+			code:   []byte{0x4a, 0x20, 0x00, 0xe5, 0x60},
+			callee: []byte{0x85, 0x10, 0x60},
+		},
+		{
+			name: "call to itself",
+			code: []byte{0x4a, 0x20, 0x00, 0xe4, 0x60},
+		},
+	})
+}
+
 func testRAMHelperKinds(t *testing.T, tests []ramHelperKindTest) {
 	t.Helper()
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			cart := inlineReaderCartridge(0xe000, nil)
 			copy(cart.PRG[0xe400:], test.code)
+			copy(cart.PRG[0xe500:], test.callee)
 			mem, err := mapper.New(&Arch6502{}, cart)
 			assert.NoError(t, err)
 			ex := newMappingExplorer(mem, mapper.ExplorationHints{}, false)

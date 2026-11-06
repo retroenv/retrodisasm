@@ -277,6 +277,19 @@ Rejected variants:
 
 The comparison with the far-call stage has 43 reports, including Cosmic Spacehead, and no regression. Micro Machines adds 155 sampled starts and now decodes all 3,133 sampled starts. Outside the sample, it adds 432 starts and 3 warnings; see queue item 8. No other report changes. The total increases to 127,959 / 128,290 sampled starts without Cosmic Spacehead, with 17 conflicts. Cosmic Spacehead completes in 1,382 seconds. The run times of the corpus jobs are not controlled measurements, because other jobs ran at the same time; Micro Machines took 24 s, as before. The gate passes on the exact source of this stage.
 
+### Completed stage: helpers that call a bank helper
+
+Deathbots selects banks with the helper at `$FF68`. The helper calculates the bank from A with `AND`, shifts, and `ORA`, and then calls `$FFED`, which writes the bank to `$4100`. The reset code calls `$FF68` with A = 0 and then executes `jmp $8015`. The exploration kept exact CPU inputs of `$FF68` for only eight combinations. After the inputs were joined, the bank after the reset call was unknown. The analysis then also guessed the jump target `$8015` in bank 1. That address is in the operand of a bank 1 instruction, so the output did not decode the bank 1 code from `$8014`.
+
+Now a short helper that calculates the bank from its CPU inputs and then calls a short bank helper keeps each combination of CPU inputs. The helper must not branch or load a register before the call. A helper that calls itself is no bank helper.
+
+Rejected variants:
+
+- No load condition. Sara Parker took 568 s instead of 25 s. Its far-call wrapper `$FF42` pushes A, loads `$0203`, and calls `$FF00`.
+- A condition only for loads from RAM. Kirby added 6 false starts and 1 warning outside the sample, in data at `$BDDF` and `$BDE8` of several banks. Helpers such as `$EF90` (`lda #$12; jsr $F025`) and `$E640` (`lda #$38; jsr $F052`) select a constant bank. The rule also matched helpers that call them first, for example `$EF85`.
+
+The comparison with the wait-loop stage has 43 reports and no regression. Only Deathbots changes: it adds 38 sampled starts and removes 3 conflicts. Outside the sample, it removes 5 starts and 5 warnings. The total increases to 127,997 / 128,290 sampled starts without Cosmic Spacehead, with 14 conflicts. Outside the sample, the total warnings decrease to 67,008. Cosmic Spacehead completes in 1,408 seconds and decodes all 2,426 sampled starts. A separate run of the wait-loop stage and an intermediate version of this stage at the same time took 1,605 s and 1,597 s for Cosmic Spacehead. The gate passes on the exact source of this stage.
+
 ### Last complete corpus: `319b2b0`
 
 The run covered 46 ROMs and 64 reports. All 46 ROMs reassembled exactly. All 64 reports were completely equal to the preceding `61f6214` reports. The status table selects the largest recorded sample for each PRG checksum: 143,106 of 168,658 sampled physical starts decoded, with 47 conflicts. These are sampled coverage counts, not the percentage of project work completed.

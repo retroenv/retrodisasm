@@ -252,7 +252,10 @@ This limit prevents many CPU and RAM input combinations from exhausting the
 exploration state budget. A short bank helper keeps each combination,
 because its CPU inputs can select the bank. This includes a far-call helper
 that stores the bank and then calls the target, with no branch before the
-call. A short helper that saves the stack pointer and stores X or Y in RAM
+call. It also includes a helper that calculates the bank from its CPU inputs
+and then calls a short bank helper. This helper must not branch or load a
+register before the call, because a loaded value does not depend on the CPU
+inputs. A short helper that saves the stack pointer and stores X or Y in RAM
 also keeps each combination. An interrupt handler can continue at the stored
 address, and the analysis records an interrupt pointer only for a known
 stored value.
