@@ -90,6 +90,13 @@ bits do not change PRG. The analysis checks both the written value and the
 bus-conflict value. It does not support oversized GxROM boards above 128 KiB.
 The emulator dependency supports GxROM emulation hints.
 
+UxROM, AxROM, GxROM, and Color Dreams with legacy headers or submapper 0 can
+have bus conflicts or not. For these boards, the analysis checks both the
+written value and the bus-conflict value. When the two values are different,
+the code after the bus-conflict value is a guess. A program for a board with
+bus conflicts writes a value that the ROM byte at the write address also
+holds. Then the two values are equal and the analysis checks only one state.
+
 MMC2 and MMC4 use the low four bits of the PRG register. CHR latch reads and
 CHR register writes do not change PRG mappings. The selected PRG bank is unknown
 at power-on. The fixed banks remain available for vector and code analysis.
@@ -230,7 +237,15 @@ A function keeps separate analyses for up to eight combinations of requested
 CPU inputs. Further combinations use unknown values for those registers.
 The RAM input addresses and unrequested CPU register references are kept.
 This limit prevents many CPU and RAM input combinations from exhausting the
-exploration state budget.
+exploration state budget. A short bank helper keeps each combination,
+because its CPU inputs can select the bank. This includes a far-call helper
+that stores the bank and then calls the target, with no branch before the
+call.
+
+A function keeps separate analyses for two combinations of requested RAM
+values. Further combinations keep only the bits that all combinations share.
+Short RAM word helpers and short helpers that jump through a RAM pointer keep
+each combination, because each value gives a different result or target.
 
 The analysis also tracks up to eight stack bytes. A `PHA` and `PLA`
 pair can keep a bank number while a helper selects the mapper register.

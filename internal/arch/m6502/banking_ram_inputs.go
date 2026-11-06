@@ -152,8 +152,10 @@ func (ex *mappingExplorer) ramHelper(entry callEntry) ramHelperKind {
 	return helper
 }
 
-// ramInputKind checks short mapper stores and RAM word arithmetic.
-// Calls and backward branches stop the check. Forward targets must precede its return.
+// ramInputKind checks short mapper stores, RAM word arithmetic, and jumps
+// through RAM pointers. A call after a mapper store ends a far-call helper.
+// Other calls and backward branches stop the check. Forward targets must
+// precede its return or call.
 func (ex *mappingExplorer) ramInputKind(entry callEntry) ramHelperKind {
 	var evidence helperStoreEvidence
 	lastTarget := entry.pc
@@ -164,13 +166,13 @@ func (ex *mappingExplorer) ramInputKind(entry callEntry) ramHelperKind {
 			return 0
 		}
 		switch ins.op.Instruction.Name {
-		case cpu6502.RtsName, cpu6502.JmpName:
+		case cpu6502.RtsName, cpu6502.JmpName, cpu6502.JsrName:
 			if entry.pc < lastTarget {
 				return 0
 			}
-			return evidence.kind(branched)
+			return ex.helperEndKind(entry.state, ins, evidence, branched)
 
-		case cpu6502.JsrName, cpu6502.BrkName, cpu6502.RtiName:
+		case cpu6502.BrkName, cpu6502.RtiName:
 			return 0
 		}
 
@@ -190,6 +192,29 @@ func (ex *mappingExplorer) ramInputKind(entry callEntry) ramHelperKind {
 	}
 
 	return 0
+}
+
+// helperEndKind returns the kind of a short helper at its return, jump, or
+// call. A far-call helper selects the bank of a target and then calls a
+// helper that jumps to the target.
+func (ex *mappingExplorer) helperEndKind(state mapper.Snapshot, ins flowInstruction, evidence helperStoreEvidence,
+	branched bool) ramHelperKind {
+
+	if ins.op.Instruction.Name == cpu6502.JsrName {
+		if evidence.bank && !branched {
+			return bankInputHelper
+		}
+		return 0
+	}
+
+	kind := evidence.kind(branched)
+	if ins.op.Addressing == cpu6502.IndirectAddressing {
+		if _, access := ex.mem.RAM(state, ins.operand); access&mapper.RAMRead != 0 {
+			kind |= jumpInputHelper
+		}
+	}
+
+	return kind
 }
 
 // helperValueSource identifies an input that bank or RAM word arithmetic can lose.
@@ -315,8 +340,9 @@ func (ex *mappingExplorer) widenRAMInputs(key callKey) callKey {
 		return key
 	}
 	// Short word helpers need each pointer value to compute its result.
+	// Short jump helpers need each pointer value to find their target.
 	// Their code has no calls or backward branches.
-	if !key.entry.speculative && ex.ramHelper(key.entry)&wordInputHelper != 0 {
+	if !key.entry.speculative && ex.ramHelper(key.entry)&(wordInputHelper|jumpInputHelper) != 0 {
 		return key
 	}
 	if _, exists := ex.contexts[key]; exists {

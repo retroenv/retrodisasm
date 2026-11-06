@@ -1209,7 +1209,7 @@ func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, a
 	var changed uint8
 	// Code in a guessed bank can be data. Its mode writes are guesses.
 	knownCode := ex.knownCode(loc.state, loc.pc)
-	for _, state := range ex.writeStates(loc.state, address, value) {
+	for index, state := range ex.writeStates(loc.state, address, value) {
 		if !knownCode || loc.speculative {
 			state = ex.mem.GuessModes(state)
 			state = ex.mem.GuessRAMModes(state)
@@ -1222,6 +1222,11 @@ func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, a
 			ex.markMirroredReturn(loc.state, state, next.pc)
 		}
 
+		// The first state uses the written value. A second state is the
+		// result of a bus conflict on a board with unknown wiring. It is a
+		// guess, because the written value differs from the ROM byte, and a
+		// program for a board with bus conflicts writes the same value.
+		next.speculative = loc.speculative || index > 0
 		next.state = state
 		next.branch = before.Changed(ex.views.Mapping(state))&(1<<(next.pc/windowSize)) != 0
 		if next.branch && next.speculative && !ex.plausibleWriteContinuation(next) {

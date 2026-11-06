@@ -10,6 +10,7 @@ type ramHelperKind uint8
 const (
 	bankInputHelper ramHelperKind = 1 << iota
 	wordInputHelper
+	jumpInputHelper
 )
 
 // helperStoreEvidence collects the stores of a short RAM helper.

@@ -7,12 +7,14 @@ import (
 	"github.com/retroenv/retrogolib/assert"
 )
 
+type ramHelperKindTest struct {
+	name string
+	code []byte
+	want ramHelperKind
+}
+
 func TestRAMHelperKinds(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		code []byte
-		want ramHelperKind
-	}{
+	testRAMHelperKinds(t, []ramHelperKindTest{
 		{
 			name: "bank store",
 			code: []byte{0xa5, 0x10, 0x8d, 0, 0xa0, 0x60},
@@ -45,7 +47,46 @@ func TestRAMHelperKinds(t *testing.T) {
 			name: "branch before bank store",
 			code: []byte{0xd0, 0, 0x8d, 0, 0xa0, 0x60},
 		},
-	} {
+	})
+}
+
+// TestCallAndJumpHelperKinds checks helpers that end with a call or with a
+// jump through a pointer.
+func TestCallAndJumpHelperKinds(t *testing.T) {
+	testRAMHelperKinds(t, []ramHelperKindTest{
+		{
+			name: "far call after bank store",
+			code: []byte{0xa5, 0x10, 0x8d, 0, 0xa0, 0x20, 0x00, 0xe5, 0x60},
+			want: bankInputHelper,
+		},
+		{
+			name: "call without bank store",
+			code: []byte{0xa5, 0x10, 0x85, 0x11, 0x20, 0x00, 0xe5, 0x60},
+		},
+		{
+			name: "far call after branch",
+			code: []byte{0xd0, 0, 0x8d, 0, 0xa0, 0x20, 0x00, 0xe5, 0x60},
+		},
+		{
+			name: "jump through RAM pointer",
+			code: []byte{0x6c, 0x53, 0x03},
+			want: jumpInputHelper,
+		},
+		{
+			name: "bank store and jump through RAM pointer",
+			code: []byte{0x8d, 0, 0xa0, 0x6c, 0x53, 0x03},
+			want: bankInputHelper | jumpInputHelper,
+		},
+		{
+			name: "jump through ROM pointer",
+			code: []byte{0x6c, 0x00, 0xe6},
+		},
+	})
+}
+
+func testRAMHelperKinds(t *testing.T, tests []ramHelperKindTest) {
+	t.Helper()
+	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			cart := inlineReaderCartridge(0xe000, nil)
 			copy(cart.PRG[0xe400:], test.code)
