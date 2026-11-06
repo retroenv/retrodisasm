@@ -14,12 +14,15 @@ type cpuInputVariants struct {
 	joined cpuInputs
 }
 
-// widenCallInputs keeps exact CPU selectors for short bank helpers.
+// widenCallInputs keeps exact CPU selectors for short bank helpers. Short
+// helpers that save the stack pointer and store X or Y in RAM also keep exact
+// CPU inputs. An interrupt handler can continue at the stored address, and
+// the analysis records an interrupt pointer only for a known stored value.
 func (ex *mappingExplorer) widenCallInputs(key callKey, state mapper.Snapshot) callKey {
 	// Read the helper in the caller's bank before entry state inheritance.
 	helper := key.entry
 	helper.state = state
-	if ex.ramHelper(helper)&bankInputHelper == 0 {
+	if ex.ramHelper(helper)&(bankInputHelper|stackSaveHelper) == 0 {
 		key = ex.widenCPUInputs(key)
 	}
 

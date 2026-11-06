@@ -76,12 +76,15 @@ type codeProbe bool
 
 // callKey identifies one analysis of a function. Callers with equal entry
 // registers share the analysis and receive all of its exits. Inline operand
-// readers also need the caller's return address.
+// readers also need the caller's return address. A jump from a function that
+// saved the stack pointer has a separate analysis, because a wait loop after
+// the jump can return to the callers of that function.
 type callKey struct {
-	inputs    dependency
-	entry     callEntry
-	registers registers
-	returnPC  uint16
+	inputs     dependency
+	entry      callEntry
+	registers  registers
+	returnPC   uint16
+	savesStack bool
 }
 
 // returnSite is the instruction after a call, in the call context of the
@@ -131,6 +134,8 @@ type callSummary struct {
 
 	exits     map[functionExit]registers
 	exitOrder []functionExit
+
+	savesStack bool // the function or a function that it called saved the stack pointer
 }
 
 // demand is a suspended path that needs the values of inherited mapper
@@ -713,10 +718,18 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 			ex.followSplitDispatch(loc, next, regs, ins)
 			return
 		}
+		if target == loc.pc && ins.op.Addressing == cpu6502.AbsoluteAddressing {
+			ex.followWaitLoop(loc, regs)
+		}
+
 		ex.followJumpTarget(loc, next, regs, ins, target)
 
 	case cpu6502.RtiName, cpu6502.BrkName, cpu6502.KilName:
 		return
+
+	case cpu6502.TsxName:
+		ex.markStackSave(loc, next.pc)
+		ex.enqueueFrom(loc, next, regs)
 
 	default:
 		if ins.op.Addressing != cpu6502.RelativeAddressing {
@@ -902,6 +915,7 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 			bankCallerSet: set.New[bankCaller](),
 			demandSet:     set.New[demandID](),
 			exits:         make(map[functionExit]registers),
+			savesStack:    key.savesStack,
 		})
 	}
 
@@ -909,6 +923,7 @@ func (ex *mappingExplorer) callFrom(target uint16, site returnSite) {
 	if !summary.callerSet.Contains(site) {
 		summary.callerSet.Add(site)
 		summary.callers = append(summary.callers, site)
+		ex.returnStackSave(summary, site)
 		for _, exit := range summary.exitOrder {
 			ex.returnTo(site, exit, summary.exits[exit])
 		}
@@ -1076,6 +1091,7 @@ func (ex *mappingExplorer) recordReturn(loc flowLocation, regs registers, contin
 	summary.exits[exit] = regs
 
 	for _, site := range summary.callers {
+		ex.returnStackSave(summary, site)
 		ex.returnTo(site, exit, regs)
 	}
 }

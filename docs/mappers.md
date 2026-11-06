@@ -203,6 +203,18 @@ starts the handler with each pointer on a separate path. Other RAM values
 and CPU registers start unknown. Branches, calls, and unknown mapper writes
 stop the pointer check.
 
+A called function can wait in a jump to itself. Only an interrupt can end
+this loop. When the function saved the stack pointer in RAM, directly or in
+a function that it called, the analysis continues at the callers of the
+function. A `TSX` followed by a store of X to RAM saves the stack pointer.
+Up to three `INX` or `DEX` instructions can come between them. The interrupt
+handler can then restore the stack pointer and continue in the function,
+which returns to its caller. The CPU registers are unknown at the caller.
+RAM and the stack keep their values, as at other interrupts. A jump to
+another window from a function that saved the stack pointer has a separate
+analysis. Other wait loops do not continue at the callers. In many programs,
+the interrupt handler then runs the program and the callers do not continue.
+
 After the exploration confirms an absolute RAM JMP, parsed assignments can
 supply other handler targets. These targets stay inferred and cannot split
 ordinary code. Later mapping rounds keep the confirmed trampoline entries.
@@ -240,7 +252,10 @@ This limit prevents many CPU and RAM input combinations from exhausting the
 exploration state budget. A short bank helper keeps each combination,
 because its CPU inputs can select the bank. This includes a far-call helper
 that stores the bank and then calls the target, with no branch before the
-call.
+call. A short helper that saves the stack pointer and stores X or Y in RAM
+also keeps each combination. An interrupt handler can continue at the stored
+address, and the analysis records an interrupt pointer only for a known
+stored value.
 
 A function keeps separate analyses for two combinations of requested RAM
 values. Further combinations keep only the bits that all combinations share.

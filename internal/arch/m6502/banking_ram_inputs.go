@@ -152,10 +152,10 @@ func (ex *mappingExplorer) ramHelper(entry callEntry) ramHelperKind {
 	return helper
 }
 
-// ramInputKind checks short mapper stores, RAM word arithmetic, and jumps
-// through RAM pointers. A call after a mapper store ends a far-call helper.
-// Other calls and backward branches stop the check. Forward targets must
-// precede its return or call.
+// ramInputKind checks short mapper stores, RAM word arithmetic, stack pointer
+// saves, and jumps through RAM pointers. A call after a mapper store ends a
+// far-call helper. Other calls and backward branches stop the check. Forward
+// targets must precede its return or call.
 func (ex *mappingExplorer) ramInputKind(entry callEntry) ramHelperKind {
 	var evidence helperStoreEvidence
 	lastTarget := entry.pc

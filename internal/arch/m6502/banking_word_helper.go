@@ -11,12 +11,17 @@ const (
 	bankInputHelper ramHelperKind = 1 << iota
 	wordInputHelper
 	jumpInputHelper
+	stackSaveHelper
 )
 
 // helperStoreEvidence collects the stores of a short RAM helper.
 // Stores to adjacent bytes and arithmetic identify word helpers.
+// A TSX and RAM stores of X or Y identify helpers that save the stack
+// pointer and a continuation address.
 type helperStoreEvidence struct {
-	bank bool
+	bank       bool
+	indexStore bool
+	stackRead  bool
 
 	written    ramInputs
 	word       bool
@@ -33,6 +38,10 @@ func (evidence *helperStoreEvidence) kind(branched bool) ramHelperKind {
 		kind |= wordInputHelper
 	}
 
+	if evidence.indexStore && evidence.stackRead {
+		kind |= stackSaveHelper
+	}
+
 	return kind
 }
 
@@ -40,6 +49,9 @@ func (evidence *helperStoreEvidence) observe(mem *mapper.Mapper, state mapper.Sn
 	switch ins.op.Instruction.Name {
 	case cpu6502.AdcName, cpu6502.SbcName, cpu6502.IncName, cpu6502.DecName:
 		evidence.arithmetic = true
+
+	case cpu6502.TsxName:
+		evidence.stackRead = true
 	}
 
 	if !ins.writesRAM() {
@@ -63,4 +75,8 @@ func (evidence *helperStoreEvidence) observe(mem *mapper.Mapper, state mapper.Sn
 	}
 
 	evidence.written.add(address)
+	switch ins.op.Instruction.Name {
+	case cpu6502.StxName, cpu6502.StyName:
+		evidence.indexStore = true
+	}
 }

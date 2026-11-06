@@ -84,6 +84,34 @@ func TestCallAndJumpHelperKinds(t *testing.T) {
 	})
 }
 
+// TestStackSaveHelperKinds checks helpers that store X or Y in RAM.
+func TestStackSaveHelperKinds(t *testing.T) {
+	testRAMHelperKinds(t, []ramHelperKindTest{
+		{
+			name: "stack pointer and index stores",
+			code: []byte{0x8e, 0x03, 0x03, 0x8c, 0x04, 0x03, 0xba, 0x86, 0x21, 0x60},
+			want: stackSaveHelper,
+		},
+		{
+			name: "index stores without stack pointer",
+			code: []byte{0x8e, 0x03, 0x03, 0x8c, 0x04, 0x03, 0x60},
+		},
+		{
+			name: "index store to bank register",
+			code: []byte{0x8e, 0, 0xa0, 0x60},
+			want: bankInputHelper,
+		},
+		{
+			name: "accumulator store",
+			code: []byte{0x85, 0x10, 0x60},
+		},
+		{
+			name: "index store before call",
+			code: []byte{0x86, 0x10, 0x20, 0x00, 0xe5, 0x60},
+		},
+	})
+}
+
 func testRAMHelperKinds(t *testing.T, tests []ramHelperKindTest) {
 	t.Helper()
 	for _, test := range tests {

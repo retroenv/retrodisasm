@@ -47,6 +47,7 @@ func (ex *mappingExplorer) callStack(key callKey, site returnSite) callKey {
 
 	if site.tail && site.context != rootContext {
 		key.returnPC = ex.summaries[site.context].returnPC
+		key.savesStack = ex.summaries[site.context].savesStack
 	}
 
 	return key
