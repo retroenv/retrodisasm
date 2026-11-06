@@ -142,3 +142,60 @@ func TestScanForNewJumpEngineEntry_MixedTerminated(t *testing.T) {
 	assert.Equal(t, 0, caller2.entries)
 	assert.Equal(t, 1, caller3.entries)
 }
+
+// TestProcessJumpEngineEntrySkipsUnusedFirstWord checks the zero word that a
+// program can keep for index 0 of an external table.
+func TestProcessJumpEngineEntrySkipsUnusedFirstWord(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		external bool
+		first    uint16
+		second   uint16
+		found    bool
+	}{
+		{
+			name:     "zero word of external table",
+			external: true,
+			second:   0x8020,
+			found:    true,
+		},
+		{
+			name:   "zero word after a call",
+			second: 0x8020,
+		},
+		{
+			name:     "other invalid word",
+			external: true,
+			first:    0x1234,
+			second:   0x8020,
+		},
+		{
+			name:     "two zero words",
+			external: true,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			mapper := newMockMapper()
+			dis := newMockDisasm()
+			for i, word := range []uint16{test.first, test.second} {
+				dis.Memory[0x8010+uint16(i*2)] = byte(word)
+				dis.Memory[0x8011+uint16(i*2)] = byte(word >> 8)
+			}
+			je := New(log.NewTestLogger(t), &mockArchitecture{})
+			je.InjectDependencies(Dependencies{
+				Disasm: dis,
+				Mapper: mapper,
+			})
+			caller := &jumpEngineCaller{
+				external: test.external,
+			}
+
+			found, err := je.processJumpEngineEntry(0x8010, caller, 0x8000)
+			assert.NoError(t, err)
+			assert.Equal(t, test.found, found)
+			assert.Equal(t, !test.found, caller.terminated)
+			assert.False(t, mapper.OffsetInfo(0x8010).IsType(program.FunctionReference))
+			assert.Equal(t, test.found, mapper.OffsetInfo(0x8012).IsType(program.FunctionReference))
+		})
+	}
+}

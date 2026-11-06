@@ -63,6 +63,11 @@ type jumpEngineCaller struct {
 	entries           int  // count of referenced functions in the table
 	terminated        bool // marks whether the end of the table has been found
 	tableStartAddress uint16
+	// external marks a table that a dispatcher reads with an index. It is
+	// not after a call.
+	external bool
+	// skippedFirst marks a table whose first word is an unused zero word.
+	skippedFirst bool
 }
 
 // JumpEngine implements jump engine detection and processing.
@@ -136,7 +141,9 @@ func (j *JumpEngine) GetFunctionTableReference(context uint16, dataReferences []
 		return false
 	}
 
-	jumpEngine := &jumpEngineCaller{}
+	jumpEngine := &jumpEngineCaller{
+		external: true,
+	}
 	j.jumpEngineCallersAdded[context] = jumpEngine
 	j.jumpEngineCallers = append(j.jumpEngineCallers, jumpEngine)
 
@@ -356,6 +363,15 @@ func (j *JumpEngine) handleJumpEngineCaller(caller, codeBaseAddress uint16) erro
 	return err
 }
 
+// tableEntryIsCode reports whether a table entry is code, has a code hint,
+// or has code evidence.
+func (j *JumpEngine) tableEntryIsCode(address uint16, offsetInfo1, offsetInfo2 *offset.DisasmOffset) bool {
+	return offsetInfo1.IsType(program.CodeOffset|program.CodeAsData) ||
+		offsetInfo2.IsType(program.CodeOffset|program.CodeAsData) ||
+		offsetInfo1.CodeHint != program.UnknownOffset || offsetInfo2.CodeHint != program.UnknownOffset ||
+		j.tableEntryHasCodeEvidence(address)
+}
+
 // tableEntryHasCodeEvidence checks both bytes before a table can claim them.
 func (j *JumpEngine) tableEntryHasCodeEvidence(address uint16) bool {
 	evidence, ok := j.dis.(executionEvidence)
@@ -381,25 +397,27 @@ func (j *JumpEngine) processJumpEngineEntry(address uint16, jumpEngine *jumpEngi
 	if err != nil {
 		return false, fmt.Errorf("reading memory word: %w", err)
 	}
-	if destination < codeBaseAddress || destination >= j.arch.LastCodeAddress() {
-		jumpEngine.terminated = true
-		return false, nil
-	}
-
 	offsetInfo1 := j.mapper.OffsetInfo(address)
 	offsetInfo2 := j.mapper.OffsetInfo(address + 1)
 
 	// if the potential jump table entry is already marked as code, the table end is reached
-	if offsetInfo1.IsType(program.CodeOffset|program.CodeAsData) ||
-		offsetInfo2.IsType(program.CodeOffset|program.CodeAsData) ||
-		offsetInfo1.CodeHint != program.UnknownOffset || offsetInfo2.CodeHint != program.UnknownOffset ||
-		j.tableEntryHasCodeEvidence(address) {
+	if j.tableEntryIsCode(address, offsetInfo1, offsetInfo2) {
+		jumpEngine.terminated = true
+		return false, nil
+	}
+
+	if destination < codeBaseAddress || destination >= j.arch.LastCodeAddress() {
+		if unusedFirstEntry(jumpEngine, destination) {
+			jumpEngine.entries++
+			jumpEngine.skippedFirst = true
+			return j.processJumpEngineEntry(address+2, jumpEngine, codeBaseAddress)
+		}
 
 		jumpEngine.terminated = true
 		return false, nil
 	}
 
-	if jumpEngine.entries == 0 {
+	if jumpEngine.entries == 0 || jumpEngine.skippedFirst && jumpEngine.entries == 1 {
 		offsetInfo1.SetType(program.JumpTable)
 	}
 
@@ -423,4 +441,11 @@ func (j *JumpEngine) processJumpEngineEntry(address uint16, jumpEngine *jumpEngi
 	j.dis.AddAddressToParse(destination, destination, address, nil, true)
 
 	return true, nil
+}
+
+// unusedFirstEntry reports whether the first word of an external table is a
+// zero word. A program can keep such a word for index 0 and dispatch only
+// the other indexes. The table scan then continues with the next word.
+func unusedFirstEntry(jumpEngine *jumpEngineCaller, destination uint16) bool {
+	return jumpEngine.external && jumpEngine.entries == 0 && destination == 0
 }

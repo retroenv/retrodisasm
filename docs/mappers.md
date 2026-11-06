@@ -267,6 +267,13 @@ helper continues after its call. The analysis applies the linear helper code
 with two return addresses, one of them with a carry into the high byte. If
 the jump goes to the address after the call for both values, the helper is
 not a dispatcher, and the bytes after its calls are code.
+
+An external jump table is a table of words that a dispatcher reads with an
+index. A program can keep a zero word as the first word of such a table and
+dispatch only the indexes from one. The table scan does not stop at this
+first zero word. It continues with the next word. A word that is code, has
+a code hint, or has code evidence ends the scan before this check. A zero
+word after the first word ends the scan.
 The analysis also recognizes call helpers that pull the return address,
 add two or three bytes, and push the adjusted address through X or Y.
 These calls have one inline target word and an optional extra byte. Code
