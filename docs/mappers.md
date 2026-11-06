@@ -261,6 +261,12 @@ clear this result. Bank guesses do not establish these flag results.
 An indirect jump alone does not identify an inline jump table. A short
 dispatcher must remove the return address before bytes after its calls can
 be treated as table entries. External tables keep the normal call return.
+A helper can also pull the return address, add one, and jump through the
+result, for example after it saves the return address of its caller. Such a
+helper continues after its call. The analysis applies the linear helper code
+with two return addresses, one of them with a carry into the high byte. If
+the jump goes to the address after the call for both values, the helper is
+not a dispatcher, and the bytes after its calls are code.
 The analysis also recognizes call helpers that pull the return address,
 add two or three bytes, and push the adjusted address through X or Y.
 These calls have one inline target word and an optional extra byte. Code

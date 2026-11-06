@@ -40,7 +40,8 @@ func (ex *mappingExplorer) endsInlineCall(state mapper.Snapshot, ins flowInstruc
 
 // inlineJumpDispatcher checks a short linear helper that removes the return
 // address and ends with an indirect jump. Such a helper cannot return to its
-// inline table. Calls, branches, and bank writes make the result unknown.
+// inline table. Calls, branches, and bank writes make the result unknown. A
+// helper that jumps to the address after its call is not a dispatcher.
 func (ex *mappingExplorer) inlineJumpDispatcher(state mapper.Snapshot, start uint16) bool {
 	depth := 0
 	for size := 0; size < jumpEngineMaxContextSize; {
@@ -49,7 +50,7 @@ func (ex *mappingExplorer) inlineJumpDispatcher(state mapper.Snapshot, start uin
 			return false
 		}
 		if ins.op.Instruction.Name == cpu6502.JmpName {
-			return ins.op.Addressing == cpu6502.IndirectAddressing && depth <= -2
+			return ex.inlineDispatcherJump(state, start, start+uint16(size), ins, depth)
 		}
 		if ins.op.Addressing == cpu6502.RelativeAddressing || ex.changesJumpMapping(ins) {
 			return false
@@ -74,6 +75,15 @@ func (ex *mappingExplorer) inlineJumpDispatcher(state mapper.Snapshot, start uin
 	}
 
 	return false
+}
+
+// inlineDispatcherJump checks the final jump of a linear helper. The jump
+// must be indirect after the helper removes the return address, and it must
+// not go to the address after the call.
+func (ex *mappingExplorer) inlineDispatcherJump(state mapper.Snapshot, start, jump uint16, ins flowInstruction,
+	depth int) bool {
+
+	return ins.op.Addressing == cpu6502.IndirectAddressing && depth <= -2 && !ex.continuesAfterCall(state, start, jump)
 }
 
 // plausibleTransferPrefix checks a straight code prefix before its first

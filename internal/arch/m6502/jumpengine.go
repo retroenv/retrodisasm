@@ -72,7 +72,7 @@ func (ar *Arch6502) checkForIndirectJumpEngine(jumpAddress uint16, offsetInfo *o
 		external = ar.jumpEngine.GetFunctionTableReference(offsetInfo.Context, dataReferences)
 	}
 
-	inline := contextSize < jumpEngineMaxContextSize && ar.consumesReturnAddress(offsetInfo.Context, jumpAddress)
+	inline := ar.inlineDispatcher(offsetInfo.Context, jumpAddress)
 	if !inline && !external {
 		return nil
 	}
@@ -95,6 +95,14 @@ func (ar *Arch6502) checkForIndirectJumpEngine(jumpAddress uint16, offsetInfo *o
 	}
 
 	return nil
+}
+
+// inlineDispatcher reports whether a short linear helper removes the return
+// address before its indirect jump. A helper that jumps to the address after
+// its call is not a dispatcher.
+func (ar *Arch6502) inlineDispatcher(context, jumpAddress uint16) bool {
+	return jumpAddress-context+3 < jumpEngineMaxContextSize && ar.consumesReturnAddress(context, jumpAddress) &&
+		!ar.continuesAfterCall(context, jumpAddress)
 }
 
 // consumesReturnAddress checks a short linear dispatcher. Two unmatched

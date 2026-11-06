@@ -216,6 +216,12 @@ The comparison with the interrupt-JMP stage has 42 reports. Trolls adds 418 samp
 
 The comparison marks Trolls as regressed because it loses one sampled start at `$8499`. This byte is `$2C`, a `BIT` absolute that skips the next instruction, and a real `jsr $849A` at `$B7E4` enters the skipped instruction. The program executes both starts, but the output can show only one of them. The output now shows `$849A` as code and `$8499` as a byte, and the overlap is one new conflict. Dudes with Attitude has a new raw overlap of the same type at `$8411`. Trolls has three new warnings after calls of `$E9B7`. This helper pulls more than its own return address, so its calls do not return. The output still decodes the bytes after these calls as code. Dudes with Attitude has one new `code-as-data` warning at `$84FF` from the false jump engine at `$EEB7`. The next stage removes this warning.
 
+### Completed stage: helpers that continue after the call
+
+Trolls on Treasure Island has helpers at `$EB63`, `$EB77`, and `$EB8B` with 36 calls. Dudes with Attitude has helpers at `$EEB7` and `$EECB` with 16 calls. Each helper pulls its return address, adds one, saves the return address of its caller, and executes `jmp ($16)`. Before this stage, the analysis treated these helpers as inline jump-table dispatchers, because they remove the return address before an indirect jump. Then the bytes after their calls became table entries. Now the analysis applies the linear helper code with two return addresses. If the jump goes to the address after the call for both values, the helper is not a dispatcher, and the code after its calls continues.
+
+The comparison with the inline-switch stage has 42 reports and no regression. Trolls adds 90 sampled starts and 860 starts outside the sample. Dudes with Attitude adds 52 sampled starts and 814 starts outside the sample, and it loses all its 7 warnings, also the `$84FF` warning of the previous stage. The total increases to 126,863 / 128,290 sampled starts, with 17 conflicts. The gate passes on the exact source of this stage.
+
 ### Last complete corpus: `319b2b0`
 
 The run covered 46 ROMs and 64 reports. All 46 ROMs reassembled exactly. All 64 reports were completely equal to the preceding `61f6214` reports. The status table selects the largest recorded sample for each PRG checksum: 143,106 of 168,658 sampled physical starts decoded, with 47 conflicts. These are sampled coverage counts, not the percentage of project work completed.
