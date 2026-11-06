@@ -236,6 +236,7 @@ type mappingExplorer struct {
 	loopPaths        map[loopOrigin]*loopPaths
 	loopCursorPaths  map[loopCursor]branchPath
 	localLoopPaths   map[branchPath]int
+	counterLoops     map[branchPath]counterLoop // loop range of each counter loop path
 	dispatchPrefixes set.Set[loopOrigin]
 	nextLoopPath     branchPath
 
@@ -805,8 +806,10 @@ func (ex *mappingExplorer) followBranch(loc, next flowLocation, regs registers, 
 
 // enqueueFrom enqueues a successor of an instruction. A successor in another
 // CPU window can be in another bank view, so it is an entry of the static
-// analysis.
+// analysis. An edge from outside a counter loop to its start leaves the
+// counter path of an earlier run of the loop.
 func (ex *mappingExplorer) enqueueFrom(loc, next flowLocation, regs registers) {
+	next.path = ex.loopEntryPath(loc, next)
 	if next.pc/windowSize != loc.pc/windowSize {
 		next.state = ex.mem.ForgetGuesses(next.state, next.pc)
 		ex.markFlow(next, next.pc, mapper.EntryLocation)

@@ -248,12 +248,21 @@ Reader loops keep known ROM read positions separate under the normal
 exploration budget. Repeated positions merge. An unknown stack pointer does
 not supply a return address. The read position is the next ROM load of the
 loop. The scan for this load checks up to eight instructions. It applies the
-register and RAM operations and continues after a branch. A call, a jump, a
-return, or a stack operation ends the scan.
+register and RAM operations and continues after a branch. It also continues
+in the function of a direct call, because a reader can load its bytes in a
+helper. Another jump, a return, or a stack operation ends the scan.
 
 Indexed RAM store loops can keep known X or Y counters through nested calls.
 Each loop origin admits up to 16 index values. Other values use a shared path.
 These local loop paths do not replace the caller's path after a return.
+The counter step is usually directly before the branch back to the loop
+start. It can also be at another position in the loop body. Then the body
+must step the register once, must not load it, and must write RAM with an
+index from it. A zero test after the step must leave the loop, and a compare
+with an immediate value can come before this test. An edge from outside the
+loop to its start begins a new run of the loop. This run does not continue on
+the counter path of the last iteration of an earlier run, because that path
+would join the new counter value with the old value.
 
 When a known path leads directly from one conditional branch to another,
 the analysis keeps the result of the first flag test. Complementary

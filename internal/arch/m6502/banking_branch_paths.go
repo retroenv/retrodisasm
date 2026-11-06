@@ -152,6 +152,7 @@ func (ex *mappingExplorer) retireLoopPaths() {
 	for path, context := range ex.localLoopPaths {
 		if !ex.currentInputs(context) {
 			delete(ex.localLoopPaths, path)
+			delete(ex.counterLoops, path)
 		}
 	}
 }
