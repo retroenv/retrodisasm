@@ -243,7 +243,10 @@ consumes that frame and uses an indirect jump or RTS, the caller continues
 at the computed address. This also follows code after variable inline data.
 Reader loops keep known ROM read positions separate under the normal
 exploration budget. Repeated positions merge. An unknown stack pointer does
-not supply a return address.
+not supply a return address. The read position is the next ROM load of the
+loop. The scan for this load checks up to eight instructions. It applies the
+register and RAM operations and continues after a branch. A call, a jump, a
+return, or a stack operation ends the scan.
 
 Indexed RAM store loops can keep known X or Y counters through nested calls.
 Each loop origin admits up to 16 index values. Other values use a shared path.
@@ -262,6 +265,20 @@ The analysis also recognizes call helpers that pull the return address,
 add two or three bytes, and push the adjusted address through X or Y.
 These calls have one inline target word and an optional extra byte. Code
 continues after these operands in both mapping exploration and output decoding.
+
+A switch helper reads a value table after its call and jumps to the target
+of the matching record, or to a default target. The static analysis checks
+a call to a helper that pulls the return address into a zero-page pointer
+at its start. Zero-page stores can come before the pulls. The analysis
+follows all paths of the helper with the known return address and the
+inline bytes. Other RAM values are unknown, so a branch on them continues on
+both paths. A path that reaches an earlier state ends. Each path must end at
+an indirect `JMP` with a known target after the helper removes the complete
+return address. The helper cannot call, return, or push, and it can write
+only known RAM bytes. The evaluation has limits of 4,096
+instructions, 256 paths, and 256 inline bytes. If all paths end correctly,
+the inline bytes are data, the call has no continuation, and the targets
+are code.
 
 Indirect jumps can use separate low-byte and high-byte target arrays. The
 analysis checks that two indexed loads write the two bytes of the jump

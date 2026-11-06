@@ -191,31 +191,57 @@ func (ex *mappingExplorer) ramCounterLoad(loc flowLocation, compare flowInstruct
 	return flowInstruction{}, false
 }
 
+// inlineROMCursor returns the ROM position of the next load in a return
+// address reader. The scan applies the register and RAM operations before
+// the load, and it continues after a branch. The position only separates the
+// loop iterations, so that each iteration keeps a known read index. Calls,
+// jumps, returns, and stack operations end the scan.
 func (ex *mappingExplorer) inlineROMCursor(state mapper.Snapshot, pc uint16, regs registers) (int, bool) {
 	for range 8 {
 		ins, ok := readFlowInstruction(ex.mem, state, pc)
-		if !ok || ins.op.Instruction.Unofficial {
+		if !ok || !inlineCursorStep(ins) {
 			return 0, false
 		}
+
 		switch ins.op.Instruction.Name {
 		case cpu6502.LdaName, cpu6502.LdxName, cpu6502.LdyName:
-		default:
-			return 0, false
-		}
-
-		if ins.op.Addressing != cpu6502.ImmediateAddressing {
+			if ins.op.Addressing == cpu6502.ImmediateAddressing {
+				break
+			}
 			address, known := ins.address(regs)
-			if !known || address < prgStartAddress {
+			if !known {
 				return 0, false
 			}
-			return ex.views.Mapping(state).Physical(address)
+			if address >= prgStartAddress {
+				return ex.views.Mapping(state).Physical(address)
+			}
 		}
 
-		regs = ins.apply(ex.mem, state, regs)
+		if ins.op.Addressing != cpu6502.RelativeAddressing {
+			regs = ins.apply(ex.mem, state, regs)
+		}
+
 		pc += uint16(ins.size)
 	}
 
 	return 0, false
+}
+
+// inlineCursorStep reports whether the cursor scan can apply the instruction.
+func inlineCursorStep(ins flowInstruction) bool {
+	name := ins.op.Instruction.Name
+	if ins.op.Instruction.Unofficial || name == cpu6502.JsrName ||
+		cpu6502.NotExecutingFollowingOpcodeInstructions.Contains(name) {
+
+		return false
+	}
+
+	switch name {
+	case cpu6502.PhaName, cpu6502.PhpName, cpu6502.PlaName, cpu6502.PlpName, cpu6502.TsxName, cpu6502.TxsName:
+		return false
+	default:
+		return true
+	}
 }
 
 func counterMatchesCompare(step, compare flowInstruction) bool {

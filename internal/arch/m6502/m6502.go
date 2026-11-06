@@ -165,6 +165,9 @@ type Arch6502 struct {
 
 	tableHelpers   map[callTableKey]callTableHelper
 	inlineOperands set.Set[uint16]
+	// inlineSwitchCalls keeps the calls of helpers that select a target
+	// from inline data and do not return.
+	inlineSwitchCalls set.Set[uint16]
 
 	moduleSources        set.Set[uint16]
 	pendingModuleVectors []moduleVector
@@ -260,9 +263,13 @@ func (ar *Arch6502) ProcessOffset(address uint16, offsetInfo *offset.DisasmOffse
 			return false, err
 		}
 	} else if !isSecondComplementaryBranch {
-		// Only add following address if this is not a second complementary branch
-		followingOpcodeAddress := ar.inlineCallContinuation(pc, offsetInfo)
-		ar.dis.AddAddressToParse(followingOpcodeAddress, offsetInfo.Context, address, instruction, false)
+		// Only add following address if this is not a second complementary branch.
+		// A call to an inline switch helper does not return.
+		if !ar.followInlineSwitch(pc, offsetInfo) {
+			followingOpcodeAddress := ar.inlineCallContinuation(pc, offsetInfo)
+			ar.dis.AddAddressToParse(followingOpcodeAddress, offsetInfo.Context, address, instruction, false)
+		}
+
 		if err := ar.checkForJumpEngineCall(pc, offsetInfo); err != nil {
 			return false, err
 		}
