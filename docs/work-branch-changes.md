@@ -59,7 +59,7 @@ Each probe used a detached worktree of `main` in the scratchpad directory. The s
 | Probe (2026-10-27) | Setup | Result |
 |-------|-------|--------|
 | S1: KIL fix | `main` plus the `m6502.go` hunk of 8d82c00 and `halt_test.go` | The test fails without the fix and passes with it. `./internal/disasm`, `./internal/arch/m6502`, and `./internal/pipeline` pass. |
-| S2: quality report | `main` plus `internal/quality`, `internal/emulation`, `go.mod`, `go.sum`, `internal/pipeline/pipeline.go`, `internal/pipeline/quality.go`, `internal/options/options.go` without the `Emulate` lines, `internal/mapper/instruction_location.go`, `internal/mapper/expansion.go` with the GTROM register constants, and a 25-line `internal/disasm/executed.go` shim | Build passed. Tests of mapper, m6502, disasm, pipeline, quality, emulation, and jumpengine passed. `golangci-lint run ./...` reported 0 issues. `-quality -quality-frames 10` printed the report for NROM, MMC1, UNROM, MMC3, and AxROM ROMs. The `hinted` subtest and `TestProtectedOperandBranchRoundTrip` need `-emulate` and move to S12. |
+| S2: quality report (first form, see section 9) | `main` plus `internal/quality`, `internal/emulation`, `go.mod`, `go.sum`, `internal/pipeline/pipeline.go`, `internal/pipeline/quality.go`, `internal/options/options.go` without the `Emulate` lines, `internal/mapper/instruction_location.go`, `internal/mapper/expansion.go` with the GTROM register constants, and a 25-line `internal/disasm/executed.go` shim | Build passed. Tests of mapper, m6502, disasm, pipeline, quality, emulation, and jumpengine passed. `golangci-lint run ./...` reported 0 issues. `-quality -quality-frames 10` printed the report for NROM, MMC1, UNROM, MMC3, and AxROM ROMs. The `hinted` subtest and `TestProtectedOperandBranchRoundTrip` need `-emulate` and move to S12. |
 | S3: dispatch discovery | `main` plus the non-banking hunks of Parts 13, 14, and 15, with tests changed from mapper 9 and 30 to mappers 0, 2, and 7, and two new NROM pipeline tests | Build passed. Tests of mapper, m6502, disasm, pipeline, and jumpengine passed. `golangci-lint run ./...` reported 0 issues. Without the hooks, the split-table and RTS tests fail, also for NROM. |
 | S4 option A: boards on the `main` model | `main` plus nine latch boards (11, 30, 34, 66, 71, 79, 111, 180, 232) adapted to the `main` mapper model, with the three-state bus conflict | Build passed. Tests of mapper, m6502, disasm, pipeline, and jumpengine passed. Lint reported one `perfsprint` finding in the new test file. 17 real ROMs of these mappers reassembled ("Verification successful"). `main` rejects them. |
 | S4 option B: branch mapper model without views | Branch `internal/mapper` without `view.go` and `view_write.go`, with `main` versions of `trace.go` and `cdl.go`, and with the RAM state of Part 7 disabled | Output was byte-identical to `main` on 36 random ROMs and 6 real MMC1 and MMC3 ROMs. All board pipeline tests passed, including MMC2 and MMC4. |
@@ -107,7 +107,7 @@ Use these rules for every stage:
 3. Extract by hunk. Adapt the code to the target interfaces. Do not copy a mixed file in full.
 4. A stage must be a working improvement. It must have a caller and a visible effect: a new or better output, a new supported mapper, a new option, or less time or memory. Do not merge a library or a field that only a later stage uses. Move such hunks to the stage that uses them.
 5. Run the focused checks of each part in the stage. Then run the full project gates once on the complete candidate.
-6. From stage S2 on, measure the candidate with the quality report against the previous target (see "Stage measurement" below). Record the result. A coverage loss on a ROM blocks the stage until it is fixed or until the user accepts it.
+6. From stage S3 on, measure the candidate with the measurement branch against the previous target (see "Stage measurement" below). Record the result. A coverage loss on a ROM blocks the stage until it is fixed or until the user accepts it.
 7. Record the tested commit, the dependency versions, the commands, and the results. A passing test on the source branch does not prove that an extracted candidate passes.
 8. Merge one approved stage at a time. Use the new target as the base of the next stage. A stage can merge as one commit for each part.
 9. If a check fails, stop. Repair the candidate before any dependent stage.
@@ -123,13 +123,22 @@ Project gates (from the `Makefile`):
 
 Cap the memory of test runs and ROM runs. Example: `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 env GOMAXPROCS=4 GOMEMLIMIT=3GiB make test`.
 
+**Measurement branch.** `main` has no emulator before stage S12, so `-quality-frames` is not available on `main` until then. The local branch `measure-coverage` holds the emulator and the coverage code for the measurements. It is `main` plus one commit that adds Parts 2 and 20 and the coverage files of Parts 1, 26, and 41.
+
+- Do not merge `measure-coverage` to `main` before stage S12. Do not use it as a source of output changes.
+- After each stage merges, merge the new `main` into `measure-coverage`.
+- To measure a candidate, merge it into `measure-coverage` in an isolated checkout, and build the binary there. Do not record that merge on the branch.
+- The measurement code does not change the analysis. Check this for each stage: without `-quality-frames`, the assembly of the measurement build must be byte-identical to the assembly of the candidate.
+- Stage S12 takes the difference between `measure-coverage` and `main`. It does not extract these files again from the source, because the branch has fixes that the source does not have (see Part 20 in section 9).
+
 **Stage measurement.** Use a fixed list of ROMs for each mapper that the stage changes, and the same frame count for each run (the probes used `-quality-frames 300`). Run the target and the candidate one ROM at a time with a memory cap. Record for each ROM: reassembly result, sampled coverage, time, and maximum RSS. The local ROM corpus (`internal/testroms`) is not in Git. Record the PRG checksums of the ROMs with the result.
 
 Dependency control:
 
 - At `099b6a9`, `go.mod` adds one requirement: `github.com/retroenv/nesgoemu v0.0.0-20261027004052-fd5bc4174b48`. The `retrogolib` pin does not change.
 - The source has no `replace` line and no `go.work` file. Keep it so. Run Go commands with `GOWORK=off` when a parent directory has a workspace file.
-- Stage S2 adds the final requirement. Run `go mod tidy` in its candidate and check that `go.mod` and `go.sum` match the source.
+- A separate commit before stage S2 moves the `retrogolib` pin to `v0.0.0-20261103145819-955419e56508` (`955419e`). That commit corrects the memory categories of `adc`, `eor`, `ora`, and `sbc` and adds `Opcode.Size`. It changes the output. Stage S2 does not change `go.mod` or `go.sum`.
+- The measurement branch and stage S12 add the `nesgoemu` requirement. The pin on the measurement branch is `v0.0.0-20261103051526-30a961334786`, and it uses the same `retrogolib` pin as `main`. Run `go mod tidy` in the candidate and check that it makes no change.
 
 ## 4. Stages and dependencies
 
@@ -138,17 +147,17 @@ Each stage depends only on stages with a lower number. The stage table has no cy
 | Stage | User-visible improvement | Parts | Requires | Review risk | Evidence |
 |-------|--------------------------|-------|----------|-------------|----------|
 | S1 | Code tracing stops at KIL (jam) opcodes | 3 | - | Low | Probe S1 |
-| S2 | New options `-quality` and `-quality-frames`: a quality report and sampled coverage for every NES ROM | 1, 2, 20 (without the hinted tests), quality files of 26 and 41 | - | Low | Probe S2 |
+| S2 | New option `-quality`: a report of heuristic quality signals for every NES ROM | 1 (signal files), 20 (`-quality` only) | - | Low | Probe S2, then remove the emulator (2026-11-03) |
 | S3 | Split jump tables, RTS tables, and inline call operands are decoded, also in unbanked ROMs | 13, 14a, 15a | - | Medium | Probe S3 |
 | S4 | New mappers 9, 10, 11, 30, 34, 66, 71, 79, 111, 180, and 232; single-bank boards map at power-on | 4, 5, 6, 22, 23, 24, 25, 38a, 39a | - | Medium | Probe S4 option B (A as fallback) |
 | S5 | Bank views: each bank is traced at the CPU origin where it runs; large coverage gains on MMC1, MMC3, and AxROM | 8, 28b | S4 | High | Probe S5; fix or accept the 1943 regression |
-| S6 | Bank origins from known code and power-on vectors; cleaner output origin by quality score | 9, 41 | S2, S5 | Medium | Not probed |
+| S6 | Bank origins from known code and power-on vectors; cleaner output origin by quality score | 9, 41 (without its coverage files) | S2, S5 | Medium | Not probed |
 | S7 | Speculative bank exploration; fewer split instructions at guessed targets | 10, 28a | S5 | High | Not probed |
 | S8 | Bank switches through zero-page constants, carry flow, and stack saves | 11 | S4, S7 | High | Not probed |
 | S9 | RAM and pointer tracking across banked calls; parse order; faster joins | 7, 12, 30, 31 | S7, S8 | High | Not probed; Part 7 alone makes output worse |
 | S10 | Banked dispatch: indirect calls, split-table callers, RAM callbacks, inline and RTS tables in banked code, inferred-entry evidence | 14b, 15b, 16, 17, 29 | S3, S9 | High | Not probed |
 | S11 | Interleaved, stepped, and high-byte-first tables; ROM-table callbacks; ROM data pointers | 33 | S10 | Medium | Not probed |
-| S12 | New option `-emulate`; executed code stays code; execution evidence at CPU addresses; hints for mappers 71 and 79 | 18, 19, 26 (rest), 27 | S2, S6, S9 | High | Not probed |
+| S12 | New options `-emulate` and `-quality-frames`; sampled coverage in the quality report; executed code stays code; execution evidence at CPU addresses; hints for mappers 71 and 79 | 1 (coverage files), 2, 18, 19, 20 (`-quality-frames`), 26, 27, coverage files of 41 | S2, S6, S9 | High | Not probed |
 | S13 | Inline readers, complementary branch conditions, computed RTS targets | 32 | S10 | Medium | Not probed |
 | S14 | Caller RAM sources and value precision | 34 | S11, S13 | High | Not probed |
 | S15 | RAM interrupt handlers | 35 | S10, S14 | High | Not probed |
@@ -158,24 +167,24 @@ Each stage depends only on stages with a lower number. The stage table has no cy
 | S19 | Checkpoint work of 59827e1, after its regressions are fixed | 42 | S14-S18 | High | Hold |
 | S20 | Documentation and final audit | 21 | all | Low | - |
 
-Stages S1, S2, S3, and S4 have no dependency. They can merge in any order. S2 first is useful: it gives the measurement for all later stages. S4 option B adds the branch mapper model (Part 4) with no output change for the old mappers. Option A adapts the boards to the `main` model. Use option A only if Part 4 review blocks the stage, because S5 replaces the adapted code.
+Stages S1, S2, S3, and S4 have no dependency. They can merge in any order. S2 does not give the coverage measurement. The measurement branch gives it (see section 3). S4 option B adds the branch mapper model (Part 4) with no output change for the old mappers. Option A adapts the boards to the `main` model. Use option A only if Part 4 review blocks the stage, because S5 replaces the adapted code.
 
 Part to stage map. "a" is the part of a split part that the earlier stage takes. "b" is the rest.
 
 | Part | Stage | Part | Stage | Part | Stage |
 |------|-------|------|-------|------|-------|
-| 1 | S2 | 15a, 15b | S3, S10 | 29 | S10 |
-| 2 | S2 | 16 | S10 | 30 | S9 |
+| 1 | S2, S12 | 15a, 15b | S3, S10 | 29 | S10 |
+| 2 | S12 | 16 | S10 | 30 | S9 |
 | 3 | S1 | 17 | S10 | 31 | S9 |
 | 4 | S4 | 18 | S12 | 32 | S13 |
 | 5 | S4 | 19 | S12 | 33 | S11 |
-| 6 | S4 | 20 | S2 | 34 | S14 |
+| 6 | S4 | 20 | S2, S12 | 34 | S14 |
 | 7 | S9 | 21 | S20 | 35 | S15 |
 | 8 | S5 | 22 | S4 | 36 | S16 |
 | 9 | S6 | 23 | S4 | 37 | S17 |
 | 10 | S7 | 24 | S4 | 38a, 38b | S4, S16 |
 | 11 | S8 | 25 | S4 | 39a, 39b | S4, S16 |
-| 12 | S9 | 26 | S2 (quality files), S12 | 40 | S18 |
+| 12 | S9 | 26 | S12 | 40 | S18 |
 | 13 | S3 | 27 | S12 | 41 | S6 |
 | 14a, 14b | S3, S10 | 28a, 28b | S7, S5 | 42 | S19 |
 
@@ -245,7 +254,7 @@ The file lists of Parts 1-21 come from the review at `7a69872`. Later commits ad
 
 A new file can have hunks in later parts. The first part that owns the file adds its text. Later parts add their hunks. If the first part cannot compile with the final text, take the version of the commit that matches the part.
 
-"Add on target" means that the row needs new work on the target. The source has no ready patch for it. The stages S2 and S3 need such work: a shim in `internal/disasm/executed.go` for S2, and tests that use mappers that `main` supports for S3.
+"Add on target" means that the row needs new work on the target. The source has no ready patch for it. Stage S3 needs such work: tests that use mappers that `main` supports.
 
 Read-only commands (the source commit is fixed):
 
@@ -292,7 +301,7 @@ The file lists of these parts come from source `7a69872`. Later hunks in the sam
 
 #### Part 1: Quality measurement library
 
-Stage: S2.
+Stage: S2 (`flow.go`, `missed.go`, `physical.go`, `quality.go`, and their tests), S12 (`compare.go`, `overlap.go`, `sample.go`, `views.go`, and their tests).
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -306,7 +315,7 @@ Stage: S2.
 | `internal/quality/views.go` | New file: CodeView identifies a traced start at one CPU address | 6c373a4 |
 | `internal/quality/indirect_test.go`<br>`internal/quality/quality_test.go`<br>`internal/quality/review_test.go`<br>`internal/quality/sample_test.go`<br>`internal/quality/views_test.go` | New test files | 6c373a4, 39c8daa, bf0a4f3, d81ad58, 664c2b3, 2f79ee2, 5a99529 |
 
-Add the package `internal/quality`. It counts suspicious instructions: BRK, decimal mode, unofficial opcodes, hardware accesses that no register allows, ROM writes, bad branch targets, and code written as data. It scans data for possible missed code. It measures coverage against an execution sample and compares two measurements. Stage S2 merges this part with Parts 2 and 20, so the package has a caller. Take the final `internal/quality` package of the source, including the files of Parts 26 and 41. At `099b6a9` the package also imports `internal/mapper` for `InstructionLocation` and `HasExpansionRegister`. Take `internal/mapper/instruction_location.go`, `internal/mapper/expansion.go`, and the GTROM register constants in the same stage (Add on target: the GTROM constants come from `gtrom.go` of Part 38a).
+Add the package `internal/quality`. It counts suspicious instructions: BRK, decimal mode, unofficial opcodes, hardware accesses that no register allows, ROM writes, bad branch targets, and code written as data. It scans data for possible missed code. Stage S2 merges the signal files with the `-quality` hunks of Part 20, so the package has a caller. S2 has no `Report.Warnings`, no `Warning` type, and no `Report.Coverage`, because only the coverage code reads them. Stage S12 adds the coverage files: they measure coverage against an execution sample and compare two measurements. Take `internal/mapper/expansion.go` and the GTROM register constants in S2 (Add on target: the GTROM constants come from `gtrom.go` of Part 38a). `internal/mapper/instruction_location.go` belongs to S12.
 
 **Focused check.**
 
@@ -315,11 +324,11 @@ go vet ./internal/quality
 go test ./internal/quality
 ```
 
-**Exit condition.** The package builds and its tests pass in the S2 candidate. Only the S2 pipeline code imports it.
+**Exit condition.** The package builds and its tests pass in the S2 candidate. Only the pipeline imports it.
 
 #### Part 2: Emulation recorder and nesgoemu dependency
 
-Stage: S2.
+Stage: S12. The measurement branch has this part from the start (see section 3).
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -328,7 +337,7 @@ Stage: S2.
 | `internal/emulation/emulation.go` | New file: Package emulation runs a NES program in an emulator and records where its code starts in each PRG mapping | 39c8daa, 0659a98, d81ad58 |
 | `internal/emulation/emulation_test.go` | New test files | 39c8daa, 0659a98, c1f70de, 2dcfde3, d81ad58 |
 
-Add the package `internal/emulation`. It runs a NES program in `nesgoemu` for a number of frames with four input scripts. It records the executed opcodes, the executed operands, and the CPU windows where each run changed the PRG mapping. Add the `nesgoemu` requirement to `go.mod`. At `099b6a9` the pin is `v0.0.0-20261027004052-fd5bc4174b48`. Take this final pin in S2. The source has no `replace` line. Commit 39c8daa added a local `replace` line and commit 0659a98 removed it. Do not copy the `go.mod` hunk of 39c8daa. Take the final `internal/emulation` package, including the operand views of Part 26. At `099b6a9` the operand view code is in `emulation.go` (`withoutCode`).
+Add the package `internal/emulation`. It runs a NES program in `nesgoemu` for a number of frames with four input scripts. It records the executed opcodes, the executed operands, and the CPU windows where each run changed the PRG mapping. Add the `nesgoemu` requirement to `go.mod`. At `099b6a9` the pin is `v0.0.0-20261027004052-fd5bc4174b48`. The measurement branch uses `v0.0.0-20261103051526-30a961334786`. The source has no `replace` line. Commit 39c8daa added a local `replace` line and commit 0659a98 removed it. Do not copy the `go.mod` hunk of 39c8daa. Take the final `internal/emulation` package, including the operand views of Part 26. At `099b6a9` the operand view code is in `emulation.go` (`withoutCode`).
 
 **Focused check.**
 
@@ -337,7 +346,7 @@ go mod tidy && git diff --exit-code go.mod go.sum   # compare with the source fi
 go test ./internal/emulation
 ```
 
-**Exit condition.** The package tests pass. `go.mod` has the pinned requirement and no `replace` line. `go.sum` matches the source. Only the S2 pipeline code imports `emulation`.
+**Exit condition.** The package tests pass. `go.mod` has the pinned requirement and no `replace` line. `go mod tidy` makes no change. Only the pipeline imports `emulation`.
 
 #### Part 3: Stop tracing at KIL opcodes
 
@@ -839,7 +848,7 @@ Stage: S12.
 | `internal/cli/cli.go` | Hunks | 39c8daa |
 | `internal/options/options.go` | Hunks (shared with parts 20) | 39c8daa |
 
-Stage S12 takes this part together with Parts 18, 26, and 27. Add the `hinted` subtest of `TestQualityExecutionSample` and `TestProtectedOperandBranchRoundTrip` here, because they need `-emulate`. Remove the S2 shim in `internal/disasm/executed.go` in the same stage.
+Stage S12 takes this part together with Parts 18, 26, and 27. Add the `hinted` subtest of `TestQualityExecutionSample` and `TestProtectedOperandBranchRoundTrip` here, because they need `-emulate`. `main` has no `internal/disasm/executed.go` before this stage. The measurement branch has a shim of this file. Replace the shim in this stage.
 
 Add the option `-emulate <frames>`. The disassembler runs the emulator before the bank exploration. It passes the executed code starts as hints (`ExplorationHints.Emulated`) and prefers emulated bank origins. The option documentation in `docs/options.md` lists the supported mappers. Also take these hunks from `internal/disasm/banks.go` (`emulationHints`, `emulationTimeout`) and from `internal/mapper/trace.go` (the `Emulated` field of `ExplorationHints`) with their uses in `view.go` and `banking.go`. The source commits are 39c8daa, c225ff8, and 0659a98. The generated file list cannot separate these hunks from Part 8.
 
@@ -855,7 +864,7 @@ go test ./internal/arch/m6502 ./internal/disasm ./internal/mapper ./internal/pip
 
 #### Part 20: The `-quality` and `-quality-frames` options
 
-Stage: S2.
+Stage: S2 (`-quality`), S12 (`-quality-frames`).
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -865,19 +874,23 @@ Stage: S2.
 | `internal/pipeline/quality.go` | New file | bf0a4f3 |
 | `internal/pipeline/quality_test.go` | New test files | bf0a4f3, 0044aba |
 
-Stage S2 takes this part. Leave the `Emulate` and `EmulateFrames` lines of `internal/options/options.go` for Part 19. Leave the `hinted` subtest of `TestQualityExecutionSample` and `TestProtectedOperandBranchRoundTrip` for S12. `internal/cli` needs no change, because the flags come from the struct tags. Add on target: a 25-line `internal/disasm/executed.go` shim. Its `ExecutedCode`, `ExecutedViews`, and `ExecutedOperandViews` return nil, and `HasExecutionHints` reports whether a Code/Data Log is set.
+Stage S2 adds the option `-quality`. The pipeline writes the quality report to stderr. `internal/cli` needs no change, because the flags come from the struct tags. S2 has no `internal/pipeline/quality.go`: the pipeline calls `quality.Analyze` directly. S2 writes its own `internal/pipeline/quality_test.go` (`TestQualityReport`), because the source tests need an execution sample.
 
-Add the options `-quality` and `-quality-frames <frames>`. The pipeline writes the quality report to stderr. With `-quality-frames`, the pipeline runs the emulator for the sample and does not add hints to the analysis. The option fails for a non-NES system and for `-binary`.
+The measurement branch and stage S12 add the option `-quality-frames <frames>`. With this option, the pipeline runs the emulator for the sample and does not add hints to the analysis. The option fails for a non-NES system and for `-binary`. Leave the `Emulate` and `EmulateFrames` lines of `internal/options/options.go` for Part 19. Leave the `hinted` subtest of `TestQualityExecutionSample` and `TestProtectedOperandBranchRoundTrip` for Part 19. The measurement branch has a 25-line `internal/disasm/executed.go` shim. Its `ExecutedCode`, `ExecutedViews`, and `ExecutedOperandViews` return nil, and `HasExecutionHints` reports whether a Code/Data Log is set.
 
 **Focused check.**
 
 ```sh
+# Stage S2
 go build ./...
+go test ./internal/quality
+go test ./internal/pipeline -run '^TestQualityReport$'
+# Measurement branch and stage S12
 go test ./internal/quality ./internal/emulation
 go test ./internal/pipeline -run '^(TestQualityExecutionSample|TestQualitySamplingRequiresNESCartridge)$'   # without the hinted subtest
 ```
 
-**Exit condition.** The module builds. The pipeline quality tests pass. `-quality-frames` with `-binary` returns an error.
+**Exit condition.** The module builds. The pipeline quality tests pass. In S2, `-quality` prints the report and `go list -deps ./...` does not list `nesgoemu`. On the measurement branch and in S12, `-quality-frames` with `-binary` returns an error.
 
 #### Part 21: Documentation and final audit
 
@@ -1005,7 +1018,7 @@ go test -count=1 ./internal/mapper -run '^(TestSinglePRGBankMapsBeforeControlWri
 
 #### Part 26: Execution evidence at CPU addresses and quality report extensions
 
-Stage: S12 (quality files in S2). Requires parts: 1, 2, 18, 19, 20. Source commits: 3a84c43, 556d969, c3035b9, 97afbdc, b082c34, e7bb76e.
+Stage: S12. Requires parts: 1, 2, 18, 19, 20. Source commits: 3a84c43, 556d969, c3035b9, 97afbdc, b082c34, e7bb76e.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -1024,7 +1037,7 @@ Stage: S12 (quality files in S2). Requires parts: 1, 2, 18, 19, 20. Source commi
 | `internal/emulation/operand_views_test.go`<br>`internal/jumpengine/executed_test.go`<br>`internal/mapper/instruction_location_test.go`<br>`internal/pipeline/executed_table_test.go`<br>`internal/quality/compare_overlap_test.go`<br>`internal/quality/executed_views_test.go`<br>`internal/quality/operand_views_test.go`<br>`internal/quality/output_issues_test.go` | New test files | 3a84c43, 97afbdc, b082c34, c3035b9, e7bb76e |
 | `internal/disasm/executed_test.go`<br>`internal/emulation/emulation_test.go`<br>`internal/pipeline/quality_test.go` | Test hunks for this part | 3a84c43, 556d969, c3035b9 |
 
-Execution samples record the CPU address of each executed opcode and operand. The quality report measures decoded, raw, and missing CPU views, operand conflicts, raw overlaps, and the output at lost sample locations. Executed-opcode priority applies only at the recorded CPU address. A jump-engine table stops at an executed opcode. Stage S2 takes the final `internal/quality` files of this part. Stage S12 takes the `internal/disasm`, `internal/emulation`, and `internal/jumpengine` hunks.
+Execution samples record the CPU address of each executed opcode and operand. The quality report measures decoded, raw, and missing CPU views, operand conflicts, raw overlaps, and the output at lost sample locations. Executed-opcode priority applies only at the recorded CPU address. A jump-engine table stops at an executed opcode. Stage S12 takes all of this part. The measurement branch already has the `internal/quality` files and the `internal/emulation` hunks.
 
 **Focused check.**
 
@@ -1052,7 +1065,7 @@ Stage: S12. Requires parts: 2, 19, 23, 24, 26. Source commits: eb1af37, 88ba32e.
 | `internal/emulation/camerica_test.go`<br>`internal/emulation/nina003_test.go` | New test files | 88ba32e, eb1af37 |
 | `internal/pipeline/camerica_test.go` | Test hunks for this part | eb1af37 |
 
-Stage S2 already pins the final `nesgoemu` version. This part adds the recorder tests for mappers 71 and 79 and the documentation of their hints. It also adds the pipeline test of Camerica emulation output.
+The measurement branch already pins the `nesgoemu` version. This part adds the recorder tests for mappers 71 and 79 and the documentation of their hints. It also adds the pipeline test of Camerica emulation output.
 
 **Focused check.**
 
@@ -1474,14 +1487,14 @@ Stage: S6. Requires parts: 1, 9, 26. Source commits: 8233918.
 | `internal/quality/unmatched_views.go` | New file | 8233918 |
 | `internal/disasm/merge_quality_test.go`<br>`internal/quality/bank_preservation_test.go`<br>`internal/quality/bank_score_test.go`<br>`internal/quality/unmatched_views_test.go` | New test files | 8233918 |
 
-The merge can choose a cleaner output origin for a bank by its quality score. The quality report lists decoded origins that no sample matches. The quality files come in S2. If `merge_quality.go` needs the `internal/disasm` hunks of 3a84c43, move this part to S12.
+The merge can choose a cleaner output origin for a bank by its quality score. The quality report lists decoded origins that no sample matches. Stage S6 adds `internal/quality/bank_score.go`, `internal/quality/bank_preservation.go`, and their tests. Add on target: `AnalyzeBank` shifts `Report.Warnings`, but `main` has no such field before S12. Leave out that loop in S6, and add it in S12. The hunks of `compare.go` and `executed_views.go`, and `unmatched_views.go` with its tests, belong to S12, because they are coverage code. If `merge_quality.go` needs the `internal/disasm` hunks of 3a84c43, move this part to S12.
 
 **Focused check.**
 
 ```sh
 go build ./...
 go test -count=1 ./internal/disasm -run '^(TestMergerUsesQualityWithoutLosingDecodedInstructions)$'
-go test -count=1 ./internal/quality -run '^(TestPreservesDecodedBankAcrossCPUOrigins|TestPreservesDecodedBankRejectsChangedOutput|TestPreservesDecodedBankDoesNotRequireRawStarts|TestCleanInstructionScoreUsesEvidenceSize|TestCleanInstructionScoreBounds|TestAnalyzeBankPreservesOffsetsAndInput|TestAnalyzeBankUsesMapperRegisters|TestCompareIdentifiesLossOfUnmatchedPhysicalDecode|TestUnmatchedDecodedRequiresSampleAndOutputEvidence|TestCompareKeepsMatchedLossSeparateFromUnmatchedLoss)$'
+go test -count=1 ./internal/quality -run '^(TestPreservesDecodedBankAcrossCPUOrigins|TestPreservesDecodedBankRejectsChangedOutput|TestPreservesDecodedBankDoesNotRequireRawStarts|TestCleanInstructionScoreUsesEvidenceSize|TestCleanInstructionScoreBounds|TestAnalyzeBankPreservesOffsetsAndInput|TestAnalyzeBankUsesMapperRegisters)$'
 ```
 
 **Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
@@ -1618,7 +1631,7 @@ A file in this table has hunks in more than one part. "Interleaved" means that t
 | `internal/arch/m6502/returns_test.go` | 10, 11 | S7, S8 | no |  |
 | `internal/arch/m6502/split_caller_state.go` | 16, 34 | S10, S14 | - |  |
 | `internal/arch/m6502/split_table.go` | 13, 16, 17, 33 | S3, S10, S11 | no | Part 13 adds the file. Parts 16 and 17 extend it. |
-| `internal/disasm/banks.go` | 8, 9, 10, 12, 18, 19, 26, 28, 30, 35, 37, 42 | S2, S5, S6, S7, S9, S12, S15, S17, S19 | yes | Part 8 takes the per-view analysis. Part 9 takes the origin choice. Part 19 takes the emulation hints (not listed in the Parts column). |
+| `internal/disasm/banks.go` | 8, 9, 10, 12, 18, 19, 26, 28, 30, 35, 37, 42 | S5, S6, S7, S9, S12, S15, S17, S19 | yes | Part 8 takes the per-view analysis. Part 9 takes the origin choice. Part 19 takes the emulation hints (not listed in the Parts column). |
 | `internal/disasm/banks_entries.go` | 12, 30, 33, 35, 37 | S9, S11, S15, S17 | - |  |
 | `internal/disasm/banks_entries_test.go` | 12, 30, 33, 34, 42 | S9, S11, S14, S19 | - |  |
 | `internal/disasm/banks_provenance_test.go` | 12, 18 | S9, S12 | yes |  |
@@ -1628,8 +1641,8 @@ A file in this table has hunks in more than one part. "Interleaved" means that t
 | `internal/disasm/disasm.go` | 8, 10, 12, 16, 18, 42 | S5, S7, S9, S10, S12, S19 | yes | Part 8 takes the fields. Later parts add small hooks. |
 | `internal/disasm/disasm_test.go` | 8, 14, 42 | S3, S5, S10, S19 | no |  |
 | `internal/disasm/entries_test.go` | 9, 12 | S6, S9 | no |  |
-| `internal/disasm/executed.go` | 18, 26 | S2, S12 | - |  |
-| `internal/disasm/executed_test.go` | 18, 26 | S2, S12 | - |  |
+| `internal/disasm/executed.go` | 18, 26 | S12 | - |  |
+| `internal/disasm/executed_test.go` | 18, 26 | S12 | - |  |
 | `internal/disasm/explored_operand.go` | 34, 37 | S14, S17 | - |  |
 | `internal/disasm/jumpengine_test.go` | 14, 16, 17 | S3, S10 | no |  |
 | `internal/disasm/merge.go` | 8, 9, 18, 41 | S5, S6, S12 | no | Part 8 takes the merge. Part 9 takes the origin merge. Part 18 takes the operand-label hunk. |
@@ -1642,9 +1655,9 @@ A file in this table has hunks in more than one part. "Interleaved" means that t
 | `internal/disasm/speculative_operand_test.go` | 10, 34 | S7, S14 | - |  |
 | `internal/disasm/split_table_test.go` | 13, 33 | S3, S11 | - |  |
 | `internal/disasm/unexplored_call_test.go` | 10, 29 | S7, S10 | - |  |
-| `internal/emulation/emulation.go` | 2, 26 | S2, S12 | - |  |
-| `internal/emulation/emulation_test.go` | 2, 26 | S2, S12 | - |  |
-| `internal/jumpengine/jumpengine.go` | 14, 26 | S2, S3, S10, S12 | - |  |
+| `internal/emulation/emulation.go` | 2, 26 | S12 | - |  |
+| `internal/emulation/emulation_test.go` | 2, 26 | S12 | - |  |
+| `internal/jumpengine/jumpengine.go` | 14, 26 | S3, S10, S12 | - |  |
 | `internal/mapper/layout.go` | 4, 5, 7, 8, 10, 11 | S4, S5, S7, S8, S9 | yes | Part 4 takes the state model. Part 8 takes `selectMapping`. Part 10 takes the guess helpers. Part 11 takes carry-related reads. |
 | `internal/mapper/mapper.go` | 4, 7 | S4, S9 | no |  |
 | `internal/mapper/mmc1.go` | 4, 5, 7 | S4, S9 | yes |  |
@@ -1660,12 +1673,12 @@ A file in this table has hunks in more than one part. "Interleaved" means that t
 | `internal/mapper/view_write.go` | 34, 42 | S14, S19 | - |  |
 | `internal/options/options.go` | 19, 20 | S2, S12 | no |  |
 | `internal/pipeline/camerica_test.go` | 23, 27 | S4, S12 | - |  |
-| `internal/pipeline/quality.go` | 20, 26 | S2, S12 | - |  |
+| `internal/pipeline/quality.go` | 20, 26 | S12 | - |  |
 | `internal/pipeline/quality_test.go` | 20, 26 | S2, S12 | - |  |
-| `internal/quality/compare.go` | 1, 26, 41 | S2, S6, S12 | - |  |
-| `internal/quality/executed_views.go` | 26, 41 | S2, S6, S12 | - |  |
+| `internal/quality/compare.go` | 1, 26, 41 | S12 | - |  |
+| `internal/quality/executed_views.go` | 26, 41 | S12 | - |  |
 | `internal/quality/quality.go` | 1, 38 | S2, S4, S16 | - |  |
-| `internal/quality/sample.go` | 1, 26 | S2, S12 | - |  |
+| `internal/quality/sample.go` | 1, 26 | S12 | - |  |
 | `internal/vars/vars.go` | 8, 10 | S5, S7 | no |  |
 | `internal/vars/vars_test.go` | 8, 10 | S5, S7 | no |  |
 
@@ -1727,7 +1740,7 @@ The guard that turns code which starts with JSR or JMP into unreadable I/O into 
 
 ## 9. Progress record
 
-Stage S1 is on `main` as `f793210`. Stage S2 merged to local `main` on 2026-11-02 as `62e2028` (not pushed). No other stage has merged. Fill in each part when its stage merges. The review refactor of 2026-10-27 is recorded first, because it changes the fixed source.
+Stage S1 is on `main` as `f793210`. No other stage has merged. Commit `62e2028` was the first form of stage S2. It was on local `main` on 2026-11-02 and is not on `main` now. Stage S2 now has only `-quality`. It is in the working tree of `main`, not committed. The emulator and the coverage code are on the measurement branch `measure-coverage`, not committed. Fill in each part when its stage merges. The review refactor of 2026-10-27 is recorded first, because it changes the fixed source.
 
 ### Review refactor on the source branch (2026-10-27)
 
@@ -1749,19 +1762,19 @@ Stage S1 is on `main` as `f793210`. Stage S2 merged to local `main` on 2026-11-0
 
 ### Part 1: Quality measurement library
 
-- Status: merged (stage S2), local `main` only, not pushed
-- Target commit: `62e2028` ("pipeline: add quality report options") on `main` at `f793210`.
-- Included files: all files of `internal/quality` at `099b6a9`, without changes. `internal/mapper/instruction_location.go` and its test, without changes. `internal/mapper/expansion.go` with the constants that this part needs (see "Later stages" in Part 20).
+- Status: signal files ready for stage S2, not committed. Coverage files on the measurement branch, for stage S12.
+- Target commit: -
+- Included files in S2: `flow.go`, `missed.go`, `physical.go`, `quality.go`, `expansion_test.go`, `indirect_test.go`, `physical_test.go`, and `quality_test.go` of `internal/quality`. `internal/mapper/expansion.go` with the constants that this part needs (see "Later stages" in Part 20).
 - Checks that ran: see Part 20.
 - Results: passed. See Part 20.
 
 ### Part 2: Emulation recorder and nesgoemu dependency
 
-- Status: merged (stage S2), local `main` only, not pushed
-- Target commit: `62e2028` ("pipeline: add quality report options") on `main` at `f793210`.
-- Included files: `go.mod`, `go.sum`, `internal/emulation/emulation.go`, `internal/emulation/emulation_test.go`, and `internal/emulation/operand_views_test.go`, all without changes from `099b6a9`.
+- Status: on the measurement branch, not committed. Planned for stage S12.
+- Target commit: -
+- Included files on the measurement branch: `go.mod`, `go.sum`, `internal/emulation/emulation.go`, `internal/emulation/emulation_test.go`, and `internal/emulation/operand_views_test.go`.
 - Not included: `internal/emulation/camerica_test.go` and `internal/emulation/nina003_test.go` (Part 27), `internal/emulation/gtrom_test.go` (Part 38).
-- Checks that ran: `go mod tidy` made no change. `go.mod` and `go.sum` are equal to `099b6a9`. They have no `replace` line. See Part 20 for the other checks.
+- Checks that ran: `go.mod` has no `replace` line. See Part 20 for the other checks.
 - Results: passed. See Part 20.
 
 ### Part 3: Stop tracing at KIL opcodes
@@ -1770,7 +1783,7 @@ Stage S1 is on `main` as `f793210`. Stage S2 merged to local `main` on 2026-11-0
 - Target commit: `f793210` ("m6502: stop code tracing at kil opcodes") on `main` at `8e3efb7`. `main` moved by one Makefile commit since the plan base `7551dcd`. This record first named `3585045`. That commit is not on `main`. `f793210` has the same parent and adds three lines to `internal/disasm/halt_test.go`.
 - Included files: `internal/arch/m6502/m6502.go` (the KIL condition of 8d82c00), `internal/disasm/halt_test.go` (final text of `099b6a9`). The test calls `testProgram` with ca65 NES options, because `newNESTestProgram` of the refactor is not on `main`.
 - Checks that ran (isolated worktree of `main`, `GOWORK=off GOPROXY=off`, memory cap 4G): `TestDisasmStopsAtKIL` fails without the fix and passes with it. `make lint`: 0 issues. `make test`: all packages pass with `-race`. `git diff --cached --check` printed nothing.
-- Results: passed. No stage measurement (the plan starts it at S2).
+- Results: passed. No stage measurement (the plan starts it after S1).
 
 ### Part 4: Mapper register-state model
 
@@ -1902,25 +1915,30 @@ Stage S1 is on `main` as `f793210`. Stage S2 merged to local `main` on 2026-11-0
 
 ### Part 20: The `-quality` and `-quality-frames` options
 
-- Status: merged (stage S2), local `main` only, not pushed
-- Target commit: `62e2028` ("pipeline: add quality report options") on `main` at `f793210`. The commit has 41 files, 4995 insertions, and 8 deletions.
-- Source: `099b6a9`. The commits `099b6a9..bc9f099` change no file of this stage.
-- Included files: `internal/pipeline/pipeline.go` and `internal/pipeline/quality.go` without changes. These files differ from `099b6a9` by design:
-  - `internal/options/options.go`: no `Emulate` flag and no `EmulateFrames` field.
-  - `internal/pipeline/quality_test.go`: no `hinted` subtest and no `TestProtectedOperandBranchRoundTrip`.
-  - `internal/disasm/executed.go`: the 25-line shim that this plan specifies.
-  - `internal/mapper/expansion.go`: also has the GTROM and NINA-003 control port constants. The plan named only the GTROM constants, but `HasExpansionRegister` also reads the NINA-003 constants.
-  - `docs/options.md`: no `-emulate` section, no references to `-emulate`, and no paragraph about executed-opcode priority (Part 26, stage S12).
+- Status: `-quality` ready for stage S2 in the working tree of `main`, not committed. `-quality-frames` on the measurement branch, not committed.
+- Target commit: -
+- Base: `main` at `f793210`. S2 changes `README.md`, `docs/options.md`, `internal/options/options.go`, and `internal/pipeline/pipeline.go`. S2 adds `internal/pipeline/quality_test.go`.
+- The measurement branch has these changes from the source. Stage S12 must keep them:
+  - `emulation.Run` returns an error above 216000 frames (one hour at 60 frames each second). Before this limit, `-quality-frames 100000000000` used all memory, because the input scripts allocate their events before the run starts.
+  - `emulation.Run` returns an error when the context is canceled. Before this change, an interrupted run printed a partial report as if it were complete.
+  - `docs/options.md` states the one-minute limit for each script and that a script can stop early. A request for 200000 frames gave 6810 frames in one minute, with exit status 0.
+  - `internal/pipeline/quality.go` names the timeout as `qualitySampleTimeout`.
+  - Struct field groups and multi-line literals in `internal/emulation` and `internal/quality`.
 - Later stages:
   - Stage S4 must move the constants of `expansion.go` to `nina003.go` and `gtrom.go`.
-  - Stage S12 must replace the shim, and restore the items of the list above: the `Emulate` lines, the two tests, and the `docs/options.md` text. It must also add the `EmulateFrames` line of `internal/cli/cli.go`.
-- Checks that ran (isolated worktree of `main`, `GOWORK=off GOPROXY=off`, memory cap 4G):
-  - The focused checks of Parts 1, 2, and 20, and `TestInstructionLocationOrder`.
+  - Stage S12 must replace the shim in `internal/disasm/executed.go`, add the `Emulate` lines, the two tests of Part 19, the `docs/options.md` text about `-emulate`, and the `EmulateFrames` line of `internal/cli/cli.go`.
+  - Stage S12 must sort the fields of the new structs and their literals alphabetically in each group (`.claude/go-standards.md`). On the measurement branch, only `internal/pipeline/pipeline.go` and the files that S2 shares in `internal/quality` are sorted.
+  - Stage S12 must examine `internal/emulation/emulation.go`. Its comments state that a direct transfer in the same mapping window is not a start. The code records a start after each `jmp` and each taken branch. Find which one is correct before the starts become analysis hints.
+- Open items of `-quality` in S2: the option does nothing on CHIP-8, without a message. With `-binary`, the report counts padding as data.
+- Checks that ran for S2 on 2026-11-03 (memory cap 4G, `GOWORK=off`):
   - `make build`. `make test`: all packages pass with `-race`. `make lint`: `golangci-lint run` reported 0 issues; `retrogolint` printed nothing.
-  - `-binary -quality-frames 1` returns the error "execution quality sampling requires a NES cartridge" and exit status 1.
-  - `git diff --cached --check` printed nothing. A build of the staged tree is byte-identical to the measured binary.
-- Stage measurement: one ROM at a time, memory cap 3G, `GOMAXPROCS=4`, `-quality-frames 300`, with `-verify`. S2 adds an option and does not change the analysis, so the check compares the output with `main` at `f793210`.
-- Results: passed. On all 14 ROMs, the output of the candidate is byte-identical to `main`, without and with `-quality-frames`. All 14 ROMs reassemble. The maximum RSS without `-quality-frames` changed by less than 13%. The table is the coverage baseline for later stages. The checksum is the first 12 digits of the SHA-1 of the complete `.nes` file, not of the PRG data.
+  - `go mod tidy -diff` printed nothing. `go list -deps ./...` does not list `nesgoemu`.
+  - `-quality-frames` returns "flag provided but not defined" and exit status 1.
+  - On all 14 ROMs of the table below, the assembly and the exit status are byte-identical to the pin commit. All 14 ROMs reassemble with `-verify`.
+  - The binary is 6591188 bytes. The binary of the pin commit is 6466219 bytes. The binary with the emulator is 10294222 bytes.
+- Checks that ran for the measurement branch on 2026-11-03: `make build`, `make test`, and `make lint` passed. `-quality-frames 300` returned exit status 0 on all 14 ROMs.
+- Stage measurement of `62e2028`, with the earlier pins: one ROM at a time, memory cap 3G, `GOMAXPROCS=4`, `-quality-frames 300`, with `-verify`. S2 adds an option and does not change the analysis, so the check compares the output with `main` at `f793210`.
+- Results: passed. On all 14 ROMs, the output of the candidate is byte-identical to `main`, without and with `-quality-frames`. All 14 ROMs reassemble. On 2026-11-03, the measurement branch with the new pins (`nesgoemu` `v0.0.0-20261103051526-30a961334786`, `retrogolib` `v0.0.0-20261030202147-ad3362adabac`) gave the same 14 coverage values. That run did not use `-verify` and did not measure time or RSS. The maximum RSS without `-quality-frames` changed by less than 13%. The table is the coverage baseline for later stages. The checksum is the first 12 digits of the SHA-1 of the complete `.nes` file, not of the PRG data.
 
 | ROM | Mapper | SHA-1 | Sampled coverage | Time with sample (s) | Maximum RSS with sample (KiB) |
 |-----|--------|-------|------------------|----------------------|-------------------------------|
@@ -1939,7 +1957,7 @@ Stage S1 is on `main` as `f793210`. Stage S2 merged to local `main` on 2026-11-0
 | Arch Rivals | AxROM | `5b530e973604` | 58.30% | 3.16 | 80332 |
 | Battletoads-Double Dragon | AxROM | `61832d0f955c` | 31.93% | 4.22 | 119948 |
 
-Six `main` values are higher than in the S5 probe table of section 1: 720 Degrees (85.7%), Addams Family (74.2%), L'Abbaye des Morts (93.3%), 8 Eyes (67.4%), Adventure Island 3 (42.1%), and Adventure Island II (38.9%). The probe used an older `main`. The cause of the differences was not examined. Compare later stages with this table, and not with the probe table.
+Six `main` values are higher than in the S5 probe table of section 1: 720 Degrees (85.7%), Addams Family (74.2%), L'Abbaye des Morts (93.3%), 8 Eyes (67.4%), Adventure Island 3 (42.1%), and Adventure Island II (38.9%). The probe used an older `main`. The cause of the differences was not examined. The `retrogolib` pin commit `955419e` changes two values of this table: 720 Degrees falls to 85.75% (3916 to 3913 decoded starts) and Addams Family (Pugsley's) falls to 76.80% (3822 to 3820). All lost starts became raw code, and the missing counts do not change. In 720 Degrees, the lost starts are at `$EC6E`, `$EC75`, and `$EEED`. A new data label at `$EEEE` causes the loss at `$EEED`. The cause of the other two was not found. These losses need the acceptance of the user (rule 6). Compare later stages with this table, and not with the probe table. Use the two new values for these ROMs.
 
 ### Part 21: Documentation and final audit
 
@@ -1983,11 +2001,11 @@ Six `main` values are higher than in the S5 probe table of section 1: 720 Degree
 
 ### Part 26: Execution evidence at CPU addresses and quality report extensions
 
-- Status: partly merged. The quality files, `internal/mapper/instruction_location.go`, and the operand views of `internal/emulation` merged in stage S2 (`62e2028`, local `main` only, not pushed). The other hunks are planned for stage S12.
-- Target commit: `62e2028` for the merged files.
+- Status: planned for stage S12. The quality files, `internal/mapper/instruction_location.go`, and the operand views of `internal/emulation` are on the measurement branch, not committed.
+- Target commit: -
 - Included files: see Parts 1 and 2.
 - Checks that ran: see Part 20.
-- Results: passed for the merged files. See Part 20.
+- Results: passed on the measurement branch. See Part 20.
 
 ### Part 27: Emulator hints for mappers 71 and 79
 
@@ -2103,11 +2121,11 @@ Six `main` values are higher than in the S5 probe table of section 1: 720 Degree
 
 ### Part 41: Bank output origin by instruction quality
 
-- Status: partly merged. The quality files merged in stage S2 (`62e2028`, local `main` only, not pushed). `AnalyzeBank`, `CleanInstructionScore`, and `PreservesDecodedBank` have no caller outside the tests on `main` until stage S6. The other hunks are planned for stage S6.
-- Target commit: `62e2028` for the merged files.
-- Included files: see Part 1.
-- Checks that ran: see Part 20.
-- Results: passed for the merged files. See Part 20.
+- Status: planned for stage S6. `unmatched_views.go` is planned for stage S12. The measurement branch has the quality files of this part, not committed.
+- Target commit: -
+- Included files: -
+- Checks that ran: -
+- Results: -
 
 ### Part 42: Checkpoint 59827e1
 
