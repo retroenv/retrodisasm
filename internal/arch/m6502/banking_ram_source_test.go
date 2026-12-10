@@ -164,7 +164,9 @@ func TestExploreRAMSourcesForLocalRTSTarget(t *testing.T) {
 	cart.PRG[0xe280] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool { return true }, 0xe280))
+	assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool {
+		return true
+	}, 0xe280))
 	inputs := requestedRAMInputs(ex, 0xe100)
 	assert.True(t, inputs.contains(0x210))
 	assert.True(t, inputs.contains(0x211))

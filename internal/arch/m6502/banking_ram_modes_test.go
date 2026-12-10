@@ -21,7 +21,9 @@ func TestObservedRAMModeReplaysRoot(t *testing.T) {
 			ex.seedEntries(roots)
 		}
 		assert.NoError(t, ex.explore(t.Context()))
-		assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
+		assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+			return key[5] == 0x6000
+		}, 0xa000))
 	}
 }
 
@@ -33,7 +35,9 @@ func TestGuessedRAMModeDoesNotReplayRoot(t *testing.T) {
 	})
 	assert.NoError(t, ex.explore(t.Context()))
 	assert.Empty(t, ex.ramModes)
-	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
+	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[5] == 0x6000
+	}, 0xa000))
 }
 
 func TestRAMModeReplayKeepsDisabledAndProtectedRoots(t *testing.T) {
@@ -44,7 +48,9 @@ func TestRAMModeReplayKeepsDisabledAndProtectedRoots(t *testing.T) {
 		ex.seedVectors(mem.PowerOn(), cpu6502.ResetAddress)
 		ex.seedEntries([]mapper.Entry{{State: state, Address: 0xe100}})
 		assert.NoError(t, ex.explore(t.Context()))
-		assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
+		assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+			return key[5] == 0x6000
+		}, 0xa000))
 	}
 }
 

@@ -12,7 +12,9 @@ func TestExploreInterleavedDispatchTargets(t *testing.T) {
 	for _, selected := range []bool{false, true} {
 		cart := interleavedDispatchCartridge(selected)
 		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-		anyMapping := func(mapper.Mapping) bool { return true }
+		anyMapping := func(mapper.Mapping) bool {
+			return true
+		}
 		assert.Equal(t, !selected, markedEntry(mem, ex, anyMapping, 0xe280))
 		assert.Equal(t, !selected, markedEntry(mem, ex, anyMapping, 0xe290))
 		assert.True(t, markedEntry(mem, ex, anyMapping, 0xe2a0))
@@ -25,7 +27,9 @@ func TestInterleavedDispatchRequiresAlignedIndex(t *testing.T) {
 	cart := interleavedDispatchCartridge(false)
 	copy(cart.PRG[0xe000:], []byte{0xad, 0x16, 0x40, 0xaa, 0x20, 0, 0xe1, 0x60})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	anyMapping := func(mapper.Mapping) bool { return true }
+	anyMapping := func(mapper.Mapping) bool {
+		return true
+	}
 	for _, target := range []uint16{0xe280, 0xe290, 0xe2a0, 0xe2b0} {
 		assert.False(t, markedEntry(mem, ex, anyMapping, target))
 	}
@@ -47,7 +51,9 @@ func TestInterleavedDispatchUsesOnlyValidAlignment(t *testing.T) {
 		cart.PRG[0xe210] = 0x60
 		copy(cart.PRG[0xe000:], []byte{0xad, 0x16, 0x40, 0xaa, 0x20, 0, 0xe1, 0x60})
 		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-		anyMapping := func(mapper.Mapping) bool { return true }
+		anyMapping := func(mapper.Mapping) bool {
+			return true
+		}
 		assert.True(t, markedEntry(mem, ex, anyMapping, 0xe280))
 		assert.True(t, markedEntry(mem, ex, anyMapping, 0xe210))
 	}
@@ -112,7 +118,9 @@ func TestGuessedDispatcherDoesNotInferWordTargets(t *testing.T) {
 		speculative: true,
 	}, registers{})
 	assert.NoError(t, ex.explore(t.Context()))
-	anyMapping := func(mapper.Mapping) bool { return true }
+	anyMapping := func(mapper.Mapping) bool {
+		return true
+	}
 	assert.False(t, markedEntry(mem, ex, anyMapping, 0xe2a0))
 	assert.False(t, markedEntry(mem, ex, anyMapping, 0xe2b0))
 }

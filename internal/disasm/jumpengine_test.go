@@ -224,3 +224,31 @@ func TestInlineCallResumesAfterOperands(t *testing.T) {
 		})
 	}
 }
+
+// TestJumpTableScanStopsAfterLastPRGAddress has a word table that ends
+// immediately before three valid interrupt vectors. The scan reads the
+// vectors as table entries and then must stop at the end of the PRG.
+func TestJumpTableScanStopsAfterLastPRGAddress(t *testing.T) {
+	cart := newNROMCartridge()
+	copy(cart.PRG, []byte{
+		0x0a, 0xa8, // asl a, tay
+		0xb9, 0xf6, 0xff, 0x85, 0x2e, // lda $FFF6,y, sta $2E
+		0xb9, 0xf7, 0xff, 0x85, 0x2f, // lda $FFF7,y, sta $2F
+		0x6c, 0x2e, 0x00, // jmp ($2E)
+	})
+	copy(cart.PRG[0x100:], []byte{0xa9, 1, 0x60})
+	copy(cart.PRG[0x110:], []byte{0xa9, 2, 0x60})
+	cart.PRG[0x120] = 0x40
+	cart.PRG[0x130] = 0x40
+	copy(cart.PRG[0x7ff6:], []byte{0x00, 0x81, 0x10, 0x81})
+	copy(cart.PRG[0x7ffa:], []byte{0x20, 0x81, 0x00, 0x80, 0x30, 0x81})
+
+	dis := newNESTestProgram(t, cart)
+	app, err := dis.analyzeMappings(t.Context())
+	assert.NoError(t, err)
+	bank := app.PRG[0]
+	assert.True(t, bank.Offsets[0x7ff6].IsType(program.FunctionReference))
+	assert.True(t, bank.Offsets[0x7ff8].IsType(program.FunctionReference))
+	assert.Equal(t, "lda #$01", bank.Offsets[0x100].Code)
+	assert.Equal(t, "lda #$02", bank.Offsets[0x110].Code)
+}

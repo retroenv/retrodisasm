@@ -19,6 +19,8 @@ func TestRAMInterruptRequestsCopiedRAMBytes(t *testing.T) {
 			0xad, byte(source + 1), byte((source + 1) >> 8), 0x8d, 2, 3, 0x4c, 0x0c, 0xe1,
 		})
 		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-		assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool { return true }, 0xe200))
+		assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool {
+			return true
+		}, 0xe200))
 	}
 }

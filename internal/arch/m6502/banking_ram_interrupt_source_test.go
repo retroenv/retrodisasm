@@ -19,6 +19,8 @@ func TestRAMInterruptRequestsStoredRAMSources(t *testing.T) {
 		})
 		copy(cart.PRG[0xe300:], []byte{0, 0, 0, 0xe2})
 		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-		assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool { return true }, 0xe200))
+		assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool {
+			return true
+		}, 0xe200))
 	}
 }

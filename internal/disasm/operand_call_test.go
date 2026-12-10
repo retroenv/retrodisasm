@@ -56,7 +56,9 @@ func TestViewInitializationKeepsDeferredCallsAfterPrimaryEntries(t *testing.T) {
 			Code:     []uint16{0x8000, 0x8002, 0x8004, 0x8007, 0x8008, 0x8009, 0x800a, 0x800c, 0xe100, 0xe102, 0xe105, 0xe108},
 		}
 		if !ownerKnown {
-			view.Code = slices.DeleteFunc(view.Code, func(address uint16) bool { return address == 0x800a })
+			view.Code = slices.DeleteFunc(view.Code, func(address uint16) bool {
+				return address == 0x800a
+			})
 		}
 		next := newTestViewAnalysis(t, dis, view, view)
 		assert.NoError(t, next.discover(t.Context()))

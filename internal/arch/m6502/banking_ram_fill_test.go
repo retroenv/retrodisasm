@@ -55,7 +55,9 @@ func TestRAMCopyLoopRecordsInterruptTarget(t *testing.T) {
 	copy(cart.PRG[0xfffa:], []byte{0, 3, 0, 0xe0, 0, 0xe1})
 	cart.PRG[0xe100] = 0x40
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool { return true }, 0xe300))
+	assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool {
+		return true
+	}, 0xe300))
 	assert.True(t, markedEntry(mem, ex, lowerBank(0x4000), 0x8000))
 }
 

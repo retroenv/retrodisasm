@@ -87,7 +87,9 @@ func TestExploreSharedJumpTarget(t *testing.T) {
 
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 	assert.Len(t, ex.functions[0xc100], 1)
-	anyMapping := func(mapper.Mapping) bool { return true }
+	anyMapping := func(mapper.Mapping) bool {
+		return true
+	}
 	assert.True(t, markedEntry(mem, ex, anyMapping, 0xe008))
 	assert.True(t, markedEntry(mem, ex, anyMapping, 0xe00b))
 }
@@ -131,7 +133,9 @@ func TestExploreUnknownBankWrite(t *testing.T) {
 	// An unknown value keeps the bank register unknown. The write must not
 	// enumerate the banks, and the continuation must remain an entry.
 	assert.Len(t, ex.traces, 1)
-	assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool { return true }, 0xc005))
+	assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool {
+		return true
+	}, 0xc005))
 
 	// The write does not change a window, so the static analysis continues.
 	result := ex.results()

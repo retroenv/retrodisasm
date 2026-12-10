@@ -34,7 +34,9 @@ func TestRAMInterruptHelperRequestsItsInputs(t *testing.T) {
 	})
 	copy(cart.PRG[0xe100:], []byte{0x8e, 1, 3, 0x8c, 2, 3, 0x60})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool { return true }, 0xe200))
+	assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool {
+		return true
+	}, 0xe200))
 	inputs := cpuDependency(entryX) | cpuDependency(entryY)
 	assert.Equal(t, inputs, ex.needs[0xe100]&inputs)
 }

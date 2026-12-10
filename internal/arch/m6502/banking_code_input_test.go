@@ -29,5 +29,7 @@ func TestFunctionCodeBanksKeepInstructionBoundaries(t *testing.T) {
 		assert.True(t, markedEntry(mem, ex, lowerBank(bank*0x4000), 0x8000))
 	}
 
-	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return true }, 0xd0ca))
+	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return true
+	}, 0xd0ca))
 }

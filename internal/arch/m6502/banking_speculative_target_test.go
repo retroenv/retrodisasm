@@ -41,7 +41,9 @@ func TestSpeculativeTransferCannotEstablishUnofficialEntry(t *testing.T) {
 			ex.seedEntries([]mapper.Entry{{State: mem.PowerOn(), Address: 0xe100, Speculative: test.speculative}})
 			assert.NoError(t, ex.explore(t.Context()))
 			want := !test.speculative || !test.unofficial || test.hinted
-			assert.Equal(t, want, markedEntry(mem, ex, func(_ mapper.Mapping) bool { return true }, 0xc200))
+			assert.Equal(t, want, markedEntry(mem, ex, func(_ mapper.Mapping) bool {
+				return true
+			}, 0xc200))
 		}
 	}
 }

@@ -32,7 +32,9 @@ func TestExploreComputedRTSRequestsRegisterInputs(t *testing.T) {
 			cart.PRG[0xe280] = 0x60
 			copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 			mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-			found := markedEntry(mem, ex, func(mapper.Mapping) bool { return true }, 0xe280)
+			found := markedEntry(mem, ex, func(mapper.Mapping) bool {
+				return true
+			}, 0xe280)
 			assert.Equal(t, test.known, found)
 			inputs := cpuDependency(entryX) | cpuDependency(entryY)
 			assert.Equal(t, inputs, ex.needs[0xe100]&inputs)

@@ -31,7 +31,9 @@ func TestWordCounterHelperKeepsCallerPointer(t *testing.T) {
 				copy(cart.PRG[0xe100:], code)
 				copy(cart.PRG[target:], []byte{0xa9, 1, 0x60})
 				mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-				assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool { return true }, target))
+				assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool {
+					return true
+				}, target))
 			})
 		}
 	}

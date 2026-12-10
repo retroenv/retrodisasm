@@ -173,8 +173,12 @@ func TestExploreStackSavedBankRegister(t *testing.T) {
 	cart.PRG[0x4000] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
-	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x4000 }, 0xa000))
+	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[5] == 0x6000
+	}, 0xa000))
+	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[5] == 0x4000
+	}, 0xa000))
 }
 
 func TestExploreStackReturnTarget(t *testing.T) {
@@ -190,8 +194,12 @@ func TestExploreStackReturnTarget(t *testing.T) {
 	cart.PRG[0x6000] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
-	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x4000 }, 0xa000))
+	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[5] == 0x6000
+	}, 0xa000))
+	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[5] == 0x4000
+	}, 0xa000))
 }
 
 func TestExploreStackSavedAcrossWindowJump(t *testing.T) {
@@ -207,8 +215,12 @@ func TestExploreStackSavedAcrossWindowJump(t *testing.T) {
 	cart.PRG[0x6000] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
-	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x4000 }, 0xa000))
+	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[5] == 0x6000
+	}, 0xa000))
+	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[5] == 0x4000
+	}, 0xa000))
 }
 
 func TestStackBankSavesKeepCallerBanksSeparate(t *testing.T) {
@@ -328,7 +340,9 @@ func TestInlineReturnAcrossWindowJump(t *testing.T) {
 	cart.PRG[0x6000] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
+	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[5] == 0x6000
+	}, 0xa000))
 	for loc := range ex.seen {
 		assert.False(t, loc.pc == 0xe003 || loc.pc == 0xe004)
 	}

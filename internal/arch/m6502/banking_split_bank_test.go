@@ -97,7 +97,9 @@ func TestSplitDataBankResolvesUnknownTargetBank(t *testing.T) {
 	})
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	targetBank := func(key mapper.Mapping) bool { return key[5] == 0x6000 }
+	targetBank := func(key mapper.Mapping) bool {
+		return key[5] == 0x6000
+	}
 	assert.True(t, markedEntry(mem, ex, targetBank, 0xa100))
 }
 
@@ -113,7 +115,9 @@ func TestGuessedDispatcherDoesNotGuessDataBanks(t *testing.T) {
 		speculative: true,
 	}, registers{})
 	assert.NoError(t, ex.explore(t.Context()))
-	anyMapping := func(mapper.Mapping) bool { return true }
+	anyMapping := func(mapper.Mapping) bool {
+		return true
+	}
 	assert.False(t, markedEntry(mem, ex, anyMapping, 0xe280))
 	assert.False(t, markedEntry(mem, ex, anyMapping, 0xe290))
 }

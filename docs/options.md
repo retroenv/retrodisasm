@@ -114,7 +114,7 @@ analysis. The code that the emulator executes, and the banks that it executes
 in, are hints for the analysis. Use this option for programs that jump through
 addresses in RAM or select banks with values from RAM, which the static
 analysis cannot know. The emulator supports mappers 0, 1, 2, 3, 4, 7, 30, 34
-(BNROM), 66, 71, 94, 111, 180, 682, and 800. For other mappers, the analysis
+(BNROM), 66, 71, 79, 94, 111, 180, 682, and 800. For other mappers, the analysis
 continues without hints. The emulator presses Start and other buttons at
 regular intervals. 3600 frames
 (one minute of play time) take approximately 25 seconds. The default is 0, which

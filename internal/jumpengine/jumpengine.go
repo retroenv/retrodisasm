@@ -392,13 +392,20 @@ func (j *JumpEngine) processJumpEngineEntry(address uint16, jumpEngine *jumpEngi
 		return false, nil
 	}
 
+	// A table entry needs two ROM offsets. The scan can go past the last
+	// PRG address when a table ends immediately before the interrupt vectors.
+	offsetInfo1 := j.mapper.OffsetInfo(address)
+	offsetInfo2 := j.mapper.OffsetInfo(address + 1)
+	if offsetInfo1 == nil || offsetInfo2 == nil {
+		jumpEngine.terminated = true
+		return false, nil
+	}
+
 	// verify that the destination is in valid code address range
 	destination, err := j.dis.ReadMemoryWord(address)
 	if err != nil {
 		return false, fmt.Errorf("reading memory word: %w", err)
 	}
-	offsetInfo1 := j.mapper.OffsetInfo(address)
-	offsetInfo2 := j.mapper.OffsetInfo(address + 1)
 
 	// if the potential jump table entry is already marked as code, the table end is reached
 	if j.tableEntryIsCode(address, offsetInfo1, offsetInfo2) {

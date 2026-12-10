@@ -37,7 +37,9 @@ func TestExploreSplitDispatchKeepsRAMInputs(t *testing.T) {
 			mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 			assert.True(t, markedEntry(mem, ex, lowerBank(0x4000), 0x8000))
 			for _, target := range []uint16{0xe100, 0xe110} {
-				assert.True(t, markedEntry(mem, ex, func(_ mapper.Mapping) bool { return true }, target))
+				assert.True(t, markedEntry(mem, ex, func(_ mapper.Mapping) bool {
+					return true
+				}, target))
 			}
 		})
 	}
@@ -92,7 +94,9 @@ func TestSplitDispatchRequiresExecutedPointerStores(t *testing.T) {
 	copy(cart.PRG[0xe200:], []byte{0xa5, 0x12, 0x85, 0x20, 0x85, 0x21, 0x4c, 0, 0xe0})
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe2})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	assert.False(t, markedEntry(mem, ex, func(_ mapper.Mapping) bool { return true }, 0xe100))
+	assert.False(t, markedEntry(mem, ex, func(_ mapper.Mapping) bool {
+		return true
+	}, 0xe100))
 }
 
 func TestSplitDispatchIndexBounds(t *testing.T) {

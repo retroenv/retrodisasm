@@ -123,7 +123,10 @@ func (ex *mappingExplorer) seedReturnedWordTargets(loc flowLocation, jump flowIn
 	}
 	for _, source := range ex.returnedWordTables[[2]uint16{low, high}] {
 		entries := ex.tableDataPointers(source.state, source.table, 0)
-		if !slices.ContainsFunc(entries, func(entry splitDispatchEntry) bool { return entry.target == target }) {
+		hasTarget := slices.ContainsFunc(entries, func(entry splitDispatchEntry) bool {
+			return entry.target == target
+		})
+		if !hasTarget {
 			continue
 		}
 		for _, entry := range entries {

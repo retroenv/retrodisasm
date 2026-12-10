@@ -8,6 +8,8 @@ For the quality work checkpoint at `59827e1` and instructions to resume on anoth
 
 **Update 2026-10-27 (refactor commit).** The fixed source moved from `b9f18ac` to `099b6a9`. Commit `099b6a9` contains only the review refactor (section 1, "Review refactor commit"). It removes duplicated code and groups struct fields. It does not change analysis results. The part file lists did not change, except for two rows: `internal/emulation/operand_views.go` is deleted, and `internal/mapper/mapper_test.go` is a new mixed file. Section 5 tells how to extract the shared helpers of the refactor.
 
+**Update 2026-12-10 (audit).** Stage S2 is on `main` as `d090c37`. `main` is at `255d6c2`. The source branch is at `82f23d8` and does not have these two commits of `main`. The fixed source of this plan is still `099b6a9`. The 21 code commits that the branch has after `099b6a9` are not in a part. Section 10 lists the open items of the audit. [Audit findings](audit-findings.md) lists the defects that the audit found in the code.
+
 ## 1. Scope and verified base
 
 | Item | Value |
@@ -137,7 +139,7 @@ Dependency control:
 
 - At `099b6a9`, `go.mod` adds one requirement: `github.com/retroenv/nesgoemu v0.0.0-20261027004052-fd5bc4174b48`. The `retrogolib` pin does not change.
 - The source has no `replace` line and no `go.work` file. Keep it so. Run Go commands with `GOWORK=off` when a parent directory has a workspace file.
-- A separate commit before stage S2 moves the `retrogolib` pin to `v0.0.0-20261103145819-955419e56508` (`955419e`). That commit corrects the memory categories of `adc`, `eor`, `ora`, and `sbc` and adds `Opcode.Size`. It changes the output. Stage S2 does not change `go.mod` or `go.sum`.
+- A separate commit before stage S2 moves the `retrogolib` pin to `v0.0.0-20261103145819-955419e56508` (`955419e`). That commit corrects the memory categories of `adc`, `eor`, `ora`, and `sbc` and adds `Opcode.Size`. It changes the output. The plan was to keep `go.mod` and `go.sum` out of stage S2. The merged stage did not do this: the S2 commit `d090c37` on `main` contains the pin change.
 - The measurement branch and stage S12 add the `nesgoemu` requirement. The pin on the measurement branch is `v0.0.0-20261103051526-30a961334786`, and it uses the same `retrogolib` pin as `main`. Run `go mod tidy` in the candidate and check that it makes no change.
 
 ## 4. Stages and dependencies
@@ -1740,7 +1742,7 @@ The guard that turns code which starts with JSR or JMP into unreadable I/O into 
 
 ## 9. Progress record
 
-Stage S1 is on `main` as `f793210`. No other stage has merged. Commit `62e2028` was the first form of stage S2. It was on local `main` on 2026-11-02 and is not on `main` now. Stage S2 now has only `-quality`. It is in the working tree of `main`, not committed. The emulator and the coverage code are on the measurement branch `measure-coverage`, not committed. Fill in each part when its stage merges. The review refactor of 2026-10-27 is recorded first, because it changes the fixed source.
+Stage S1 is on `main` as `f793210`. Stage S2 is on `main` as `d090c37` ("quality: add quality report for suspicious and missed code", 2026-11-03). No other stage has merged. Commit `62e2028` was the first form of stage S2. It was on local `main` on 2026-11-02 and is not on `main` now. Stage S2 has only `-quality`. Commit `255d6c2` on `main` (2026-11-17) is not a stage: it moves `retrogolint` to `v1.0.14` and changes nine files for the new rules. The emulator and the coverage code are for the measurement branch `measure-coverage`. On 2026-12-10, the branch `measure-coverage` is still at `f793210`, and its worktree has `internal/emulation` and `internal/quality`, which that commit does not have. Thus the measurement code is not committed. Fill in each part when its stage merges. The review refactor of 2026-10-27 is recorded first, because it changes the fixed source.
 
 ### Review refactor on the source branch (2026-10-27)
 
@@ -1762,8 +1764,8 @@ Stage S1 is on `main` as `f793210`. No other stage has merged. Commit `62e2028` 
 
 ### Part 1: Quality measurement library
 
-- Status: signal files ready for stage S2, not committed. Coverage files on the measurement branch, for stage S12.
-- Target commit: -
+- Status: signal files merged (stage S2). Coverage files on the measurement branch, for stage S12.
+- Target commit: `d090c37` on `main`
 - Included files in S2: `flow.go`, `missed.go`, `physical.go`, `quality.go`, `expansion_test.go`, `indirect_test.go`, `physical_test.go`, and `quality_test.go` of `internal/quality`. `internal/mapper/expansion.go` with the constants that this part needs (see "Later stages" in Part 20).
 - Checks that ran: see Part 20.
 - Results: passed. See Part 20.
@@ -1915,8 +1917,8 @@ Stage S1 is on `main` as `f793210`. No other stage has merged. Commit `62e2028` 
 
 ### Part 20: The `-quality` and `-quality-frames` options
 
-- Status: `-quality` ready for stage S2 in the working tree of `main`, not committed. `-quality-frames` on the measurement branch, not committed.
-- Target commit: -
+- Status: `-quality` merged (stage S2). `-quality-frames` on the measurement branch, not committed.
+- Target commit: `d090c37` on `main`. The commit has the 16 files of S2: the eight files of Part 1, `internal/mapper/expansion.go`, `internal/options/options.go`, `internal/pipeline/pipeline.go`, `internal/pipeline/quality_test.go`, `README.md`, `docs/options.md`, and `go.mod` and `go.sum` with the `retrogolib` pin `955419e`.
 - Base: `main` at `f793210`. S2 changes `README.md`, `docs/options.md`, `internal/options/options.go`, and `internal/pipeline/pipeline.go`. S2 adds `internal/pipeline/quality_test.go`.
 - The measurement branch has these changes from the source. Stage S12 must keep them:
   - `emulation.Run` returns an error above 216000 frames (one hour at 60 frames each second). Before this limit, `-quality-frames 100000000000` used all memory, because the input scripts allocate their events before the run starts.
@@ -2261,3 +2263,68 @@ Six `main` values are higher than in the S5 probe table of section 1: 720 Degree
 | 59827e1 | m6502: checkpoint scalar ram and bank entry analysis | 42 |
 | b9f18ac | update | excluded (planning documents) |
 | 099b6a9 | all: remove duplicated code and group struct fields | review refactor; its hunks go with the parts that own each file (section 5) |
+
+## 10. Open items from the audit of 2026-12-10
+
+The audit examined the source branch at `82f23d8` and `main` at `255d6c2`. It changed no commit. Each item gives the evidence, the proposed change, a priority, and the check that shows the item is done.
+
+### 10.1 Merge `main` into the source branch
+
+- **Priority:** high. Do this before the next stage extraction.
+- **Evidence:** the merge base of the source branch and `main` is `f793210`. `git merge-tree --write-tree HEAD main` on 2026-12-10 reports 13 files with conflicts: `docs/options.md`, `go.mod`, `go.sum`, `internal/mapper/expansion.go`, `internal/options/options.go`, `internal/pipeline/pipeline.go`, `internal/pipeline/quality_test.go`, and in `internal/quality` the files `expansion_test.go`, `flow.go`, `indirect_test.go`, `physical.go`, `quality.go`, and `quality_test.go`. These are the files of stage S2, which `main` has in a different form than the source.
+- **Effects of the difference:**
+  - The source branch has the `retrogolib` pin `ea8b2c3`. `main` has `955419e`, which changes the output (section 3). The corpus reports of `docs/bank-quality-resume.md` use the old pin.
+  - The source `Makefile` has `retrogolint` `v1.0.13`. `main` has `v1.0.14`. With `v1.0.14`, the source branch had 64 violations of the rules `codequality-func-literal-multiline` and `codequality-struct-literal-multiline`. The audit corrected 53 of them in 27 files that only the branch changes. The other 11 are in eight files that `255d6c2` corrects on `main`: `internal/cli/cli_test.go`, `internal/consts/consts.go`, `internal/disasm/banks_test.go`, `internal/disasm/disasm.go`, `internal/pipeline/pipeline_test.go`, `internal/romconfig/expression_test.go`, `internal/symbols/manager_test.go`, and `internal/vars/vars.go`. The merge brings these corrections.
+- **Proposed change:** merge `main` into the source branch when the user requests it. For each S2 file, keep the text of `main` and add the branch hunks that later stages need (`-emulate`, `-quality-frames`, coverage). Then run the corpus again for a new baseline, because the pin changes the output.
+- **Done when:** `git merge-base main HEAD` is the head of `main`, `make lint` passes with `retrogolint` `v1.0.14`, `make test` passes, and `go mod tidy -diff` prints nothing.
+
+### 10.2 Assign the commits after `099b6a9` to parts
+
+- **Priority:** high for the plan. It does not block stages S3 to S18.
+- **Evidence:** `git log --no-merges 099b6a9..82f23d8` has 29 commits: two commits of `main` (`8e3efb7`, `f793210`), six commits that change only documents, and 21 commits that change code. `git diff --shortstat 099b6a9 82f23d8 -- internal` gives 82 files, 6186 insertions, and 248 deletions (39 new files, 43 changed files). No part of section 6 and no row of section 7 names these commits.
+- **Commits without a part:**
+
+| Commit | Title |
+|--------|-------|
+| 2824580 | disasm: preserve instruction owners in fallback paths |
+| e00d882 | m6502: preserve ram record inputs across loops |
+| 4a74d2f | m6502: preserve rom cursors across stream dispatch loops |
+| f94c108 | disasm: preserve indirect targets at pointer table boundaries |
+| 8917abb | disasm: retain bank inputs and indirect callback paths |
+| 4bbf279 | m6502: follow interrupt callback control flow |
+| 0b34698 | qualityprobe: add sample, measure, and compare tool for quality corpus runs |
+| 39db19c | m6502: infer callback words from register arguments of helpers |
+| 1fcc2fd | m6502: follow interleaved dispatch when only the even alignment is valid |
+| 827ca54 | m6502: follow word tables that a caller loads for a jump helper |
+| 9e14daf | m6502: record interrupt jumps when the opcode store is separate |
+| d8b2db3 | m6502: decode inline switch helpers that do not return |
+| af3c762 | m6502: keep code after calls of helpers that jump to their return address |
+| a62b042 | jumpengine: continue external table scans after a zero first word |
+| a368bc3 | m6502: check the path after a branch first in the bank code probe |
+| b72f139 | disasm: follow callback targets that other bank views store |
+| 9b3499c | m6502: keep loop counters in loop bodies and inline readers through helpers |
+| f0129e4 | m6502: keep exact inputs of far-call and jump helpers |
+| 62088f3 | m6502: continue after wait loops of functions that save the stack pointer |
+| f1dbc89 | m6502: keep exact inputs of helpers that call a bank helper |
+| 4e4b84f | m6502: follow script tables when an indirect jump uses the data |
+
+- **Proposed change:** select a new fixed source, read each patch, and add parts 43 and higher with their stages. The six commits of 2026-10-28 build on the checkpoint `59827e1` (Part 42, stage S19). `docs/bank-quality-resume.md`, section 5, has the measured results of these stages. `0b34698` adds only `internal/cmd/qualityprobe`. It is a tool for measurements, so it can go with the measurement branch or with stage S12.
+- **Test names:** the focused checks of this plan use the test names of `099b6a9`. One name changed after that commit: `TestInterruptPointerRejectsUncertainPrefixes` (Part 35) is `TestInterruptPointerRejectsUnsupportedPrefixes` at `82f23d8`. When the fixed source moves, run the name check again for each `-run` pattern.
+- **Done when:** each of the 21 commits has a part, a stage, and a row in section 7, and a script confirms that each test name in a `-run` pattern exists in the new fixed source.
+
+### 10.3 Commit the measurement branch
+
+- **Priority:** medium.
+- **Evidence:** see the first paragraph of section 9. The measurement code is only in the worktree of `measure-coverage`. Section 3 requires this branch for each stage measurement from S3 on.
+- **Proposed change:** when the user requests it, commit the worktree state as the one commit that section 3 describes, then merge `main` at `255d6c2` into the branch.
+- **Done when:** `git log main..measure-coverage` shows the measurement commit, and the gates of section 3 pass on the branch.
+
+### 10.4 Known differences between the source and the measurement branch in `internal/emulation`
+
+- **Priority:** low. Stage S12 takes these files from the measurement branch (section 3).
+- **Evidence at `82f23d8`:**
+  - `emulation.Run` returns no error when the context is canceled or when the wall-clock limit ends the run. A run with `Frames: 100000` and a limit of 300 ms returned 53 frames and a nil error. Part 20 in section 9 records that the measurement branch corrects the canceled case and adds a frame limit.
+  - `qualityprobe sample -frames 2000000 -timeout 1s` printed a sample of 194 frames with exit status 0. `corpus.sh` keeps a sample file when it exists. Thus a sample that a slow run cut can stay under the name of the full frame count.
+  - The comments in `emulation.go` (lines 85-90, 153, and 346-349) state that a direct transfer in the same window is not a start. The code records a start for each instruction that does not follow the previous one. `TestRunRecordsStarts` asserts that the target of a direct `jmp` is a start. Thus the code is the intended behavior and the comments are wrong. This answers the question that Part 20 leaves for stage S12.
+- **Proposed change:** in stage S12, keep the corrections of the measurement branch, return an error (or a `Truncated` result that the caller reports) when the wall-clock limit ends a run, and correct the three comments.
+- **Done when:** a test shows an error or a truncation report for a run that the time limit ends, and `qualityprobe sample` returns a non-zero exit status for a cut sample.

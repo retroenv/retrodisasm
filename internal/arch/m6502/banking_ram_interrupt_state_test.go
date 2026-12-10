@@ -17,7 +17,9 @@ func TestRAMInterruptDiscoveredByAnotherHandler(t *testing.T) {
 	})
 	cart.PRG[0xe300] = 0x40
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool { return true }, 0xe300))
+	assert.True(t, markedEntry(mem, ex, func(mapper.Mapping) bool {
+		return true
+	}, 0xe300))
 }
 
 func TestRAMInterruptTrampolineUsesCommonMapperState(t *testing.T) {

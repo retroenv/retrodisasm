@@ -40,7 +40,10 @@ func TestSharedFunctionKeepsCallerROMValues(t *testing.T) {
 				})
 			}
 			assert.NoError(t, ex.explore(t.Context()))
-			want := map[uint16]byte{0xe200: 0x11, 0xe300: 0x22}
+			want := map[uint16]byte{
+				0xe200: 0x11,
+				0xe300: 0x22,
+			}
 			seen := make(map[uint16]byte)
 			for loc, regs := range ex.seen {
 				value, ok := want[loc.pc]

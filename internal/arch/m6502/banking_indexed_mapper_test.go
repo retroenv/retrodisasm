@@ -62,8 +62,12 @@ func TestPartialIndexSelectsOnlyMMC3DataRegister(t *testing.T) {
 	cart.PRG[0x4000] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x4000 }, 0xa000))
-	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0 }, 0xa000))
+	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[5] == 0x4000
+	}, 0xa000))
+	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[5] == 0
+	}, 0xa000))
 }
 
 func TestUnknownIndexedMapperWriteRequestsStoredValue(t *testing.T) {
@@ -155,8 +159,12 @@ func TestIndexedMapperWriteRequestsInheritedLatch(t *testing.T) {
 	cart.PRG[0x4000] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x4000 }, 0xa000))
-	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0 }, 0xa000))
+	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[5] == 0x4000
+	}, 0xa000))
+	assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[5] == 0
+	}, 0xa000))
 }
 
 func TestIndexedModifyUpdatesSharedMapperRAM(t *testing.T) {
@@ -213,7 +221,9 @@ func TestNonuniformIndexedMapperWriteKeepsGuessedPaths(t *testing.T) {
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
 	for _, bank := range []int{0, 0x4000} {
-		assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == bank }, 0xa000))
+		assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+			return key[5] == bank
+		}, 0xa000))
 	}
 	for mark, kind := range ex.marks {
 		if mark.pc == 0xa000 {

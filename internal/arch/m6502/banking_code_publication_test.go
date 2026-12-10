@@ -104,7 +104,9 @@ func publicationExplorer(t *testing.T, stop, hinted bool) *mappingExplorer {
 	assert.NoError(t, err)
 	hints := mapper.ExplorationHints{}
 	if hinted {
-		hints.CodeHint = func(uint16) program.OffsetType { return program.CodeOffset }
+		hints.CodeHint = func(uint16) program.OffsetType {
+			return program.CodeOffset
+		}
 	}
 
 	ex := newMappingExplorer(mem, hints, stop)

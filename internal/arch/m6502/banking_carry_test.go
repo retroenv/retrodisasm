@@ -182,7 +182,11 @@ func TestExploreRotateCarryBankSelection(t *testing.T) {
 		cart.PRG[0x6000] = 0x60
 		copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-		assert.Equal(t, branch == 0xb0, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x4000 }, 0xa000))
-		assert.Equal(t, branch == 0x90, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
+		assert.Equal(t, branch == 0xb0, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+			return key[5] == 0x4000
+		}, 0xa000))
+		assert.Equal(t, branch == 0x90, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+			return key[5] == 0x6000
+		}, 0xa000))
 	}
 }

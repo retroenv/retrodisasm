@@ -180,12 +180,14 @@ type stopKey struct {
 
 // mappingExplorer follows control flow through mapper register writes.
 //
-// The exploration has no work limit. It terminates because all of its values
-// are finite and only lose information when they are joined: a register is a
-// known byte or unknown, a mapper register is a masked bank number or unknown,
-// and a function is analyzed once for each entry state and entry registers.
-// A location is queued again only if the join of its registers drops a known
-// value, which can occur at most once for each register.
+// The exploration stops new work when it holds mappingLocationLimit
+// locations, and then sets limited. Below that limit it terminates because
+// all of its values are finite and only lose information when they are
+// joined: a register has known bits and unknown bits, a mapper register is a
+// masked bank number or unknown, and a function is analyzed once for each
+// entry state and entry registers. A location is queued again only if the
+// join of its registers drops known bits. Thus the number of known bits in
+// the state bounds the number of repeats.
 //
 // A function analysis inherits the bank registers, latches, and CPU registers
 // of its callers. A function depends on an inherited CPU value when it writes

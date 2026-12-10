@@ -100,7 +100,9 @@ func TestExplorePreservedRAMBankPointer(t *testing.T) {
 	cart.PRG[0x6000] = 0x60
 	copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 	mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
+	assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+		return key[5] == 0x6000
+	}, 0xa000))
 }
 
 func TestKnownIndirectJumpPointers(t *testing.T) {

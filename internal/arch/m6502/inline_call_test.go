@@ -44,7 +44,9 @@ func TestExploreInlineReturnMapping(t *testing.T) {
 		cart.PRG[0x6000] = 0x60
 		copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-		assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
+		assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+			return key[5] == 0x6000
+		}, 0xa000))
 		for loc := range ex.seen {
 			assert.False(t, loc.pc >= 0xe003 && loc.pc < 0xe003+uint16(size))
 		}
@@ -79,11 +81,21 @@ func TestExploreInlineBankOperand(t *testing.T) {
 			cart.PRG[0xa000] = 0x60
 			copy(cart.PRG[0xfffc:], []byte{byte(start), byte(start >> 8)})
 			mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-			assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, start+9))
-			assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x8000 }, start+9))
-			assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x8000 }, start+15))
-			assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, start+15))
-			assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0xa000 }, 0xa000))
+			assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+				return key[5] == 0x6000
+			}, start+9))
+			assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+				return key[5] == 0x8000
+			}, start+9))
+			assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+				return key[5] == 0x8000
+			}, start+15))
+			assert.False(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+				return key[5] == 0x6000
+			}, start+15))
+			assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+				return key[5] == 0xa000
+			}, 0xa000))
 			for loc := range ex.seen {
 				assert.False(t, loc.pc >= start+6 && loc.pc < start+9)
 				assert.False(t, loc.pc >= start+12 && loc.pc < start+15)
@@ -167,7 +179,9 @@ func TestExploreRegisterAdjustedInlineReturn(t *testing.T) {
 		cart.PRG[0x6000] = 0x60
 		copy(cart.PRG[0xfffc:], []byte{0, 0xe0})
 		mem, ex := exploreTestCart(t, cart, mapper.ExplorationHints{})
-		assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool { return key[5] == 0x6000 }, 0xa000))
+		assert.True(t, markedEntry(mem, ex, func(key mapper.Mapping) bool {
+			return key[5] == 0x6000
+		}, 0xa000))
 		for loc := range ex.seen {
 			assert.False(t, loc.pc >= 0xe003 && loc.pc < 0xe005)
 		}

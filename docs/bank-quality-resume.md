@@ -2,6 +2,8 @@
 
 ## 1. Read this first
 
+Update 2026-12-10 (audit): The directory `quality-runs/` that section 5 names is not on this PC. A search for `quality-runs`, `results.tsv`, and `qualityprobe` in the home directory found no file. Thus the samples and the reports of the `fae968b` baseline and of the later stages are not available for a comparison. Before the next change to the analysis, make a new baseline with the procedure of section 5, and keep the samples. `main` now has a newer `retrogolib` pin (`955419e`) that changes the output. Do not compare a baseline made after the merge of `main` with the counts in this document. The branch gate at `82f23d8` passes: `go build`, `go vet`, `go test -race`, `golangci-lint` `v2.16.0`, and `retrogolint` `v1.0.13`. See [Audit findings](audit-findings.md) and section 10 of [the merge plan](work-branch-changes.md).
+
 Update 2026-11-05: The evidence paths and archives in `/tmp` that this document names do not exist on this PC. Measurements now use the committed tool `internal/cmd/qualityprobe` and its corpus script. Section 5, "Fresh baseline", gives the procedure and the new results. The new samples come from the current `nesgoemu` pin. Thus their counts are different from the older counts in this document. Do not compare a new report with an older report. Section 10 gives the current queue.
 
 Handoff date: 2026-10-29 UTC. Branch: `bank-views-emulation`. The interrupt-callback checkpoint gains 52 decoded CPU starts over `8917abb`: 41 in Swords and 11 in Double Dragon. All 45 completed ROMs reassemble exactly. All 63 completed reports preserve the preceding checkpoint's sampled results. Linus completes on a separate retry; Cosmic still times out. Kirby 600, Quattro Arcade, and Quattro Sports still regress against the accepted `319b2b0` baseline. The quality goal is incomplete.
@@ -146,8 +148,8 @@ The quality package is useful and has already been extended for these distinctio
 The tool `internal/cmd/qualityprobe` has four commands:
 
 - `sample [-frames n] [-timeout d] rom sample.json.gz` records an execution sample.
-- `measure sample report -- [retrodisasm options] rom` disassembles the ROM, checks the reassembly, and writes the report.
-- `show [-all] report` shows the summary. With `-all`, it also shows each missing start.
+- `measure sample report -- [retrodisasm options] rom` disassembles the ROM and writes the report. It checks the reassembly only when the options contain `-verify`.
+- `show [-all] report` shows the summary. With `-all`, it also shows each missing view, conflict view, raw view, output issue, and observed warning.
 - `compare [-details n] before after ...` compares report pairs. The exit status is 1 when a report has a regression.
 
 `internal/cmd/qualityprobe/corpus.sh` runs the 46 cases in `cases.txt`. All runs use the samples in `<runs>/samples`, so that each comparison uses the same sample. Each run writes `report/`, `log/`, `results.tsv`, and `source.txt`. The measure step uses `-a ca65 -verify` and deletes the assembly output. Example commands, from the worktree root:

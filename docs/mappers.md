@@ -21,6 +21,14 @@ has no model.
 | NINA-003/006 (mapper 79) | Switchable 32 KiB at `$8000-$FFFF` | Bit 3 of writes to `$41xx`, `$43xx`, through `$5Fxx` selects PRG without bus conflicts; 32 or 64 KiB PRG |
 | GTROM (mapper 111) | Switchable 32 KiB at `$8000-$FFFF` | Bits 0-3 of writes to `$5000-$5FFF` or `$7000-$7FFF` select PRG without bus conflicts; 32-512 KiB PRG |
 | Inverted UNROM (mapper 180) | First 16 KiB fixed at `$8000`, switchable 16 KiB at `$C000` | Bits 0-2 select PRG with AND bus conflicts; 32-128 KiB PRG |
+| Quattro (mapper 232) | Switchable 16 KiB at `$8000`, page 3 of the selected 64 KiB block fixed at `$C000` | Bits 3-4 of writes to `$8000-$BFFF` select the block; bits 0-1 of writes to `$C000-$FFFF` select the page; no bus conflicts; 64-256 KiB PRG |
+
+Quattro accepts power-of-two PRG sizes from 64 to 256 KiB. NES 2.0
+submapper 1 exchanges the two block-select bits. Higher submappers are
+rejected. The page is unknown at power-on. The block is also unknown when the
+PRG is larger than 64 KiB. The pinned emulator dependency has no mapper 232,
+so emulation hints are not available.
+Register behavior follows the [NESdev board description](https://www.nesdev.org/wiki/INES_Mapper_232).
 
 NINA-003/006 uses the control ports whose addresses match `$4100` under mask
 `$E100`. Other writes do not select PRG. CHR bits and unused latch bits do
@@ -43,8 +51,8 @@ Camerica accepts power-of-two PRG sizes from 32 to 256 KiB. The lower bank
 is unknown at power-on. Writes below `$C000`, including mirroring writes,
 do not change PRG. These boards have no cartridge RAM. NES 2.0 submapper 1
 selects the Fire Hawk board, which uses only bits 0-2 and permits up to
-128 KiB PRG. Other submappers are rejected. Mapper 232 outer banks require
-a separate model. Emulation hints are available for 64-256 KiB PRG with
+128 KiB PRG. Other submappers are rejected. Boards with outer banks use the
+separate mapper 232 model. Emulation hints are available for 64-256 KiB PRG with
 8 KiB CHR RAM and no battery or trainer. Register behavior follows the
 [NESdev board description](https://www.nesdev.org/wiki/INES_Mapper_071).
 
@@ -169,7 +177,7 @@ data annotations and jump-table records keep their type.
 
 The analysis tracks all 2 KiB of CPU RAM, including zero page and its mirrors.
 It also tracks one unbanked cartridge RAM chip up to 8 KiB for supported
-NROM, CNROM, MMC1, MMC3, MMC2, and MMC4 boards. NES 2.0 RAM sizes are used
+NROM, CNROM, MMC1, MMC3, MMC2, MMC4, and NINA-001/002 boards. NES 2.0 RAM sizes are used
 when present. MMC1B and MMC3 RAM enable and protection registers control
 access. For SNROM in 4 KiB CHR mode, both CHR registers must agree on RAM
 access because the analysis does not track PPU A12.
