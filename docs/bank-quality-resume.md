@@ -4,7 +4,7 @@
 
 **2026-12-11 · Quality work remains open.** Improve unhinted static disassembly of banked NES ROMs while preserving exact reassembly. Execution samples measure the output. Only explicitly hinted runs may use execution evidence as input.
 
-**Next step** — establish a reproducible baseline on the source that will receive the next change. The last code reviewed here is `2e1c4b2` on `bank-views-emulation`. The old `quality-runs/` samples, reports and October archives are unavailable in this checkout. All 46 paths in [cases.txt](../internal/cmd/qualityprobe/cases.txt) resolved under the neighboring main checkout on the review date. File presence alone establishes neither identity nor a successful run.
+**Next step** — test the mapper 232 emulator pin before the full baseline. All 46 ROMs have SHA-256 hashes in `$RUNS/roms.sha256`. The October archives and November samples were not found on this host. Keep those results separate.
 
 | Evidence | What it establishes | Limit |
 |---|---|---|
@@ -153,15 +153,13 @@ bash "$probe/corpus.sh" compare "$before" "$after"
 cat "$after/compare-$(basename "$before").txt"
 ```
 
-The runner uses `-q -a ca65 -verify` and removes assembly unless given `-k`. For an independent byte check, run the built CLI in a fresh scratch directory with absolute paths, `-a ca65 -verify -debug -o output.asm "$rom"`. At this revision the rebuilt binary is named `debug.asm`. Check the exit status and run `cmp "$rom" debug.asm`. Give each job its own empty directory and keep the input outside it ([B6](audit-findings.md#b6-external-assemblers-and-temporary-files)).
+The runner uses `-q -a ca65 -verify -debug` in a separate directory for each job. It runs `cmp` on the ROM and `debug.asm` before it accepts a report. Use `-k` to keep the assembly.
 
 ### Validate the run before interpreting coverage
 
-Until [E1 and E2](audit-findings.md#5-measurement-tool) are resolved, a zero runner status can hide missing cases, truncated samples and invalid comparisons.
-
-1. Match the selected case lines to one nonempty, unique key per side in `results.tsv`. The columns are status, seconds, peak RSS in MiB and key. Expect one row for the pilot above or 46 for a full run. Record every `missing`, `sample-failed`, `timeout` or `failed` case. Investigate any unexpected absence or extra report. A timeout has no result.
-2. Run `gzip -t` on each sample and report. Check the saved JSON `Frames` against the requested count (600, or 1,200 for Quattro). A shorter sample is incomplete. Even equality proves only the longest script finished that many frames. The probe defaults to 10 minutes per script, distinct from the runner's outer `-t`. Do not certify full script completion until [truncation reporting](work-branch-changes.md#104-sampling-integrity) is available.
-3. Compare matching `ok` keys with reports on both sides. The script scans only the **before** reports and filters normalized keys during comparison. Omit the comparison filter. Reconcile compared, missing and skipped counts against both manifests. Zero pairs is an error. A subset is pilot evidence only.
+1. Check `cases.txt` and `results.tsv` in each output directory. Expect one row for this pilot or 46 for a full run. The columns give status, seconds, peak RSS in MiB and key. Record each `missing`, `sample-failed`, `timeout` or `failed` case. A timeout has no result.
+2. Run `gzip -t` on the samples and reports. The probe requires all scripts to finish. Each script has a 10 minute timeout. The outer limit is `-t`. The runner checks the frame count and ROM checksum. Keep older samples without checksums separate for manual replay.
+3. Compare the same case lines on each side. Both commands apply the filter to these lines. Check the report count against both manifests. A subset gives pilot evidence only.
 4. Inspect every `review=true` entry. For any unclear result, call the probe directly. Exit 0 means no measured regression, 1 means regression, and 2 means the tool or inputs failed. A comparison error supplies no quality verdict.
 
 ```bash
@@ -170,7 +168,11 @@ key=m071-micro-machines-usa-aladdin-compact-cartridge-unl
 "$after/qualityprobe" show -all "$after/report/$key.json.gz"
 ```
 
-For a single case outside the runner, use `qualityprobe sample -frames N -timeout 10m ROM SAMPLE` once, then `qualityprobe measure SAMPLE REPORT -- -q -a ca65 -verify -o OUTPUT ROM` on each source. Use distinct output files. The probe requires a file for `-o` and rejects `-quality-frames`. Preserve the original sample unchanged.
+For a single case outside the runner, use `qualityprobe sample -frames N -timeout 10m ROM SAMPLE` once, then `qualityprobe measure -frames N SAMPLE REPORT -- -q -a ca65 -verify -o OUTPUT ROM` on each source. Use distinct output files. The probe requires a file for `-o` and rejects `-quality-frames`. Preserve the original sample unchanged.
+
+### December measurement checks
+
+`internal/emulation` rejects incomplete scripts before it combines the results. `internal/cmd/qualityprobe` checks the ROM hash, frame count, JSON end and gzip checksum. The runner checks both case lists and compares the rebuilt bytes. On `1be93c6` with these changes, Micro Machines decoded 3,133 of 3,133 starts and CPU views with zero conflicts. The byte comparison and report self-comparison passed. All three Quattro cases still failed to sample on `fd5bc4174b48`. See `$RUNS/integrity` for pilot evidence and the successful build, lint and race test log. The shell fixtures and ShellCheck passed.
 
 ### November baseline at `fae968b`
 
@@ -707,11 +709,11 @@ For a separate sample with this archived adapter, the command is `measure sample
 
 ### Rebuild the baseline first
 
-Record the supported subset and the unavailable cases using section 5. Resolve sample truncation and comparison failures before relying on the results. Reproduce each suspected gap on that baseline before implementing a fix. The order below starts with a small output problem that has three known warning sites.
+Record the supported subset and the unavailable cases using section 5. Reproduce each suspected gap on that baseline before implementing a fix. The order below starts with a small output problem that has three known warning sites.
 
 ### Analysis investigations
 
-1. **Inline records after new far-call targets.** Micro Machines now reaches the far-call targets at bank 13 `$9209` and `$AD67`. Each target calls the inline stream reader at `$9B92`. The output decodes the inline bytes after these calls as code and adds three unofficial-instruction warnings at `$9213`, `$AD6A`, and `$AD6C`. Trace the stream terminator and return address at both sites. Require the three false warnings to disappear while preserving the decoded continuations and all sampled starts.
+1. **Inline records after new far-call targets.** Micro Machines now reaches the far-call targets at bank 13 `$9209` and `$AD67`. Each target calls the inline stream reader at `$9B92`. The output decodes the inline bytes after these calls as code and adds three unofficial-instruction warnings at `$9213`, `$AD6A`, and `$AD6C`. Trace the stream terminator and return address at both sites. Require the three false warnings to disappear while keeping the continuation at `$9225`, decoding the continuation at `$AD85` and preserving all sampled starts. The December pilot shows raw bytes at `$AD85`.
 2. **RAM copies of the bank register.** Swords and Runes III has a far-call helper at `$FA58` in all 16 banks. The helper saves the current bank from RAM `$45` in `$0517`, calls `$FA42` with Y = 2, calls `$8127`, and selects the bank from `$0517` again. The bank helper at `$FA42` writes its Y input to `$45` before the mapper write. When `$45` is unknown, the return bank is unknown, and the output does not decode bank 4 `$FA75` after the return. Code that runs in a known bank could supply the bits of such a copy from the current mapping. Every write to the RAM byte must agree with the mapper write. Test a conflicting write that invalidates the copy as well as the known-bank case. Require recovery of `$FA75` without guessing a bank for the conflicting write. Measure the full corpus.
 3. **Record tables that a multiplication loop addresses.** Anguna calculates an object record address as `$BDFF + 11 * type` with an `ADC #$0B` loop at `$ADA5`. The type comes from level data through `($68),Y`. The handler at `$C3A7` loads the word at record offset 6 and jumps through `$1C`. The exploration does not know the type, so it does not reach handlers such as `$C005` and `$BF1B`. All 90 missing sampled starts of Anguna are in bank 0 from `$BFD5` to `$C42A`, in the area of these handlers. Bound candidate records by evidence from the table and test that an out-of-range type cannot invent a handler.
 4. **Second-level dispatch and non-returning calls.** Recheck Deathbots at `$AA7D` (second word through `($FA),Y`) and Trolls at `$E9B7` (pulls more than its own return address). Verify the real targets and caller continuation before changing dispatch rules. Reassess Krazy Kreatures and other mapper 79 gaps from new reports.

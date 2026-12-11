@@ -26,6 +26,8 @@ const (
 	windowSize      = 0x2000
 	prgStartAddress = 0x8000
 
+	// Limit input allocation to one hour at 60 frames per second.
+	maxFrames = 60 * 60 * 60
 	// frameCycles is more than the CPU cycles of one frame.
 	frameCycles = 40000
 	// startFrames is the number of frames that the input holds Start or
@@ -82,11 +84,8 @@ type Location struct {
 
 // Result contains the executed code of an emulator run.
 type Result struct {
-	// Starts are the executed instructions that do not follow the previous
-	// instruction in the same mapping: targets of indirect jumps, returns,
-	// interrupts, transfers to another CPU window, and the instructions after
-	// a mapping change. Direct transfers in the same window are not part of
-	// the result, because the exploration follows them.
+	// Starts includes the first instruction, the targets of JMP and JSR,
+	// changes of mapping and other breaks in sequential execution.
 	Starts []Location
 	// Code holds the ROM offsets of the executed opcodes.
 	Code []int
@@ -99,7 +98,7 @@ type Result struct {
 	// OperandViews records operand CPU addresses. A physical opcode at
 	// another CPU address does not remove an operand view.
 	OperandViews []mapper.InstructionLocation
-	// Frames is the number of frames of the longest run.
+	// Frames is the number of frames that each script completed.
 	Frames uint64
 }
 
@@ -107,8 +106,11 @@ type Result struct {
 // once for each input script. The runs execute in parallel, and the result
 // holds the code of all runs. The inputs press Start and change the other
 // buttons, so that the program leaves title screens and runs game code. A
-// panic of the emulator is returned as an error.
+// panic or incomplete script returns an error before the results are combined.
 func Run(ctx context.Context, cart *cartridge.Cartridge, opts Options) (Result, error) {
+	if opts.Frames > maxFrames {
+		return Result{}, fmt.Errorf("requested %d frames, limit is %d", opts.Frames, maxFrames)
+	}
 	results := make([]Result, len(inputScripts))
 	errs := make([]error, len(inputScripts))
 	var wg sync.WaitGroup
@@ -122,7 +124,7 @@ func Run(ctx context.Context, cart *cartridge.Cartridge, opts Options) (Result, 
 	if err := errors.Join(errs...); err != nil {
 		return Result{}, err
 	}
-	return mergeResults(results), nil
+	return mergeResults(results, opts.Frames)
 }
 
 // prgMapper reports the ROM offset that the emulated mapper maps at an address.
@@ -336,17 +338,19 @@ func run(ctx context.Context, cart *cartridge.Cartridge, opts Options, inputs []
 		Timeout:   opts.Timeout,
 		Inputs:    inputs,
 	})
-	if outcome.Reason == nes.ExitInvalidOptions {
-		return Result{}, fmt.Errorf("running emulator: %s", outcome.Error)
+	if err := ctx.Err(); err != nil {
+		return Result{}, fmt.Errorf("running emulator: %w", err)
+	}
+	if outcome.Reason != nes.ExitSuccess {
+		return Result{}, fmt.Errorf("emulator %s after %d of %d frames: %s", outcome.Reason,
+			outcome.CompletedFrames, opts.Frames, outcome.Error)
 	}
 
 	return rec.result(outcome.CompletedFrames), nil
 }
 
-// isTransfer reports whether the instruction can continue at another address
-// than the next one. Only conditional branches of these continue in the same
-// window, but a branch target is found by the exploration as well, so a
-// taken branch does not need a start.
+// isTransfer identifies instructions that always start a new sequence.
+// The hook also detects a taken branch when the next address changes.
 func isTransfer(ins *cpu6502.Instruction) bool {
 	switch ins.Name {
 	case cpu6502.JmpName, cpu6502.JsrName, cpu6502.RtsName, cpu6502.RtiName, cpu6502.BrkName:
@@ -455,16 +459,17 @@ func press(frame uint64, button controller.Button) []nes.InputEvent {
 	}
 }
 
-// mergeResults returns the code of all results.
-func mergeResults(results []Result) Result {
+// mergeResults combines the code only if each script completed all frames.
+func mergeResults(results []Result, frames uint64) (Result, error) {
 	merged := newExecuted()
-	var frames uint64
-	for _, result := range results {
+	for i, result := range results {
+		if result.Frames != frames {
+			return Result{}, fmt.Errorf("script %d completed %d of %d frames", i+1, result.Frames, frames)
+		}
 		merged.add(result)
-		frames = max(frames, result.Frames)
 	}
 
-	return merged.result(frames)
+	return merged.result(frames), nil
 }
 
 // withoutCode returns the sorted operand locations that are no opcode

@@ -26,15 +26,16 @@
 # sample. The run writes report/<key>.json.gz, log/<key>.log, and results.tsv
 # into output-dir. Temporary files of the assembler check also go into
 # output-dir. The compare command compares reports with the same key. It exits
-# with status 1 when a report has a measured regression.
+# with status 1 when a report has a measured regression. Both commands exit
+# with status 2 for incomplete results, empty selections and tool errors.
 
-set -u
+set -euo pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 
 usage() {
-	sed -n '2,29p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+	sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 	exit 2
 }
 
@@ -44,26 +45,29 @@ case_key() {
 }
 
 # run_case measures one case line of the case list.
-run_case() {
+run_case() (
 	local line=$1
 	local frames=${line%%$'\t'*}
 	local dir=${line#*$'\t'}
-	local name key rom sample log
+	local name key rom sample log work
 	name=$(basename "$dir")
 	key=$(case_key "$dir")
 	rom="$ROMS/$dir/$name.nes"
 	sample="$SAMPLES/$key-$frames.json.gz"
 	log="$OUT/log/$key.log"
+	work="$OUT/tmp/$key"
+	mkdir "$work"
+	cd "$work" || exit 2
 	local cap=(systemd-run --user --scope --quiet -p "MemoryMax=$MEMORY" -p MemorySwapMax=0
-		env GOMAXPROCS=4 GOMEMLIMIT=2GiB "TMPDIR=$OUT/tmp")
+		env GOMAXPROCS=4 GOMEMLIMIT=2GiB "TMPDIR=$work")
 
 	if [ ! -f "$rom" ]; then
 		printf 'missing\t0\t0\t%s\n' "$key" >>"$OUT/results.tsv"
 		return
 	fi
-	if [ ! -s "$sample" ]; then
+	if [ ! -e "$sample" ]; then
 		if ! "${cap[@]}" timeout "$TIMEOUT" "$BINARY" sample -frames "$frames" "$rom" "$sample.$$" \
-			>"$OUT/log/$key.sample.log" 2>&1; then
+			>"$OUT/log/$key.sample.log" 2>&1 || [ ! -s "$sample.$$" ]; then
 			rm -f "$sample.$$"
 			printf 'sample-failed\t0\t0\t%s\n' "$key" >>"$OUT/results.tsv"
 			return
@@ -72,16 +76,20 @@ run_case() {
 		rm -f "$sample.$$"
 	fi
 
+	local code=0
 	/usr/bin/time -f "%e %M" -o "$OUT/log/$key.time" \
-		"${cap[@]}" timeout "$TIMEOUT" "$BINARY" measure "$sample" "$OUT/report/$key.json.gz" -- \
-		-q -a ca65 -verify -o "$OUT/asm/$key.asm" "$rom" >"$log" 2>&1
-	local code=$?
+		"${cap[@]}" timeout "$TIMEOUT" "$BINARY" measure -frames "$frames" "$sample" "$OUT/report/$key.json.gz" -- \
+		-q -a ca65 -verify -debug -o "$OUT/asm/$key.asm" "$rom" >"$log" 2>&1 || code=$?
 	local seconds=0 rss=0 result=ok
 	if [ -s "$OUT/log/$key.time" ]; then
 		read -r seconds rss < <(tail -n 1 "$OUT/log/$key.time")
 	fi
 	case $code in
-	0) ;;
+	0)
+		if [ ! -s "$OUT/report/$key.json.gz" ] || ! cmp "$rom" debug.asm >>"$log" 2>&1; then
+			result=failed
+		fi
+		;;
 	124) result=timeout ;;
 	*) result=failed ;;
 	esac
@@ -93,6 +101,39 @@ run_case() {
 	fi
 	printf '%s\t%s\t%s\t%s\n' "$result" "$seconds" "$((rss / 1024))" "$key" >>"$OUT/results.tsv"
 	printf '%s %s %ss %sMB\n' "$result" "$key" "$seconds" "$((rss / 1024))"
+)
+
+# Check case names before workers write to the same output files.
+select_cases() {
+	local cases=$1 filter=$2 frames dir key
+	local -A seen=()
+	grep -vE '^(#|$)' "$cases" | grep -E -- "$filter" | LC_ALL=C sort |
+	while IFS=$'\t' read -r frames dir; do
+		key=$(case_key "$dir")
+		if [[ ! "$frames" =~ ^[1-9][0-9]*$ || -z "$key" || -n "${seen[$key]:-}" ]]; then
+			echo "invalid or duplicate case: $dir" >&2
+			return 2
+		fi
+		seen[$key]=1
+		printf '%s\t%s\n' "$frames" "$dir"
+	done
+}
+
+# Require one successful row and one report for each selected case.
+check_results() {
+	local out=$1 selection=$2 _frames dir key result _seconds _rss
+	local -A results=()
+	while IFS=$'\t' read -r result _seconds _rss key; do
+		[[ -n "$key" && -z "${results[$key]:-}" ]] || return 2
+		results[$key]=$result
+	done <"$out/results.tsv"
+	while IFS=$'\t' read -r _frames dir; do
+		key=$(case_key "$dir")
+		if [[ "${results[$key]:-}" != ok || ! -s "$out/report/$key.json.gz" ]]; then
+			echo "incomplete result for $key in $out" >&2
+			return 2
+		fi
+	done <<<"$selection"
 }
 
 run_corpus() {
@@ -118,7 +159,11 @@ run_corpus() {
 	local out=$1
 	local filter=${2:-.}
 
-	mkdir -p "$out/report" "$out/log" "$out/asm" "$out/tmp"
+	local selection
+	selection=$(select_cases "$cases" "$filter") || usage
+	mkdir -p "$out"
+	mkdir "$out/report" "$out/log" "$out/asm" "$out/tmp" || exit 2
+	printf '%s\n' "$selection" >"$out/cases.txt"
 	out=$(realpath "$out")
 	samples=${samples:-$(dirname "$out")/samples}
 	mkdir -p "$samples"
@@ -127,49 +172,56 @@ run_corpus() {
 
 	if [ -z "$binary" ]; then
 		binary="$out/qualityprobe"
-		(cd "$repo" && GOWORK=off CGO_ENABLED=0 go build -o "$binary" ./internal/cmd/qualityprobe) || exit 1
+		(cd "$repo" && GOWORK=off CGO_ENABLED=0 go build -o "$binary" ./internal/cmd/qualityprobe) || exit 2
 	fi
 	git -C "$repo" rev-parse HEAD >"$out/source.txt"
 	git -C "$repo" status --short >>"$out/source.txt"
-	rm -f "$out/results.tsv"
-
 	export OUT=$out SAMPLES=$samples ROMS=$roms BINARY=$binary TIMEOUT=$timeout_seconds MEMORY=$memory KEEP=$keep
 	export -f run_case case_key
-	# shellcheck disable=SC2016 # The child shell expands its own argument.
-	grep -v '^#' "$cases" | grep -E -- "$filter" |
-		xargs -d '\n' -P "$jobs" -n 1 bash -c 'run_case "$1"' _
+	# shellcheck disable=SC2016
+	xargs -r -d '\n' -P "$jobs" -n 1 bash -ec 'run_case "$1"' _ <"$out/cases.txt" || exit 2
 	sort -k4 -o "$out/results.tsv" "$out/results.tsv"
-	rmdir "$out/asm" "$out/tmp" 2>/dev/null
+	rm -rf "$out/tmp"
+	rmdir "$out/asm" 2>/dev/null || true
 	awk -F'\t' '{count[$1]++} END {for (r in count) printf "%s %d\n", r, count[r]}' "$out/results.tsv"
+	check_results "$out" "$selection"
 }
 
 compare_corpus() {
 	[ $# -ge 2 ] || usage
 	local before=$1 after=$2 filter=${3:-.}
-	local binary="$after/qualityprobe"
+	after=$(realpath "$after")
+	local binary="$after/qualityprobe" first second
+	first=$(select_cases "$before/cases.txt" "$filter") || usage
+	second=$(select_cases "$after/cases.txt" "$filter") || usage
+	if [[ "$first" != "$second" ]]; then
+		echo "different case selections" >&2
+		exit 2
+	fi
+	check_results "$before" "$first"
+	check_results "$after" "$second"
 	if [ ! -x "$binary" ]; then
-		binary=$(mktemp -d "$after/bin.XXXXXX")/qualityprobe
-		(cd "$repo" && GOWORK=off CGO_ENABLED=0 go build -o "$binary" ./internal/cmd/qualityprobe) || exit 1
+		(cd "$repo" && GOWORK=off CGO_ENABLED=0 go build -o "$binary" ./internal/cmd/qualityprobe) || exit 2
 	fi
 
-	local regressed=0 compared=0 missing=0 report key summary
+	local regressed=0 compared=0 errors=0 key summary frames dir code
 	summary="$after/compare-$(basename "$before").txt"
 	: >"$summary"
-	for report in "$before"/report/*.json.gz; do
-		key=$(basename "$report" .json.gz)
-		printf '%s\n' "$key" | grep -qE -- "$filter" || continue
-		if [ ! -f "$after/report/$key.json.gz" ]; then
-			printf '%s: no report in %s\n' "$key" "$after" | tee -a "$summary"
-			missing=$((missing + 1))
-			continue
-		fi
+	while IFS=$'\t' read -r frames dir; do
+		key=$(case_key "$dir")
+		code=0
+		"$binary" compare -frames "$frames" -details 10 "$before/report/$key.json.gz" \
+			"$after/report/$key.json.gz" >>"$summary" 2>&1 || code=$?
+		case $code in
+		0) ;;
+		1) regressed=$((regressed + 1)) ;;
+		*) errors=$((errors + 1)); continue ;;
+		esac
 		compared=$((compared + 1))
-		if ! "$binary" compare -details 10 "$report" "$after/report/$key.json.gz" >>"$summary" 2>&1; then
-			regressed=$((regressed + 1))
-		fi
-	done
-	grep -E '^[^ ].*regressed=|no report' "$summary"
-	printf 'compared %d, regressed %d, missing %d; details in %s\n' "$compared" "$regressed" "$missing" "$summary"
+	done <<<"$first"
+	grep -E '^[^ ].*regressed=|^qualityprobe:' "$summary" || true
+	printf 'compared %d, regressed %d, errors %d; details in %s\n' "$compared" "$regressed" "$errors" "$summary"
+	[[ $errors == 0 && $compared != 0 ]] || exit 2
 	[ "$regressed" -eq 0 ]
 }
 

@@ -174,13 +174,13 @@ func TestMergeResults(t *testing.T) {
 	lowOpcode := executedAt(2, 0x8002)
 	highOpcode := executedAt(2, 0xa002)
 	lastOpcode := executedAt(4, 0x8004)
-	result := mergeResults([]Result{
+	result, err := mergeResults([]Result{
 		{
 			Starts:   []Location{highStart},
 			Code:     []int{2, 4},
 			Views:    []mapper.InstructionLocation{highOpcode, lastOpcode},
 			Operands: []int{1, 3},
-			Frames:   10,
+			Frames:   12,
 		},
 		{
 			Starts:   []Location{lowStart, highStart},
@@ -189,7 +189,8 @@ func TestMergeResults(t *testing.T) {
 			Operands: []int{4, 5},
 			Frames:   12,
 		},
-	})
+	}, 12)
+	assert.NoError(t, err)
 	assert.Equal(t, []Location{lowStart, highStart}, result.Starts)
 	assert.Equal(t, []int{0, 2, 4}, result.Code)
 	// The first run executes offset 4 as an opcode.

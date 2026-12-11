@@ -31,7 +31,7 @@ func TestMergeOperandViewsUsesAllExecutedCPUAddresses(t *testing.T) {
 	dataSecond := executedAt(4, 0x8004)
 	firstAlias := executedAt(1, 0xc001)
 	secondAlias := executedAt(2, 0xa002)
-	result := mergeResults([]Result{
+	result, err := mergeResults([]Result{
 		{
 			Code:         []int{1},
 			Operands:     []int{2, 3},
@@ -44,7 +44,8 @@ func TestMergeOperandViewsUsesAllExecutedCPUAddresses(t *testing.T) {
 			Views:        []mapper.InstructionLocation{secondOpcode},
 			OperandViews: []mapper.InstructionLocation{firstOpcode, secondAlias, dataSecond},
 		},
-	})
+	}, 0)
+	assert.NoError(t, err)
 	assert.Equal(t, []int{3, 4}, result.Operands)
 	assert.Equal(t, []mapper.InstructionLocation{
 		firstAlias, secondAlias, dataFirst, dataSecond,

@@ -9,18 +9,20 @@
 // Usage:
 //
 //	qualityprobe sample [-frames n] [-timeout d] rom.nes sample.json.gz
-//	qualityprobe measure sample.json.gz report.json.gz -- [retrodisasm options] rom.nes
+//	qualityprobe measure [-frames n] sample.json.gz report.json.gz -- [retrodisasm options] rom.nes
 //	qualityprobe show [-all] report.json.gz
-//	qualityprobe compare [-details n] before.json.gz after.json.gz [before after ...]
+//	qualityprobe compare [-frames n] [-details n] before.json.gz after.json.gz [before after ...]
 //
 // The measure command needs the retrodisasm option -o. It does not add
-// execution hints. Add -verify to require exact reassembly. The compare
+// execution hints. Use corpus.sh for a byte comparison. The compare
 // command exits with status 1 when a pair has a measured regression.
 package main
 
 import (
+	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -44,9 +46,31 @@ var (
 	errUsage     = errors.New("usage: qualityprobe sample|measure|show|compare, see the package documentation")
 )
 
+// The corpus requires the checksum from a run that completed all scripts.
+// Older samples remain available for manual measurements.
+type savedSample struct {
+	quality.Sample
+
+	ROMChecksum [sha256.Size]byte
+}
+
 // listWriter keeps the first write error, so that callers check it once.
 type listWriter struct {
 	err error
+}
+
+func (s savedSample) validate(path string, frames uint64) error {
+	if s.Frames != frames || len(s.Opcodes) == 0 {
+		return fmt.Errorf("need a nonempty sample of %d frames, got %d frames and %d opcodes", frames, s.Frames, len(s.Opcodes))
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("reading ROM: %w", err)
+	}
+	if sha256.Sum256(data) != s.ROMChecksum {
+		return errors.New("sample ROM checksum missing or incorrect")
+	}
+	return nil
 }
 
 func (b *listWriter) printf(w io.Writer, format string, args ...any) {
@@ -118,9 +142,13 @@ func runSample(ctx context.Context, args []string, w io.Writer) error {
 		return errUsage
 	}
 
-	cart, err := loadCartridge(flags.Arg(0))
+	data, err := os.ReadFile(flags.Arg(0))
 	if err != nil {
-		return err
+		return fmt.Errorf("reading ROM: %w", err)
+	}
+	cart, err := cartridge.LoadFile(bytes.NewReader(data))
+	if err != nil {
+		return fmt.Errorf("loading ROM: %w", err)
 	}
 	result, err := emulation.Run(ctx, cart, emulation.Options{
 		Frames:  *frames,
@@ -130,12 +158,15 @@ func runSample(ctx context.Context, args []string, w io.Writer) error {
 		return fmt.Errorf("emulating program: %w", err)
 	}
 
-	sample := quality.Sample{
-		Frames:       result.Frames,
-		Opcodes:      result.Code,
-		Operands:     result.Operands,
-		Views:        result.Views,
-		OperandViews: result.OperandViews,
+	sample := savedSample{
+		ROMChecksum: sha256.Sum256(data),
+		Sample: quality.Sample{
+			Frames:       result.Frames,
+			Opcodes:      result.Code,
+			Operands:     result.Operands,
+			Views:        result.Views,
+			OperandViews: result.OperandViews,
+		},
 	}
 	if err := writeJSON(flags.Arg(1), sample); err != nil {
 		return err
@@ -149,10 +180,16 @@ func runSample(ctx context.Context, args []string, w io.Writer) error {
 // runMeasure disassembles a ROM with the retrodisasm options after "--" and
 // measures the output against a saved sample.
 func runMeasure(ctx context.Context, args []string, w io.Writer) error {
+	flags := flag.NewFlagSet("measure", flag.ContinueOnError)
+	frames := flags.Uint64("frames", 0, "require a complete corpus sample with this frame count")
+	if err := flags.Parse(args); err != nil {
+		return fmt.Errorf("parsing measure options: %w", err)
+	}
+	args = flags.Args()
 	if len(args) < 4 || args[2] != "--" {
 		return errUsage
 	}
-	sample, err := readJSON[quality.Sample](args[0])
+	sample, err := readJSON[savedSample](args[0])
 	if err != nil {
 		return err
 	}
@@ -162,11 +199,8 @@ func runMeasure(ctx context.Context, args []string, w io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("parsing retrodisasm options: %w", err)
 	}
-	if opts.Output == "" || opts.Output == options.OutputStdout {
-		return errors.New("measure needs the retrodisasm option -o with a file name")
-	}
-	if opts.QualityFrames != 0 {
-		return errors.New("measure uses the saved sample and does not accept -quality-frames")
+	if err := validateMeasurement(opts, sample, *frames); err != nil {
+		return err
 	}
 
 	output, err := os.Create(opts.Output)
@@ -183,12 +217,26 @@ func runMeasure(ctx context.Context, args []string, w io.Writer) error {
 		return fmt.Errorf("disassembling: %w", err)
 	}
 
-	coverage := quality.Measure(app, sample)
+	coverage := quality.Measure(app, sample.Sample)
 	coverage.Hinted = opts.Emulate != 0 || opts.CodeDataLog != ""
 	if err := writeJSON(args[1], coverage); err != nil {
 		return err
 	}
 	return wrapWrite(coverage.Write(w))
+}
+
+func validateMeasurement(opts options.Program, sample savedSample, frames uint64) error {
+	if opts.Output == "" || opts.Output == options.OutputStdout {
+		return errors.New("measure needs the retrodisasm option -o with a file name")
+	}
+	if opts.QualityFrames != 0 {
+		return errors.New("measure uses the saved sample and does not accept -quality-frames")
+	}
+
+	if frames != 0 {
+		return sample.validate(opts.Input, frames)
+	}
+	return nil
 }
 
 // runShow writes the summary of a saved report. With -all, it lists every
@@ -233,6 +281,7 @@ func runShow(args []string, w io.Writer) error {
 // runCompare compares report pairs that use the same sample.
 func runCompare(args []string, w io.Writer) error {
 	flags := flag.NewFlagSet("compare", flag.ContinueOnError)
+	frames := flags.Uint64("frames", 0, "require this sample frame count")
 	details := flags.Int("details", 20, "maximum number of listed locations for each change")
 	if err := flags.Parse(args); err != nil {
 		return fmt.Errorf("parsing compare options: %w", err)
@@ -243,7 +292,7 @@ func runCompare(args []string, w io.Writer) error {
 
 	regressed := false
 	for i := 0; i < flags.NArg(); i += 2 {
-		change, err := comparePair(flags.Arg(i), flags.Arg(i+1))
+		change, err := comparePair(flags.Arg(i), flags.Arg(i+1), *frames)
 		if err != nil {
 			return err
 		}
@@ -259,7 +308,7 @@ func runCompare(args []string, w io.Writer) error {
 	return nil
 }
 
-func comparePair(beforePath, afterPath string) (quality.Comparison, error) {
+func comparePair(beforePath, afterPath string, frames uint64) (quality.Comparison, error) {
 	before, err := readJSON[quality.Coverage](beforePath)
 	if err != nil {
 		return quality.Comparison{}, err
@@ -267,6 +316,9 @@ func comparePair(beforePath, afterPath string) (quality.Comparison, error) {
 	after, err := readJSON[quality.Coverage](afterPath)
 	if err != nil {
 		return quality.Comparison{}, err
+	}
+	if frames != 0 && (before.Sample.Frames != frames || len(before.Sample.Opcodes) == 0) {
+		return quality.Comparison{}, fmt.Errorf("expected a nonempty sample of %d frames in %s", frames, beforePath)
 	}
 	change, err := quality.Compare(before, after)
 	if err != nil {
@@ -315,20 +367,6 @@ func writeComparison(w io.Writer, name string, change quality.Comparison, detail
 	return b.err
 }
 
-func loadCartridge(path string) (*cartridge.Cartridge, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("opening ROM: %w", err)
-	}
-	defer func() { _ = file.Close() }()
-
-	cart, err := cartridge.LoadFile(file)
-	if err != nil {
-		return nil, fmt.Errorf("loading ROM: %w", err)
-	}
-	return cart, nil
-}
-
 func writeJSON(path string, value any) error {
 	file, err := os.Create(path)
 	if err != nil {
@@ -362,8 +400,17 @@ func readJSON[T any](path string) (T, error) {
 	if err != nil {
 		return value, fmt.Errorf("reading %s: %w", path, err)
 	}
-	if err := json.NewDecoder(compressed).Decode(&value); err != nil {
+	decoder := json.NewDecoder(compressed)
+	if err := decoder.Decode(&value); err != nil {
 		return value, fmt.Errorf("decoding %s: %w", path, err)
+	}
+	// A second decode consumes the gzip trailer and checks its checksum.
+	if err := decoder.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
+		if err == nil {
+			err = errors.New("unexpected second JSON value")
+		}
+
+		return value, fmt.Errorf("checking end of %s: %w", path, err)
 	}
 	return value, nil
 }
