@@ -2,49 +2,30 @@
 
 This file is a plan to move the branch `bank-views-emulation` to `main` in small parts. It does not authorize staging, commits, pushes, rebases, or merges. Run those operations only when the user requests them.
 
-For the quality work checkpoint at `59827e1` and instructions to resume on another PC, see [Banked NES disassembly: resume plan](bank-quality-resume.md).
+## 1. Status and sources
 
-**Update 2026-10-27.** The fixed source moved from `7a69872` to `b9f18ac`. The branch has 57 new commits. Section 1 lists the new counts and the probes of this update. The plan now merges in **stages**. Each stage is a working improvement for users: better output, a new supported mapper, or a new option. A stage is not a library without a caller. Section 4 gives the stage order. Parts 1-21 keep their numbers and file lists. Parts 22-42 cover the new commits. Some parts are split between two stages (14, 15, 26, 28, 38, 39). The part sections say which hunks go to which stage.
+**2026-12-11 · S1 and S2 merged. S3 is next.** This review uses local refs. The [audit](audit-findings.md) tracks defects by owning tree. The [quality plan](bank-quality-resume.md) tracks the separate banked ROM corpus.
 
-**Update 2026-10-27 (refactor commit).** The fixed source moved from `b9f18ac` to `099b6a9`. Commit `099b6a9` contains only the review refactor (section 1, "Review refactor commit"). It removes duplicated code and groups struct fields. It does not change analysis results. The part file lists did not change, except for two rows: `internal/emulation/operand_views.go` is deleted, and `internal/mapper/mapper_test.go` is a new mixed file. Section 5 tells how to extract the shared helpers of the refactor.
+| Role | Revision | Use |
+|---|---|---|
+| Target | `main` at `255d6c2` | Includes KIL handling (`f793210`), static `-quality` and the library update (`d090c37`), then the linter update. |
+| Source branch | `bank-views-emulation` at `2e1c4b2` | Common ancestor with the target is `f793210`. The target has two unique commits and the source has 154. |
+| Original extraction source | `099b6a9863de1726116f5b87bbdcbc312dfe8fdd` | Keep Parts 1–42 pinned here. Their original inventory compares to `7551dcd`, before S1 and S2. |
+| Supplement | `099b6a9..2e1c4b2` | [Later patches](#supplementary-ownership) have separate owners. Apply only the assigned hunks, including the scan guard paired with Part 56. |
+| Measurement branch | `measure-coverage` at `f793210` | The emulator and coverage changes are still local to its worktree. Checking out the ref alone loses the measurement capability. |
 
-**Update 2026-12-10 (audit).** Stage S2 is on `main` as `d090c37`. `main` is at `255d6c2`. The source branch is at `82f23d8` and does not have these two commits of `main`. The fixed source of this plan is still `099b6a9`. The 21 code commits that the branch has after `099b6a9` are not in a part. Section 10 lists the open items of the audit. [Audit findings](audit-findings.md) lists the defects that the audit found in the code.
+### Before S3
 
-## 1. Scope and verified base
+1. Review the uncommitted measurement work and preserve it before integrating target changes there. Reconcile the source and measurement branches with `main` as described in [section 10](#10-integration-checklist). Keep the extraction revisions above fixed across synchronization.
+2. Establish a reproducible target measurement with the target pins. Resolve or explicitly record the existing coverage losses in [Part 20](#part-20-measurements). Check that instrumentation preserves assembly.
+3. Extract Part 13 and only the static halves of Parts 14 and 15 onto the current target. Use mapper 0, 2 or 7 fixtures as appropriate. Add the NROM split-table and RTS pipeline cases from the S3 probe design. Verify the new cases fail before their hooks and pass afterwards.
+4. Check dispatch boundaries against A1, A2, C2 and C3 in the audit. Run [the common checks](#3-merge-method-and-common-checks) and compare with the same target. Record the result in section 9. A historical probe does not demonstrate readiness on today's target.
 
-| Item | Value |
-|------|-------|
-| Review date | 2026-10-27 (previous review: 2026-10-24 at `7a69872`) |
-| Source branch | `bank-views-emulation` at `099b6a9863de1726116f5b87bbdcbc312dfe8fdd` |
-| Previous sources | `b9f18acfd14092f81eed10e84d9883757db23702` (start of this review), `7a6987204282261a3ceef4a82b82649ea1390488` (review of 2026-10-24) |
-| Target | local `main` at `7551dcd03e75915a293197029cfe862076f4fa27` |
-| Merge base | `7551dcd03e75915a293197029cfe862076f4fa27` (the target) |
-| Working tree | Clean at the start of the review (`git status --short` printed nothing). After commit `099b6a9`, only this plan is changed. |
-| Remote refs | Local refs. No `git fetch` ran. |
-| Commits | 125 commits in `main..099b6a9`: 122 normal commits and 3 merges of `main` |
-| Two-dot diff `main 099b6a9` | 368 files changed, 42523 insertions, 854 deletions |
-| Three-dot diff `main...099b6a9` | 368 files changed, 42523 insertions, 854 deletions |
-| New since `7a69872` | 58 commits, 332 files changed, 22396 insertions, 2892 deletions |
-| Refactor commit `b9f18ac..099b6a9` | 1 commit, 225 files changed, 4606 insertions, 4120 deletions |
+### Original inventory and probes
 
-The two counts are equal because the target is an ancestor of the source. The source has 329 new files and 39 changed files. No file was renamed or deleted after `7a69872`. Commit c3035b9 added `internal/emulation/operand_views.go`, and the refactor commit deleted it again. The refactor commit changed `internal/mapper/mapper_test.go`, a file of `main` that the branch did not change before.
+The October review counted 125 commits (122 ordinary commits and three merges) and 368 files (329 new, 39 changed) from `7551dcd` to `099b6a9`. It covered 42,523 insertions and 854 deletions. Part 21 includes the documentation and test changes of `6e7f614`. Part 32 includes the inline readers, counter loops and RAM word helpers of `1aa203f`. The checkpoint `59827e1` has known regressions and remains on hold. The review refactor `099b6a9` changed shared helpers and test names. See sections 5 and 9 for extraction rules and the original checks.
 
-Commit titles do not match merge parts. Two new commits need the patch to classify:
-
-- `6e7f614` ("fixes") adds this plan and the three documentation and test edits that the previous review left uncommitted (Part 21).
-- `1aa203f` ("update") adds inline-reader helpers, counter loops, and RAM word helpers (Part 32).
-
-Commit `59827e1` is a checkpoint of unfinished work with known ROM quality regressions. Commit `b9f18ac` adds only `docs/bank-quality-resume.md` and changes two lines of this plan. Commit `099b6a9` is the review refactor.
-
-### Review refactor commit
-
-The review of 2026-10-27 also changed code on the branch. It removed duplicated code and grouped struct fields by responsibility (see `.claude/go-standards.md`, "Struct fields"). It made no change to analysis results. Commit `099b6a9` ("all: remove duplicated code and group struct fields") contains these changes and nothing else. It is the fixed source of this plan. The refactor renamed and merged some tests. The focused checks in this plan use the test names of `099b6a9`. A script checked that each test name in a `-run` pattern of this plan exists in `099b6a9`.
-
-### Gates on the source branch
-
-On 2026-10-27, `docs/bank-quality-resume.md` records that `GOWORK=off make lint test` passed on `59827e1`, including race tests. Commit `b9f18ac` changes only documentation. The gates of the refactor commit `099b6a9` are in the progress record (section 9).
-
-### Probes that ran
+Both probe tables use the target of their date. The patches were temporary. Rebuild every candidate from the pinned sources.
 
 Each probe used a detached worktree of `main` in the scratchpad directory. The source branch and its working files did not change. `GOPROXY=off` was set. The probes of 2026-10-24 are in the first table. The probes of 2026-10-27 are in the second table. They answer the question: can the stage merge alone on `main` as a working improvement?
 
@@ -85,8 +66,6 @@ Quality measurement of the S5 probe with `-quality-frames 300`. All outputs reas
 | Arch Rivals | AxROM | 58.3% | 73.8% |
 | Battletoads-Double Dragon | AxROM | 31.9% | 59.9% |
 
-The probe patches are not in the repository. Each extraction must build its candidate again from the source commit.
-
 A small Go program (`go/types`) listed the references between files of one package for the 2026-10-24 review. The dependency notes of Parts 1-21 come from it. The dependency notes of Parts 22-42 come from the patches. These notes do not prove that a part builds alone. Each stage must pass its own checks on the target.
 
 ## 2. Excluded work
@@ -96,7 +75,7 @@ A small Go program (`go/types`) listed the references between files of one packa
 | The three merge commits of `main` (83dd0a8, b2599ba, d5a84a7) | They bring no change that the target lacks. Do not replay them. |
 | The `replace` line for `nesgoemu` in the `go.mod` hunk of 39c8daa | It points to a local path. Commit 0659a98 removed it. The final `go.mod` has none. |
 | Commit 7a69872 as a separate change | It reformats code. Fold its formatting into each part. |
-| `docs/work-branch-changes.md` and `docs/bank-quality-resume.md` | Planning documents. Remove them from `main` after the last stage (see `.claude/development-standards.md`). |
+| All three planning documents, including `docs/audit-findings.md` | Keep on the planning branch. Retain open findings there until resolved. No planning document is currently tracked on `main`. |
 | Commit 59827e1 as one part | A checkpoint with known regressions. See deferred proposal 8.3. |
 | Emulator hints for mappers 9, 10, 11, and 232 | The pinned `nesgoemu` has no catalog entry for them. See deferred proposal 8.2. |
 
@@ -104,11 +83,11 @@ A small Go program (`go/types`) listed the references between files of one packa
 
 Use these rules for every stage:
 
-1. At the start of the stage, recompute the difference from the fixed source commit `099b6a9863de1726116f5b87bbdcbc312dfe8fdd`.
+1. Record the exact target and compare it to the appropriate source in section 1. Separate changes already on the target from hunks still needed.
 2. Build the candidate from the current target in an isolated checkout. Keep the source branch and its working files unchanged.
 3. Extract by hunk. Adapt the code to the target interfaces. Do not copy a mixed file in full.
 4. A stage must be a working improvement. It must have a caller and a visible effect: a new or better output, a new supported mapper, a new option, or less time or memory. Do not merge a library or a field that only a later stage uses. Move such hunks to the stage that uses them.
-5. Run the focused checks of each part in the stage. Then run the full project gates once on the complete candidate.
+5. Run the focused checks for the selected hunks. For a split part use only the tests assigned to this stage. Verify test discovery with `go test -list` and check for unexpected skips. A pattern matching zero tests is inconclusive. Then run the full project gates once on the complete candidate.
 6. From stage S3 on, measure the candidate with the measurement branch against the previous target (see "Stage measurement" below). Record the result. A coverage loss on a ROM blocks the stage until it is fixed or until the user accepts it.
 7. Record the tested commit, the dependency versions, the commands, and the results. A passing test on the source branch does not prove that an extracted candidate passes.
 8. Merge one approved stage at a time. Use the new target as the base of the next stage. A stage can merge as one commit for each part.
@@ -125,22 +104,25 @@ Project gates (from the `Makefile`):
 
 Cap the memory of test runs and ROM runs. Example: `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0 env GOMAXPROCS=4 GOMEMLIMIT=3GiB make test`.
 
-**Measurement branch.** `main` has no emulator before stage S12, so `-quality-frames` is not available on `main` until then. The local branch `measure-coverage` holds the emulator and the coverage code for the measurements. It is `main` plus one commit that adds Parts 2 and 20 and the coverage files of Parts 1, 26, and 41.
+### Stage measurement
 
-- Do not merge `measure-coverage` to `main` before stage S12. Do not use it as a source of output changes.
-- After each stage merges, merge the new `main` into `measure-coverage`.
-- To measure a candidate, merge it into `measure-coverage` in an isolated checkout, and build the binary there. Do not record that merge on the branch.
-- The measurement code does not change the analysis. Check this for each stage: without `-quality-frames`, the assembly of the measurement build must be byte-identical to the assembly of the candidate.
-- Stage S12 takes the difference between `measure-coverage` and `main`. It does not extract these files again from the source, because the branch has fixes that the source does not have (see Part 20 in section 9).
+Before S12 the target exposes only `-quality`. For S3–S11, use the reviewed measurement changes from `measure-coverage` in two isolated builds, one based on the target and the other on the candidate. [Section 10.3](#103-measurement-branch) tracks the missing commit. Keep this instrumentation out of the target until S12.
 
-**Stage measurement.** Use a fixed list of ROMs for each mapper that the stage changes, and the same frame count for each run (the probes used `-quality-frames 300`). Run the target and the candidate one ROM at a time with a memory cap. Record for each ROM: reassembly result, sampled coverage, time, and maximum RSS. The local ROM corpus (`internal/testroms`) is not in Git. Record the PRG checksums of the ROMs with the result.
+1. Check both instrumented builds against their plain counterparts. Without `-quality-frames`, require identical assembly bytes and the same exit status. Keep `-emulate` and CDL off. After each approved stage, bring the measurement base up to date before starting the next stage.
+2. Use the 14 ROMs in section 9 plus cases for affected mappers. Run one at a time under the same memory cap with `-quality -quality-frames 300 -verify` before the input path. Save source revisions, tool versions, complete ROM hashes, PRG checksums, sample identity, actual frames, time and peak RSS. Verify that sampling leaves static output unchanged.
+3. Compare like-for-like samples. Use saved samples where possible. Record a failed, incomplete or unsupported sample separately. If the old target rejects a new mapper, record that fact, verify the new board against fixtures and byte checks, and compare existing boards for regressions. A missing measurement cannot establish a gain.
+4. Review individual losses, conflicts, warnings and unsampled output. A coverage loss blocks the stage under rule 6. Check rebuilt file bytes separately while [audit A4](audit-findings.md#a4--verify-accepts-a-rom-that-is-not-identical-to-the-input) is open. The [quality plan](bank-quality-resume.md#5-measurement-rules-and-results) gives the byte check and stricter saved-report criteria for bank analysis.
+5. At S12 use the reviewed measurement delta for coverage and emulation. Add the source-only analysis hooks, tests and probe in sections 6–7. Replace the temporary shim, retain the measurement fixes in section 9 and verify separate static and hinted results. From S12 onward use the integrated measurement capability.
 
-Dependency control:
+### Dependency control
 
-- At `099b6a9`, `go.mod` adds one requirement: `github.com/retroenv/nesgoemu v0.0.0-20261027004052-fd5bc4174b48`. The `retrogolib` pin does not change.
-- The source has no `replace` line and no `go.work` file. Keep it so. Run Go commands with `GOWORK=off` when a parent directory has a workspace file.
-- A separate commit before stage S2 moves the `retrogolib` pin to `v0.0.0-20261103145819-955419e56508` (`955419e`). That commit corrects the memory categories of `adc`, `eor`, `ora`, and `sbc` and adds `Opcode.Size`. It changes the output. The plan was to keep `go.mod` and `go.sum` out of stage S2. The merged stage did not do this: the S2 commit `d090c37` on `main` contains the pin change.
-- The measurement branch and stage S12 add the `nesgoemu` requirement. The pin on the measurement branch is `v0.0.0-20261103051526-30a961334786`, and it uses the same `retrogolib` pin as `main`. Run `go mod tidy` in the candidate and check that it makes no change.
+| Checkout | `retrogolib` | `nesgoemu` | `retrogolint` |
+|---|---|---|---|
+| Source at `2e1c4b2` | `ea8b2c3` | `fd5bc41` | `v1.0.13` |
+| Target at `255d6c2` | `955419e` | absent | `v1.0.14` |
+| Measurement worktree before sync | `955419e` | `30a9613` | `v1.0.13` |
+
+S2 included the move to `v0.0.0-20261103145819-955419e56508`. It changes memory categories for ADC, EOR, ORA and SBC and adds `Opcode.Size`. Keep the target pin. The measurement worktree uses `v0.0.0-20261103051526-30a961334786` for the emulator. Verify the selected pin at S12. Keep local replacements out of the module, run with `GOWORK=off` and require a clean `go mod tidy -diff`.
 
 ## 4. Stages and dependencies
 
@@ -148,8 +130,8 @@ Each stage depends only on stages with a lower number. The stage table has no cy
 
 | Stage | User-visible improvement | Parts | Requires | Review risk | Evidence |
 |-------|--------------------------|-------|----------|-------------|----------|
-| S1 | Code tracing stops at KIL (jam) opcodes | 3 | - | Low | Probe S1 |
-| S2 | New option `-quality`: a report of heuristic quality signals for every NES ROM | 1 (signal files), 20 (`-quality` only) | - | Low | Probe S2, then remove the emulator (2026-11-03) |
+| S1 | Code tracing stops at KIL (jam) opcodes | 3 | - | Low | Merged as `f793210` |
+| S2 | New option `-quality`: a report of heuristic quality signals for every NES ROM | 1 (signal files), 20 (`-quality` only) | - | Low | Merged as `d090c37` |
 | S3 | Split jump tables, RTS tables, and inline call operands are decoded, also in unbanked ROMs | 13, 14a, 15a | - | Medium | Probe S3 |
 | S4 | New mappers 9, 10, 11, 30, 34, 66, 71, 79, 111, 180, and 232; single-bank boards map at power-on | 4, 5, 6, 22, 23, 24, 25, 38a, 39a | - | Medium | Probe S4 option B (A as fallback) |
 | S5 | Bank views: each bank is traced at the CPU origin where it runs; large coverage gains on MMC1, MMC3, and AxROM | 8, 28b | S4 | High | Probe S5; fix or accept the 1943 regression |
@@ -159,19 +141,19 @@ Each stage depends only on stages with a lower number. The stage table has no cy
 | S9 | RAM and pointer tracking across banked calls; parse order; faster joins | 7, 12, 30, 31 | S7, S8 | High | Not probed; Part 7 alone makes output worse |
 | S10 | Banked dispatch: indirect calls, split-table callers, RAM callbacks, inline and RTS tables in banked code, inferred-entry evidence | 14b, 15b, 16, 17, 29 | S3, S9 | High | Not probed |
 | S11 | Interleaved, stepped, and high-byte-first tables; ROM-table callbacks; ROM data pointers | 33 | S10 | Medium | Not probed |
-| S12 | New options `-emulate` and `-quality-frames`; sampled coverage in the quality report; executed code stays code; execution evidence at CPU addresses; hints for mappers 71 and 79 | 1 (coverage files), 2, 18, 19, 20 (`-quality-frames`), 26, 27, coverage files of 41 | S2, S6, S9 | High | Not probed |
+| S12 | New options `-emulate` and `-quality-frames`; sampled coverage in the quality report; executed code stays code; execution evidence at CPU addresses; hints for mappers 71 and 79 | 1 (coverage files), 2, 18, 19, 20 (`-quality-frames`), 26, 27, recorder test of 38, coverage files of 41, 49 | S2, S6, S9 | High | Not probed |
 | S13 | Inline readers, complementary branch conditions, computed RTS targets | 32 | S10 | Medium | Not probed |
 | S14 | Caller RAM sources and value precision | 34 | S11, S13 | High | Not probed |
 | S15 | RAM interrupt handlers | 35 | S10, S14 | High | Not probed |
 | S16 | Module vectors and copied return code; GTROM control reads and Quattro roots in exploration | 36, 38b, 39b | S12, S14 | Medium | Not probed |
 | S17 | Inline-call continuation | 37 | S9, S13, S14 | Medium | Not probed |
 | S18 | Code copied to RAM: trampolines, RAM branches, ROM calls | 40 | S15 | Medium | Not probed |
-| S19 | Checkpoint work of 59827e1, after its regressions are fixed | 42 | S14-S18 | High | Hold |
+| S19 | Split checkpoint and follow-up improvements, measured separately | 42–48, 50–63 | S14-S18 | High | Hold |
 | S20 | Documentation and final audit | 21 | all | Low | - |
 
-Stages S1, S2, S3, and S4 have no dependency. They can merge in any order. S2 does not give the coverage measurement. The measurement branch gives it (see section 3). S4 option B adds the branch mapper model (Part 4) with no output change for the old mappers. Option A adapts the boards to the `main` model. Use option A only if Part 4 review blocks the stage, because S5 replaces the adapted code.
+S3 and S4 are independent. The proposed order starts with S3. S4 option B adds the branch mapper model (Part 4) with no output change for the old mappers. Option A adapts the boards to the `main` model. Use option A only if Part 4 review blocks the stage, because S5 replaces the adapted code.
 
-Part to stage map. "a" is the part of a split part that the earlier stage takes. "b" is the rest.
+Parts 1–42 are mapped below. Letters identify distinct hunks. See [the supplement](#supplementary-ownership) for Parts 43–63.
 
 | Part | Stage | Part | Stage | Part | Stage |
 |------|-------|------|-------|------|-------|
@@ -184,10 +166,10 @@ Part to stage map. "a" is the part of a split part that the earlier stage takes.
 | 7 | S9 | 21 | S20 | 35 | S15 |
 | 8 | S5 | 22 | S4 | 36 | S16 |
 | 9 | S6 | 23 | S4 | 37 | S17 |
-| 10 | S7 | 24 | S4 | 38a, 38b | S4, S16 |
+| 10 | S7 | 24 | S4 | 38a, 38b | S4, S16 (+ recorder test in S12) |
 | 11 | S8 | 25 | S4 | 39a, 39b | S4, S16 |
 | 12 | S9 | 26 | S12 | 40 | S18 |
-| 13 | S3 | 27 | S12 | 41 | S6 |
+| 13 | S3 | 27 | S12 | 41 | S6, S12 |
 | 14a, 14b | S3, S10 | 28a, 28b | S7, S5 | 42 | S19 |
 
 Part dependencies (each part depends only on parts in its own stage or in an earlier stage):
@@ -215,7 +197,7 @@ Part dependencies (each part depends only on parts in its own stage or in an ear
 | 17 | Find jump tables before function entries | 16 | Low |
 | 18 | Executed-code retention and operand labels | 10, 12 | High |
 | 19 | The `-emulate` option | 2, 9, 18 | Medium |
-| 20 | The `-quality` and `-quality-frames` options | 1, 2 | Medium |
+| 20 | Static report in S2, sampling in S12 | 1 for S2, 1 and 2 for S12 | Medium |
 | 21 | Documentation and final audit | all | Low |
 | 22 | Mapper 180: inverted UNROM | 4, 5 | Low |
 | 23 | Mapper 71: Camerica and Fire Hawk | 4, 5 | Low |
@@ -239,14 +221,14 @@ Part dependencies (each part depends only on parts in its own stage or in an ear
 | 39a | Mapper 232: Quattro model | 4, 5 | Low |
 | 39b | Quattro root keys in bank exploration | 39a, 8, 36, 38b | Low |
 | 40 | Code copied to RAM | 35 | Medium |
-| 41 | Bank output origin by instruction quality | 1, 9 (and 26 if `merge_quality.go` needs it) | Medium |
+| 41 | Bank output origin by instruction quality | 1, 9 for S6 and 26 for S12 | Medium |
 | 42 | Checkpoint 59827e1 | 34, 35, 36, 37 | High |
 
-The previous plan had Part 20 require Part 18 and Parts 13, 14, and 15 require Parts 8 and 11. The S2 and S3 probes show that these requirements apply only to the hunks that use execution hints or bank exploration. Those hunks now belong to Parts 19, 14b, and 15b. Part 13 has no bank-exploration hunk.
+The S2 and S3 probes isolated execution hints and bank exploration in Parts 19, 14b and 15b. Part 13 has no bank-exploration hunk.
 
 ## 5. How to use the file lists
 
-Each part has a table with three columns:
+For the original file tables use these conventions.
 
 - **File**: the path in the source commit. Every path exists in `099b6a9`.
 - **Change**: "New file" means that the part adds the whole file. "Hunks" means that the part takes only some hunks of a file. "Shared with parts" lists the other parts that take hunks of the same file.
@@ -261,11 +243,12 @@ A new file can have hunks in later parts. The first part that owns the file adds
 Read-only commands (the source commit is fixed):
 
 ```sh
-git diff 7551dcd..099b6a9 -- <path>                             # all changes of one file
-git log --reverse --format="%h %s" 7551dcd..099b6a9 -- <path>   # commits that touch the file
-git show <commit> -- <path>                                     # one commit, one file
-git show 099b6a9:<path>                                         # final text of a file
-git diff --stat 7551dcd..099b6a9                                # file and line counts
+path=internal/jumpengine/jumpengine.go
+git diff 7551dcd..099b6a9 -- "$path"
+git log --reverse --format="%h %s" 099b6a9..2e1c4b2 -- "$path"
+git show a62b042 -- "$path"
+git show 2e1c4b2 -- "$path"
+git diff main 099b6a9 -- "$path"
 ```
 
 ### Helpers of the refactor commit
@@ -326,11 +309,11 @@ go vet ./internal/quality
 go test ./internal/quality
 ```
 
-**Exit condition.** The package builds and its tests pass in the S2 candidate. Only the pipeline imports it.
+**Exit condition.** The package builds and its tests pass in the S2 candidate. At S2 only the pipeline imports it. S6 adds bank scoring in the disassembler.
 
 #### Part 2: Emulation recorder and nesgoemu dependency
 
-Stage: S12. The measurement branch has this part from the start (see section 3).
+Stage: S12. The measurement worktree contains the initial implementation (section 3).
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -344,11 +327,11 @@ Add the package `internal/emulation`. It runs a NES program in `nesgoemu` for a 
 **Focused check.**
 
 ```sh
-go mod tidy && git diff --exit-code go.mod go.sum   # compare with the source files
+go mod tidy -diff
 go test ./internal/emulation
 ```
 
-**Exit condition.** The package tests pass. `go.mod` has the pinned requirement and no `replace` line. `go mod tidy` makes no change. Only the pipeline imports `emulation`.
+**Exit condition.** The package tests pass. `go.mod` has the pinned requirement and no `replace` line. `go mod tidy` makes no change. The measurement build uses the recorder in the pipeline. At S12 the disassembler and `qualityprobe` also import it.
 
 #### Part 3: Stop tracing at KIL opcodes
 
@@ -702,7 +685,7 @@ Stage: S3 (14a), S10 (14b).
 | `docs/mappers.md` | Hunks (shared with parts 5, 6, 11, 12, 13, 15, 16, 18) | bd0fbf4, e92923a |
 | `internal/arch/m6502/banking.go` | Hunks (shared with parts 8, 9, 10, 11, 12, 15) | e92923a |
 | `internal/arch/m6502/banking_probe.go` | New file: allowedTransferTarget prevents a guessed transfer from establishing an unofficial instruction start | e92923a, 78a941e |
-| `internal/arch/m6502/inline_call.go` | New file: inlineCallDataSize recognizes a dispatcher that replaces the return address with that address plus the size of its in... | bd0fbf4, 10ac520 |
+| `internal/arch/m6502/inline_call.go` | New file. `inlineCallDataSize` detects dispatchers that advance the return address past inline operands. | bd0fbf4, 10ac520 |
 | `internal/arch/m6502/jumpengine.go` | Hunks (shared with parts 13, 15, 16, 17) | bd0fbf4 |
 | `internal/jumpengine/jumpengine.go` | Hunks | bd0fbf4 |
 | `internal/arch/m6502/inline_call_test.go`<br>`internal/arch/m6502/plausible_inline_test.go`<br>`internal/disasm/jumpengine_test.go`<br>`internal/pipeline/inline_call_test.go` | New test files | bd0fbf4, 10ac520, c242145, e92923a, cc36663 |
@@ -716,9 +699,14 @@ Tell inline call operands from jump tables. An indirect jump alone does not iden
 
 ```sh
 go build ./...
-go test ./internal/arch/m6502 -run '^(TestReturnAddressAdvance|TestExploreInlineReturnMapping|TestExploreInlineBankOperand|TestReturnAddressAdvanceRejectsOtherStackCode|TestExploreInlineOperandInCallerBank|TestPlausibleCodeStopsAtInlineDispatcher|TestInlineDispatcherRejectsTruncatedHelper|TestPlausibleDispatcherAfterCallUsesFixedBank)$'
-go test ./internal/pipeline -run '^(TestInlineCallOutput|TestInlineBankOperandOutput)$'
-# internal/disasm/jumpengine_test.go also has test functions for parts 16, 17: select the functions that match the hunks of this part
+# S3, static behavior
+go test ./internal/arch/m6502 -run '^(TestReturnAddressAdvance|TestReturnAddressAdvanceRejectsOtherStackCode)$'
+go test ./internal/disasm -run '^TestInlineCallResumesAfterOperands$'
+go test ./internal/pipeline -run '^TestInlineCallOutput$'
+# S10, bank exploration
+go test ./internal/arch/m6502 -run '^(TestExploreInlineReturnMapping|TestExploreInlineBankOperand|TestExploreInlineOperandInCallerBank|TestPlausibleCodeStopsAtInlineDispatcher|TestInlineDispatcherRejectsTruncatedHelper|TestPlausibleDispatcherAfterCallUsesFixedBank)$'
+go test ./internal/pipeline -run '^TestInlineBankOperandOutput$'
+
 ```
 
 **Exit condition.** The module builds. The inline-call and plausible-inline tests pass.
@@ -762,7 +750,7 @@ Stage: S10.
 | `docs/mappers.md` | Hunks (shared with parts 5, 6, 11, 12, 13, 14, 15, 18) | c1f70de, dc052c5, ad379fa, 71bcc8d |
 | `internal/arch/m6502/banking_cpu.go` | Hunks (shared with parts 8, 11, 12) | c1f70de |
 | `internal/arch/m6502/banking_split_table.go` | New file: followSplitDispatch keeps local RAM and stack values through an indexed dispatch | 8ea317f |
-| `internal/arch/m6502/callback.go` | New file: AllowInferredEntry requires code evidence for an unofficial opcode and excludes pointer bytes also used for indirect ... | ad379fa, 78a941e |
+| `internal/arch/m6502/callback.go` | New file. `AllowInferredEntry` requires evidence for unofficial opcodes and excludes pointers used for indirect data access. | ad379fa, 78a941e |
 | `internal/arch/m6502/indirect_call.go` | New file: followStackedIndirectCall checks a software call that pushes the address after JMP minus one | dc052c5, ad379fa, 71bcc8d |
 | `internal/arch/m6502/jumpengine.go` | Hunks (shared with parts 13, 14, 15, 17) | c1f70de, dc052c5, ad379fa, 71bcc8d, 51d59c4 |
 | `internal/arch/m6502/m6502.go` | Hunks (shared with parts 3, 8, 10, 15, 18) | c1f70de, ad379fa |
@@ -878,7 +866,7 @@ Stage: S2 (`-quality`), S12 (`-quality-frames`).
 
 Stage S2 adds the option `-quality`. The pipeline writes the quality report to stderr. `internal/cli` needs no change, because the flags come from the struct tags. S2 has no `internal/pipeline/quality.go`: the pipeline calls `quality.Analyze` directly. S2 writes its own `internal/pipeline/quality_test.go` (`TestQualityReport`), because the source tests need an execution sample.
 
-The measurement branch and stage S12 add the option `-quality-frames <frames>`. With this option, the pipeline runs the emulator for the sample and does not add hints to the analysis. The option fails for a non-NES system and for `-binary`. Leave the `Emulate` and `EmulateFrames` lines of `internal/options/options.go` for Part 19. Leave the `hinted` subtest of `TestQualityExecutionSample` and `TestProtectedOperandBranchRoundTrip` for Part 19. The measurement branch has a 25-line `internal/disasm/executed.go` shim. Its `ExecutedCode`, `ExecutedViews`, and `ExecutedOperandViews` return nil, and `HasExecutionHints` reports whether a Code/Data Log is set.
+The measurement worktree and stage S12 add the option `-quality-frames <frames>`. With this option, the pipeline runs the emulator for the sample and does not add hints to the analysis. The option fails for a non-NES system and for `-binary`. Leave the `Emulate` and `EmulateFrames` lines of `internal/options/options.go` for Part 19. Leave the `hinted` subtest of `TestQualityExecutionSample` and `TestProtectedOperandBranchRoundTrip` for Part 19. The measurement worktree has a temporary `internal/disasm/executed.go` shim. Its `ExecutedCode`, `ExecutedViews`, and `ExecutedOperandViews` return nil, and `HasExecutionHints` reports whether a Code/Data Log is set.
 
 **Focused check.**
 
@@ -889,7 +877,7 @@ go test ./internal/quality
 go test ./internal/pipeline -run '^TestQualityReport$'
 # Measurement branch and stage S12
 go test ./internal/quality ./internal/emulation
-go test ./internal/pipeline -run '^(TestQualityExecutionSample|TestQualitySamplingRequiresNESCartridge)$'   # without the hinted subtest
+go test ./internal/pipeline -run '^(TestQualityExecutionSample|TestQualitySamplingRequiresNESCartridge)$'   # S12 also runs the hinted subtest
 ```
 
 **Exit condition.** The module builds. The pipeline quality tests pass. In S2, `-quality` prints the report and `go list -deps ./...` does not list `nesgoemu`. On the measurement branch and in S12, `-quality-frames` with `-binary` returns an error.
@@ -898,36 +886,22 @@ go test ./internal/pipeline -run '^(TestQualityExecutionSample|TestQualitySampli
 
 Stage: S20.
 
-Make the user documentation match the code. See "Documentation faults to fix" below. Then compare the merged target with the source commit.
+Check the user guides and examples against the integrated CLI. The earlier documentation gaps are fixed **on the source**. Route each change to the stage that provides the behavior.
 
-**Documentation faults to fix.**
+| Stage | Documentation to carry or verify |
+|---|---|
+| S4 | Mapper 232 row, block and page selection, submapper behavior and Camerica cross-reference from `2e1c4b2`. Keep static support distinct from emulator support. |
+| S9 | Include NINA-001/002 in the cartridge RAM description from `2e1c4b2`. |
+| S12 | Preserve the BNROM and GxROM corrections from `6e7f614`, and mapper 79 in the emulator list from `2e1c4b2`. Check `TestRunRecordsLatchBankChange` and `TestRunRecordsNINA003BankChanges` against the selected pin. BNROM coverage does not establish NINA-001 emulation. |
+| S20 | Reconcile the [audit documentation items](audit-findings.md#d2-documents), examples, mapper support and sampling limits with what actually shipped. |
 
-| Fault | Evidence | Status |
-|-------|----------|--------|
-| `docs/mappers.md` said the pinned emulator has no mapper 34 hints. | Commit 92ac6f9 and the directory `mapperdb/bnrom` in the pinned module. | Fixed in the working tree after the review date. The new test `TestRunRecordsBNROMBankChange` passes (at `099b6a9` it is the BNROM row of `TestRunRecordsLatchBankChange`). It covers BNROM only. NINA-001 emulation is not tested. |
-| `docs/options.md` listed the emulator mappers without 34 and 66. | The pinned catalog has `gxrom` and `bnrom`. `TestRunRecordsGxROMBankChange` exists (at `099b6a9` it is the GxROM row of `TestRunRecordsLatchBankChange`). | Fixed in the working tree after the review date. |
+**Final check.** On the integrated target inspect `git diff --stat 099b6a9 HEAD` and `git diff --stat 2e1c4b2 HEAD`, then review the remaining hunks. Account for newer target fixes, dependency pins, measurement corrections, adapted tests, held work and excluded planning files. Check every shipped part against the progress record. Run `git diff --check` on local edits and the full project gates for the integrated code.
 
-Commit `6e7f614` committed these three edits. They are in the source now.
-
-| Fault (2026-10-27) | Evidence | Status |
-|-------|----------|--------|
-| `docs/options.md` lists the emulator mappers without 79. | The pinned catalog has `mapperdb/nina003`. Commit 88ba32e added `TestRunRecordsNINA003BankChanges`. | Open |
-| `docs/mappers.md` has no row for mapper 232 (Quattro). | `internal/mapper/model.go` maps 232 to `quattroLayout`. | Open |
-| `docs/mappers.md` says "Mapper 232 outer banks require a separate model". | Commit ed87e02 added that model. | Open |
-
-**Focused check.**
-
-```sh
-git diff --check
-git diff <fixed-source> <target-after-S19> --stat   # expect only the documentation fixes
-make build test lint
-```
-
-**Exit condition.** The final tree equals the fixed source commit except for the listed documentation fixes and the held work of S19. The planning documents are removed.
+**Exit condition.** Every source change is delivered, superseded or explicitly deferred with evidence and a follow-up. No unexplained differences remain. Keep S19 open while any required regression check is missing.
 
 ### Parts from the update of 2026-10-27
 
-The file lists of these parts come from the commits `7a69872..b9f18ac`. The refactor commit `099b6a9` changes hunks in many of these files. Section 5 tells how to extract its helpers. The focused checks use the test names of `099b6a9`.
+The file lists of these parts come from the commits `7a69872..b9f18ac`. The refactor commit `099b6a9` changes hunks in many of these files. Section 5 tells how to extract its helpers. Use the focused checks for the relevant source. Part 35 retains the pre-rename test until Part 48.
 
 #### Part 22: Mapper 180: inverted UNROM
 
@@ -970,7 +944,7 @@ Add the Camerica PRG model (mapper 71). NES 2.0 submapper 1 selects the Fire Haw
 ```sh
 go build ./...
 go test -count=1 ./internal/mapper -run '^(TestCamericaBankWritesKeepLastBankFixed|TestCamericaHasNoBusConflicts|TestCamericaFireHawkBoard|TestCamericaRejectsUnsupportedBoards)$'
-go test -count=1 ./internal/pipeline -run '^(TestCamericaBankOutput|TestCamericaEmulationOutput)$'
+go test -count=1 ./internal/pipeline -run '^TestCamericaBankOutput$'
 ```
 
 **Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
@@ -1067,20 +1041,21 @@ Stage: S12. Requires parts: 2, 19, 23, 24, 26. Source commits: eb1af37, 88ba32e.
 | `internal/emulation/camerica_test.go`<br>`internal/emulation/nina003_test.go` | New test files | 88ba32e, eb1af37 |
 | `internal/pipeline/camerica_test.go` | Test hunks for this part | eb1af37 |
 
-The measurement branch already pins the `nesgoemu` version. This part adds the recorder tests for mappers 71 and 79 and the documentation of their hints. It also adds the pipeline test of Camerica emulation output.
+The measurement worktree already pins the `nesgoemu` version. This part adds the recorder tests for mappers 71 and 79 and the documentation of their hints. It also adds the pipeline test of Camerica emulation output.
 
 **Focused check.**
 
 ```sh
 go build ./...
-go test -count=1 ./internal/emulation -run '^(TestRunRecordsCamericaBankChange|TestRunRecordsNINA003BankChanges)$'
+go test -count=1 ./internal/emulation -run '^(TestRunRecordsCamericaBankChange|TestRunRecordsNINA003BankChanges|TestRunRecordsGTROMBankChanges)$'
+go test -count=1 ./internal/pipeline -run '^TestCamericaEmulationOutput$'
 ```
 
 **Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
 
 #### Part 28: Output record fixes
 
-Stage: S5 (8ce02c6), S7 (9c27c55). Requires parts: 8, 10. Source commits: 9c27c55, 8ce02c6.
+Stage: S5 for 28b (`8ce02c6`, requires Part 8), S7 for 28a (`9c27c55`, requires Part 10).
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -1388,7 +1363,7 @@ go test -count=1 ./internal/disasm -run '^(TestMappingRoundKeepsInlineCallBounda
 
 #### Part 38: Mapper 111: GTROM
 
-Stage: S4 (mapper files), S16 (m6502 files). Requires parts: 1, 2, 14, 19, 24, 36. Source commits: 594aae0.
+Stage: S4 for the model, S12 for the recorder test and S16 for exploration. See section 4 for dependencies by stage. Source commit: 594aae0.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -1408,14 +1383,13 @@ Stage: S4 (mapper files), S16 (m6502 files). Requires parts: 1, 2, 14, 19, 24, 3
 | `internal/arch/m6502/banking_control_access_test.go`<br>`internal/emulation/gtrom_test.go`<br>`internal/mapper/gtrom_test.go`<br>`internal/pipeline/gtrom_test.go`<br>`internal/quality/expansion_test.go` | New test files | 594aae0 |
 | `internal/arch/m6502/banking_pointer_probe_test.go` | Test hunks for this part | 594aae0 |
 
-Add the GTROM PRG model (mapper 111). A read of the control port makes the bank unknown. Control-port operands count as plausible code. The quality report accepts the `$4020-$5FFF` ports of mappers 79 and 111. Stage S4 takes the `internal/mapper` files. A probe showed that GTROM ROMs disassemble and reassemble on the `main` engine without `ReadBankLatch`. Stage S16 takes the `internal/arch/m6502` files.
+Add the GTROM PRG model (mapper 111). A read of the control port makes the bank unknown. Control-port operands count as plausible code. The quality report accepts the `$4020-$5FFF` ports of mappers 79 and 111. S4 takes the mapper files and static pipeline test, retaining the S2 expansion checks. Run the GTROM recorder test with Part 27 in S12. A probe showed that GTROM ROMs disassemble and reassemble on the `main` engine without `ReadBankLatch`. Stage S16 takes the `internal/arch/m6502` files.
 
 **Focused check.**
 
 ```sh
 go build ./...
 go test -count=1 ./internal/arch/m6502 -run '^(TestGTROMControlReadsChangeTheNextMapping|TestGTROMWritesAccountForDummyReads)$'
-go test -count=1 ./internal/emulation -run '^(TestRunRecordsGTROMBankChanges)$'
 go test -count=1 ./internal/mapper -run '^(TestGTROMRegisterDecoding|TestGTROMBankBits|TestGTROMRejectsUnsupportedLayout|TestGTROMLatchReads)$'
 go test -count=1 ./internal/pipeline -run '^(TestGTROMBankSwitchOutput)$'
 go test -count=1 ./internal/quality -run '^(TestExpansionRegisterWarnings)$'
@@ -1425,7 +1399,7 @@ go test -count=1 ./internal/quality -run '^(TestExpansionRegisterWarnings)$'
 
 #### Part 39: Mapper 232: Quattro
 
-Stage: S4 (mapper files), S16 (m6502 files). Requires parts: 4, 8, 36, 38. Source commits: ed87e02.
+Stage: S4 for the model (Parts 4 and 5), S16 for exploration (Parts 8, 36, 38b and 39a). Source commit: ed87e02.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -1476,7 +1450,7 @@ go test -count=1 ./internal/pipeline -run '^(TestRAMLoaderResumesAfterROMHelper|
 
 #### Part 41: Bank output origin by instruction quality
 
-Stage: S6. Requires parts: 1, 9, 26. Source commits: 8233918.
+Stage: S6 for scoring (Parts 1 and 9), S12 for coverage (Part 26). Source commit: 8233918.
 
 | File | Change | Source commits |
 |------|--------|----------------|
@@ -1489,7 +1463,7 @@ Stage: S6. Requires parts: 1, 9, 26. Source commits: 8233918.
 | `internal/quality/unmatched_views.go` | New file | 8233918 |
 | `internal/disasm/merge_quality_test.go`<br>`internal/quality/bank_preservation_test.go`<br>`internal/quality/bank_score_test.go`<br>`internal/quality/unmatched_views_test.go` | New test files | 8233918 |
 
-The merge can choose a cleaner output origin for a bank by its quality score. The quality report lists decoded origins that no sample matches. Stage S6 adds `internal/quality/bank_score.go`, `internal/quality/bank_preservation.go`, and their tests. Add on target: `AnalyzeBank` shifts `Report.Warnings`, but `main` has no such field before S12. Leave out that loop in S6, and add it in S12. The hunks of `compare.go` and `executed_views.go`, and `unmatched_views.go` with its tests, belong to S12, because they are coverage code. If `merge_quality.go` needs the `internal/disasm` hunks of 3a84c43, move this part to S12.
+The merge can choose a cleaner output origin for a bank by its quality score. The quality report lists decoded origins that no sample matches. Stage S6 adds `internal/quality/bank_score.go`, `internal/quality/bank_preservation.go`, and their tests. Add on target: `AnalyzeBank` shifts `Report.Warnings`, but `main` has no such field before S12. Leave out that loop in S6, and add it in S12. The hunks of `compare.go` and `executed_views.go`, and `unmatched_views.go` with its tests, belong to S12, because they are coverage code. In S6, check the `pm.hints` comparison in `cleanerView`. If execution hints are unavailable, defer that comparison to S12 and retain the known-code and decoded-bank guards. Avoid a circular dependency on S12 coverage.
 
 **Focused check.**
 
@@ -1560,9 +1534,20 @@ go test -count=1 ./internal/pipeline -run '^(TestBankAliasKeepsCalledFunctionAtO
 
 **Exit condition.** The module builds. The focused tests pass. The stage measurement shows no unaccepted regression.
 
+### Parts 43–63 from the supplementary source
+
+Use the [patch and test index](#supplementary-ownership) for the precise changes. These assignments are a proposed extraction order. None has passed a standalone target probe.
+
+- **Part 49, S12.** Add the measurement command, case list and runner with the coverage API from Parts 1, 20, 26 and 41. The command reads `opts.Emulate`, which the measurement worktree lacks until Part 19. Do not copy it unchanged to the pre-S12 measurement branch. Test an unhinted sample, measure, show and self-comparison. Cover regression and invalid-input exits, including [E1 and E2](audit-findings.md#5-measurement-tool).
+- **Parts 43–48, S19.** Start after the split of Part 42 in section 8.3. Keep the two fallback generations and the erased-tail guard together. Next preserve record inputs and stream cursors, protect indirect targets, retain caller inputs and finally follow interrupt callbacks. [Sections 12–17 of the quality plan](bank-quality-resume.md#12-files-in-the-entry-order-stage) map these six patches to files. Split Part 47 further if the bank, table and fallback changes cannot be reviewed together.
+- **Parts 50–58, S19.** Apply in the order below. Check local dispatch and callback discovery before cross-view propagation. Keep the C1 fix in Part 56. Inspect unobserved warnings on Double Dare, Battletoads-Double Dragon and Ultimate Stuntman even when sampled coverage improves.
+- **Parts 59–63, S19.** Preserve loop inputs before adding far-call precision and wait-loop continuations. Test negative cases for helper admission and bound script tables by their structure. Review the rejected variants and long-running controls in [section 5](bank-quality-resume.md#5-measurement-rules-and-results).
+
+For each part run all tests changed by its patch, including the named checks below. Compare against the preceding accepted target and the separate quality baseline. Keep the smallest independently working change. If a checkpoint split regresses, pair the relevant correction with it and remeasure before proceeding. Do not ship an intermediate regression on the strength of a later aggregate gain.
+
 ## 7. Mixed-file ownership
 
-A file in this table has hunks in more than one part. "Interleaved" means that the commit history alternates between parts. The value comes from the review of 2026-10-24. A dash means that the file was not checked. A file that more than one stage changes needs the most care. Build its text one stage at a time, and use the commit order only as a guide.
+This table covers the original extraction through `099b6a9`. A file can contribute to several parts. "Interleaved" means that the commit history alternates between parts. The value comes from the review of 2026-10-24. A dash means that the file was not checked. A file that more than one stage changes needs the most care. Build its text one stage at a time, and use the commit order only as a guide.
 
 | Path | Parts | Stages | Interleaved | Note |
 |------|-------|--------|-------------|------|
@@ -1633,7 +1618,7 @@ A file in this table has hunks in more than one part. "Interleaved" means that t
 | `internal/arch/m6502/returns_test.go` | 10, 11 | S7, S8 | no |  |
 | `internal/arch/m6502/split_caller_state.go` | 16, 34 | S10, S14 | - |  |
 | `internal/arch/m6502/split_table.go` | 13, 16, 17, 33 | S3, S10, S11 | no | Part 13 adds the file. Parts 16 and 17 extend it. |
-| `internal/disasm/banks.go` | 8, 9, 10, 12, 18, 19, 26, 28, 30, 35, 37, 42 | S5, S6, S7, S9, S12, S15, S17, S19 | yes | Part 8 takes the per-view analysis. Part 9 takes the origin choice. Part 19 takes the emulation hints (not listed in the Parts column). |
+| `internal/disasm/banks.go` | 8, 9, 10, 12, 18, 19, 26, 28, 30, 35, 37, 42 | S5, S6, S7, S9, S12, S15, S17, S19 | yes | Part 8 takes the per-view analysis. Part 9 takes the origin choice. Part 19 takes the emulation hints. |
 | `internal/disasm/banks_entries.go` | 12, 30, 33, 35, 37 | S9, S11, S15, S17 | - |  |
 | `internal/disasm/banks_entries_test.go` | 12, 30, 33, 34, 42 | S9, S11, S14, S19 | - |  |
 | `internal/disasm/banks_provenance_test.go` | 12, 18 | S9, S12 | yes |  |
@@ -1684,7 +1669,38 @@ A file in this table has hunks in more than one part. "Interleaved" means that t
 | `internal/vars/vars.go` | 8, 10 | S5, S7 | no |  |
 | `internal/vars/vars_test.go` | 8, 10 | S5, S7 | no |  |
 
-Files that have no owner: none. A script checked that each of the 368 changed files of `main..099b6a9` has an owner part or is excluded, and that each path in the part tables exists in `099b6a9`.
+The original inventory accounted for the 368 files in `7551dcd..099b6a9`. The later changes below supplement those owners.
+
+### Supplementary ownership
+
+Each row owns the `internal/` hunks and related user documentation of the indicated patch unless split below. Use `git show --stat COMMIT` to list the files and `git show COMMIT -- internal docs/mappers.md docs/options.md` for the exact hunks. Tests are landmarks for review. Run their packages as well.
+
+| Part | Stage | Patch | Behavior and shared code | Focused evidence |
+|---|---|---|---|---|
+| 43 | S19 | `2824580` | Fallback queue order in disasm and continuation guards in m6502 | `TestDeferredCallPrecedesLaterGuessedOperand` |
+| 44 | S19 | `e00d882` | Preserve correlated RAM record inputs across loops | `TestRAMRecordLoopKeepsCallerPointer` |
+| 45 | S19 | `4a74d2f` | Keep ROM cursors and handler results in stream loops | `TestStreamLoopKeepsHandlerResults` |
+| 46 | S19 | `f94c108` | Carry indirect targets through views, rounds and table scans | `TestIndirectTargetStopsPointerTable` |
+| 47 | S19 | `8917abb` | Bank selectors, returned word tables, limited rounds and fallback paths | `TestCPUBankHelperKeepsSelectors`, `TestReturnedWordTableRequiresMatchingJump` |
+| 48 | S19 | `4bbf279` | Interrupt pointer candidates and handler writes | `TestInterruptPointerRejectsUnsupportedPrefixes` replaces Part 35's `TestInterruptPointerRejectsUncertainPrefixes` |
+| 49 | S12 | `0b34698` | All three files under `internal/cmd/qualityprobe` | Compare identical reports, a lost start and incompatible input. Expect exits 0, 1 and 2 respectively. |
+| 50 | S19 | `39db19c` | Callback words passed in registers | `TestRegisterArgumentCallbackChain` |
+| 51 | S19 | `1fcc2fd` | Interleaved and stepped table alignment | `TestInterleavedDispatchUsesOnlyValidAlignment` |
+| 52 | S19 | `827ca54` | Caller-loaded word tables and split-caller state | `TestCallerWordTable` |
+| 53 | S19 | `9e14daf` | Interrupt JMP stubs with separate opcode stores | `TestRAMInterruptJumpStub` |
+| 54 | S19 | `d8b2db3` | Non-returning inline switch dispatch | `TestInlineSwitchHelperStatic` |
+| 55 | S19 | `af3c762` | Helpers that jump to the return address | `TestCallContinuationHelper` |
+| 56 | S19 | `a62b042` + `2e1c4b2` | Skip a zero first word in external tables. Check both offsets **before** reading the word. | `TestJumpTableUnusedFirstWord`, `TestJumpTableScanStopsAfterLastPRGAddress` |
+| 57 | S19 | `a368bc3` | Probe fall-through before consuming the branch budget | `TestPlausibleCodeChecksFallThroughFirst` |
+| 58 | S19 | `b72f139` | Match callback stores and jumps across bank views | `TestViewCallbackTarget` |
+| 59 | S19 | `9b3499c` | Preserve counters and follow inline readers through helpers | `TestInlineReaderKeepsPointerThroughHelpers` |
+| 60 | S19 | `f0129e4` | Far-call and jump inputs, speculative bus conflicts | `TestFarCallTargets`, `TestBusConflictStateIsGuess` |
+| 61 | S19 | `62088f3` | Propagate stack saves and resume after wait loops | `TestWaitLoopReturn` |
+| 62 | S19 | `f1dbc89` | Nested bank-helper inputs | `TestNestedBankHelperTargets` |
+| 63 | S19 | `4e4b84f` | Script table reads leading to indirect jumps | `TestTableDataPointerReadAfterBranch`, `TestOffsetTableAcceptsUnboundedIndex` |
+| Existing owners | S4, S9, S12 and owning stages | `2e1c4b2` remainder | Route mapper and option text per Part 21. Fold the explorer limit comment and linter-only changes into the parts introducing those lines. | Preserve the target linter pin and test coverage. |
+
+For the highest overlap, `banking.go` spans Parts 44–48, 57 and 59–61. `banking_ram_inputs.go` spans 44, 47 and 60–62. `callback.go` spans 43, 50, 53 and 58. `internal/disasm/banks.go` spans 43, 46, 47 and 58. `internal/jumpengine/jumpengine.go` spans 46 and 56. Read each patch against its parent before adapting it to the target.
 
 ## 8. Deferred proposals
 
@@ -1742,11 +1758,23 @@ The guard that turns code which starts with JSR or JMP into unreadable I/O into 
 
 ## 9. Progress record
 
-Stage S1 is on `main` as `f793210`. Stage S2 is on `main` as `d090c37` ("quality: add quality report for suspicious and missed code", 2026-11-03). No other stage has merged. Commit `62e2028` was the first form of stage S2. It was on local `main` on 2026-11-02 and is not on `main` now. Stage S2 has only `-quality`. Commit `255d6c2` on `main` (2026-11-17) is not a stage: it moves `retrogolint` to `v1.0.14` and changes nine files for the new rules. The emulator and the coverage code are for the measurement branch `measure-coverage`. On 2026-12-10, the branch `measure-coverage` is still at `f793210`, and its worktree has `internal/emulation` and `internal/quality`, which that commit does not have. Thus the measurement code is not committed. Fill in each part when its stage merges. The review refactor of 2026-10-27 is recorded first, because it changes the fixed source.
+Only S1 and S2 have merged. The detailed records below preserve the checks on the original builds. The earlier S2 candidate `62e2028` was superseded by `d090c37`. The linter update `255d6c2` is separate.
+
+| Work | Status | Next evidence |
+|---|---|---|
+| S1 and S2 | Merged on `main` | Retain target tests and S2 library changes |
+| S3 | Next, probe only | Reproduce the target baseline and run the static tests on the extracted candidate |
+| S4–S11 | Planned | Choose S4 option B unless blocked. Resolve the S5 loss on 1943. |
+| S12 | Partial preparation only | Measurement worktree has uncommitted coverage changes including parts of 1, 2, 20, 26 and 41. Reconcile the shim, missing options and emulator tests. |
+| S13–S18 | Planned | Follow section 4 and record results per stage |
+| S19 | Held | Split Part 42 and measure the follow-ups. Keep existing losses visible. |
+| S20 | Pending final audit | Reconcile all remaining differences under Part 21 |
+
+For each new result record stage, parts, target parent, candidate identity, adaptations, checks, measurement artifacts, remaining risks and merged commit when applicable.
 
 ### Review refactor on the source branch (2026-10-27)
 
-- Status: committed on the source branch as `099b6a9` ("all: remove duplicated code and group struct fields"). Not pushed.
+- Status: committed on the source branch as `099b6a9` ("all: remove duplicated code and group struct fields").
 - Base commit: `b9f18ac`
 - Included files: 225 files changed, 4606 insertions, 4120 deletions. One file is deleted: `internal/emulation/operand_views.go` (its code moved to `internal/emulation/emulation.go`).
 - Changes:
@@ -1781,146 +1809,18 @@ Stage S1 is on `main` as `f793210`. Stage S2 is on `main` as `d090c37` ("quality
 
 ### Part 3: Stop tracing at KIL opcodes
 
-- Status: merged (stage S1), local `main` only, not pushed
+- Status: merged (stage S1)
 - Target commit: `f793210` ("m6502: stop code tracing at kil opcodes") on `main` at `8e3efb7`. `main` moved by one Makefile commit since the plan base `7551dcd`. This record first named `3585045`. That commit is not on `main`. `f793210` has the same parent and adds three lines to `internal/disasm/halt_test.go`.
 - Included files: `internal/arch/m6502/m6502.go` (the KIL condition of 8d82c00), `internal/disasm/halt_test.go` (final text of `099b6a9`). The test calls `testProgram` with ca65 NES options, because `newNESTestProgram` of the refactor is not on `main`.
 - Checks that ran (isolated worktree of `main`, `GOWORK=off GOPROXY=off`, memory cap 4G): `TestDisasmStopsAtKIL` fails without the fix and passes with it. `make lint`: 0 issues. `make test`: all packages pass with `-race`. `git diff --cached --check` printed nothing.
 - Results: passed. No stage measurement (the plan starts it after S1).
 
-### Part 4: Mapper register-state model
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 5: Boards with a PRG latch: mappers 11, 30, 34, and 66
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 6: MMC2 and MMC4: mappers 9 and 10
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 7: Cartridge RAM model
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 8: Bank-view exploration contract
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 9: Bank origin selection
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 10: Speculative bank exploration
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 11: Bank register state in the 6502 flow model
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 12: RAM and pointer tracking in bank exploration
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 13: Split indirect jump tables
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 14: Inline call operands
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 15: RTS dispatch tables
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 16: Indirect calls, split-table callers, and RAM callbacks
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 17: Find jump tables before function entries
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 18: Executed-code retention and operand labels
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 19: The `-emulate` option
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 20: The `-quality` and `-quality-frames` options
+### Part 20 measurements
 
 - Status: `-quality` merged (stage S2). `-quality-frames` on the measurement branch, not committed.
 - Target commit: `d090c37` on `main`. The commit has the 16 files of S2: the eight files of Part 1, `internal/mapper/expansion.go`, `internal/options/options.go`, `internal/pipeline/pipeline.go`, `internal/pipeline/quality_test.go`, `README.md`, `docs/options.md`, and `go.mod` and `go.sum` with the `retrogolib` pin `955419e`.
 - Base: `main` at `f793210`. S2 changes `README.md`, `docs/options.md`, `internal/options/options.go`, and `internal/pipeline/pipeline.go`. S2 adds `internal/pipeline/quality_test.go`.
-- The measurement branch has these changes from the source. Stage S12 must keep them:
+- The uncommitted measurement worktree differs from the source in these ways. Stage S12 must keep them:
   - `emulation.Run` returns an error above 216000 frames (one hour at 60 frames each second). Before this limit, `-quality-frames 100000000000` used all memory, because the input scripts allocate their events before the run starts.
   - `emulation.Run` returns an error when the context is canceled. Before this change, an interrupted run printed a partial report as if it were complete.
   - `docs/options.md` states the one-minute limit for each script and that a script can stop early. A request for 200000 frames gave 6810 frames in one minute, with exit status 0.
@@ -1929,8 +1829,8 @@ Stage S1 is on `main` as `f793210`. Stage S2 is on `main` as `d090c37` ("quality
 - Later stages:
   - Stage S4 must move the constants of `expansion.go` to `nina003.go` and `gtrom.go`.
   - Stage S12 must replace the shim in `internal/disasm/executed.go`, add the `Emulate` lines, the two tests of Part 19, the `docs/options.md` text about `-emulate`, and the `EmulateFrames` line of `internal/cli/cli.go`.
-  - Stage S12 must sort the fields of the new structs and their literals alphabetically in each group (`.claude/go-standards.md`). On the measurement branch, only `internal/pipeline/pipeline.go` and the files that S2 shares in `internal/quality` are sorted.
-  - Stage S12 must examine `internal/emulation/emulation.go`. Its comments state that a direct transfer in the same mapping window is not a start. The code records a start after each `jmp` and each taken branch. Find which one is correct before the starts become analysis hints.
+  - Stage S12 should sort the fields of the new structs and their literals alphabetically in each group. On the measurement branch, only `internal/pipeline/pipeline.go` and the files that S2 shares in `internal/quality` are sorted.
+  - Stage S12 should align the start comments with `TestRunRecordsStarts` as described in section 10.4.
 - Open items of `-quality` in S2: the option does nothing on CHIP-8, without a message. With `-binary`, the report counts padding as data.
 - Checks that ran for S2 on 2026-11-03 (memory cap 4G, `GOWORK=off`):
   - `make build`. `make test`: all packages pass with `-race`. `make lint`: `golangci-lint run` reported 0 issues; `retrogolint` printed nothing.
@@ -1940,7 +1840,7 @@ Stage S1 is on `main` as `f793210`. Stage S2 is on `main` as `d090c37` ("quality
   - The binary is 6591188 bytes. The binary of the pin commit is 6466219 bytes. The binary with the emulator is 10294222 bytes.
 - Checks that ran for the measurement branch on 2026-11-03: `make build`, `make test`, and `make lint` passed. `-quality-frames 300` returned exit status 0 on all 14 ROMs.
 - Stage measurement of `62e2028`, with the earlier pins: one ROM at a time, memory cap 3G, `GOMAXPROCS=4`, `-quality-frames 300`, with `-verify`. S2 adds an option and does not change the analysis, so the check compares the output with `main` at `f793210`.
-- Results: passed. On all 14 ROMs, the output of the candidate is byte-identical to `main`, without and with `-quality-frames`. All 14 ROMs reassemble. On 2026-11-03, the measurement branch with the new pins (`nesgoemu` `v0.0.0-20261103051526-30a961334786`, `retrogolib` `v0.0.0-20261030202147-ad3362adabac`) gave the same 14 coverage values. That run did not use `-verify` and did not measure time or RSS. The maximum RSS without `-quality-frames` changed by less than 13%. The table is the coverage baseline for later stages. The checksum is the first 12 digits of the SHA-1 of the complete `.nes` file, not of the PRG data.
+- Results: passed. On all 14 ROMs, the output of the candidate is byte-identical to `main`, without and with `-quality-frames`. All 14 ROMs reassemble. On 2026-11-03, the measurement branch with the new pins (`nesgoemu` `v0.0.0-20261103051526-30a961334786`, `retrogolib` `v0.0.0-20261030202147-ad3362adabac`) gave the same 14 coverage values. That run did not use `-verify` and did not measure time or RSS. The maximum RSS without `-quality-frames` changed by less than 13%. The table is a historical reference for these pins. The checksum is the first 12 digits of the SHA-1 of the complete `.nes` file, not of the PRG data.
 
 | ROM | Mapper | SHA-1 | Sampled coverage | Time with sample (s) | Maximum RSS with sample (KiB) |
 |-----|--------|-------|------------------|----------------------|-------------------------------|
@@ -1959,185 +1859,50 @@ Stage S1 is on `main` as `f793210`. Stage S2 is on `main` as `d090c37` ("quality
 | Arch Rivals | AxROM | `5b530e973604` | 58.30% | 3.16 | 80332 |
 | Battletoads-Double Dragon | AxROM | `61832d0f955c` | 31.93% | 4.22 | 119948 |
 
-Six `main` values are higher than in the S5 probe table of section 1: 720 Degrees (85.7%), Addams Family (74.2%), L'Abbaye des Morts (93.3%), 8 Eyes (67.4%), Adventure Island 3 (42.1%), and Adventure Island II (38.9%). The probe used an older `main`. The cause of the differences was not examined. The `retrogolib` pin commit `955419e` changes two values of this table: 720 Degrees falls to 85.75% (3916 to 3913 decoded starts) and Addams Family (Pugsley's) falls to 76.80% (3822 to 3820). All lost starts became raw code, and the missing counts do not change. In 720 Degrees, the lost starts are at `$EC6E`, `$EC75`, and `$EEED`. A new data label at `$EEEE` causes the loss at `$EEED`. The cause of the other two was not found. These losses need the acceptance of the user (rule 6). Compare later stages with this table, and not with the probe table. Use the two new values for these ROMs.
+Six `main` values are higher than in the S5 probe table of section 1: 720 Degrees (85.7%), Addams Family (74.2%), L'Abbaye des Morts (93.3%), 8 Eyes (67.4%), Adventure Island 3 (42.1%), and Adventure Island II (38.9%). The probe used an older `main`. The cause of the differences was not examined. The `retrogolib` pin commit `955419e` changes two values of this table: 720 Degrees falls to 85.75% (3916 to 3913 decoded starts) and Addams Family (Pugsley's) falls to 76.80% (3822 to 3820). All lost starts became raw code, and the missing counts do not change. In 720 Degrees, the lost starts are at `$EC6E`, `$EC75`, and `$EEED`. A new data label at `$EEEE` causes the loss at `$EEED`. The cause of the other two was not found. No acceptance of these losses is recorded here. Keep the two revised values visible and resolve them under rule 6. Remeasure the actual target and candidate together before judging a later stage.
 
-### Part 21: Documentation and final audit
+## 10. Integration checklist
 
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
+These tasks concern branch integration and measurement. They do not authorize Git operations. The audit results below refer to the stated revisions. Recheck after either branch moves.
 
-### Part 22: Mapper 180: inverted UNROM
+### 10.1 Merge `main` into the source branch
 
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
+- **Priority:** high. Do this before the next stage extraction.
+- **Evidence:** the merge base of the source branch and `main` is `f793210`. `git merge-tree --write-tree HEAD main` on 2026-12-10 reports 13 files with conflicts: `docs/options.md`, `go.mod`, `go.sum`, `internal/mapper/expansion.go`, `internal/options/options.go`, `internal/pipeline/pipeline.go`, `internal/pipeline/quality_test.go`, and in `internal/quality` the files `expansion_test.go`, `flow.go`, `indirect_test.go`, `physical.go`, `quality.go`, and `quality_test.go`. These are the files of stage S2, which `main` has in a different form than the source.
+- **Effects of the difference:**
+  - The source branch has the `retrogolib` pin `ea8b2c3`. `main` has `955419e`, which changes the output (section 3). The November reports in the quality plan predate the target pin change on this branch.
+  - The source `Makefile` has `retrogolint` `v1.0.13`. `main` has `v1.0.14`. With `v1.0.14`, the source branch had 64 violations of the rules `codequality-func-literal-multiline` and `codequality-struct-literal-multiline`. Commit `2e1c4b2` contains the audit corrections for 53 findings in 27 branch files. The other 11 are in eight files that `255d6c2` corrects on `main`: `internal/cli/cli_test.go`, `internal/consts/consts.go`, `internal/disasm/banks_test.go`, `internal/disasm/disasm.go`, `internal/pipeline/pipeline_test.go`, `internal/romconfig/expression_test.go`, `internal/symbols/manager_test.go`, and `internal/vars/vars.go`. Preserve the target corrections when reconciling the files.
+- **Proposed change:** merge `main` into the source branch when the user requests it. Start with the S2 behavior and tests on `main`, including `TestQualityReport` and `physical_test.go`. Reconcile the branch coverage API, mapper constants, `-emulate`, `-quality-frames` and their tests without duplicating definitions. Retain the target library pin and verify the emulator dependency. Then run the corpus again for a new baseline, because the pin changes the output.
+- **Done when:** `git merge-base main HEAD` is the head of `main`, `make lint` passes with `retrogolint` `v1.0.14`, `make test` passes, and `go mod tidy -diff` prints nothing.
 
-### Part 23: Mapper 71: Camerica and Fire Hawk
+### 10.2 Source inventory
 
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
+The [supplement](#supplementary-ownership) accounts for all 22 branch commits touching `internal/` after `099b6a9` through `2e1c4b2`. The net internal diff spans 108 files (39 added and 69 modified). Of the other eight non-merge commits, two came from the target (`8e3efb7`, `f793210`) and six changed plans only (`0b935e4`, `6354144`, `bc9f099`, `fae968b`, `1ddf63d`, `82f23d8`). Skip the synchronization merge `21cb5f7`.
 
-### Part 24: Mapper 79: NINA-003 and NINA-006
+When advancing a source boundary, repeat the following checks. Match each patch to a part, stage and focused test. Check test names in the correct package at the selected revision, including target-only tests and the Part 48 rename. An assigned patch still needs a candidate build and measurements.
 
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
+```sh
+git log --reverse --no-merges --oneline 099b6a9..2e1c4b2 -- internal
+git diff --name-status 099b6a9 2e1c4b2 -- internal
+git log --no-merges --oneline 2e1c4b2..bank-views-emulation
+git rev-list --left-right --count main...bank-views-emulation
+```
 
-### Part 25: Single PRG bank boards map at power-on
+### 10.3 Measurement branch
 
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
+Before measuring S3, inspect both tracked and untracked files in the measurement worktree. Its ref has no measurement commit. A diff of committed refs alone omits the work.
 
-### Part 26: Execution evidence at CPU addresses and quality report extensions
+1. Review `git status --short --untracked-files=all`, `git diff` and `git diff --cached` there. Preserve the untracked packages, tests and `internal/disasm/executed.go` shim. Keep the cancellation and frame-limit fixes.
+2. When authorized, commit the reviewed measurement changes there, then integrate the current target into that branch. Reconcile S2's signal tests and target-only fixes. Verify the new measurement commit appears in `git log main..measure-coverage` and the target is an ancestor.
+3. Run the section 3 gates and demonstrate equal assembly with measurement disabled. Save the rebuilt target results before comparing a candidate. Keep temporary comparisons out of the measurement branch.
 
-- Status: planned for stage S12. The quality files, `internal/mapper/instruction_location.go`, and the operand views of `internal/emulation` are on the measurement branch, not committed.
-- Target commit: -
-- Included files: see Parts 1 and 2.
-- Checks that ran: see Part 20.
-- Results: passed on the measurement branch. See Part 20.
+### 10.4 Sampling integrity
 
-### Part 27: Emulator hints for mappers 71 and 79
+`TestRunRecordsStarts` expects a direct jump target in the same mapping window to be a start. Correct the contradictory comments in `internal/emulation/emulation.go` when integrating S12. Keep the worktree checks for a canceled context and more than 216,000 frames.
 
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
+The December audit observed a 100,000-frame request returning 53 frames with no error at 300 ms. The probe also accepted 194 frames for a two-million-frame request with a one-second timeout. `Frames` is the longest script run. Test a single truncated script alongside a complete one. Require a reported truncation or an error from the recorder, a nonzero probe exit and no reusable partial sample. Check [E1 and E2](audit-findings.md#5-measurement-tool) before relying on the corpus.
 
-### Part 28: Output record fixes
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 29: Evidence for inferred entries
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 30: Bank-view parse order and speculative return checks
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 31: RAM join performance
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 32: Inline readers, branch conditions, and computed RTS targets
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 33: Table dispatch extensions and ROM-table callbacks
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 34: Caller RAM sources and value precision
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 35: RAM interrupt handlers
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 36: Module vectors and copied return code
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 37: Inline-call continuation
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 38: Mapper 111: GTROM
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 39: Mapper 232: Quattro
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 40: Code copied to RAM
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 41: Bank output origin by instruction quality
-
-- Status: planned for stage S6. `unmatched_views.go` is planned for stage S12. The measurement branch has the quality files of this part, not committed.
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-### Part 42: Checkpoint 59827e1
-
-- Status: planned
-- Target commit: -
-- Included files: -
-- Checks that ran: -
-- Results: -
-
-## Appendix: commit index
+## Appendix: original commit index through `099b6a9`
 
 | Commit | Title | Parts with hunks |
 |--------|-------|------------------|
@@ -2263,68 +2028,3 @@ Six `main` values are higher than in the S5 probe table of section 1: 720 Degree
 | 59827e1 | m6502: checkpoint scalar ram and bank entry analysis | 42 |
 | b9f18ac | update | excluded (planning documents) |
 | 099b6a9 | all: remove duplicated code and group struct fields | review refactor; its hunks go with the parts that own each file (section 5) |
-
-## 10. Open items from the audit of 2026-12-10
-
-The audit examined the source branch at `82f23d8` and `main` at `255d6c2`. It changed no commit. Each item gives the evidence, the proposed change, a priority, and the check that shows the item is done.
-
-### 10.1 Merge `main` into the source branch
-
-- **Priority:** high. Do this before the next stage extraction.
-- **Evidence:** the merge base of the source branch and `main` is `f793210`. `git merge-tree --write-tree HEAD main` on 2026-12-10 reports 13 files with conflicts: `docs/options.md`, `go.mod`, `go.sum`, `internal/mapper/expansion.go`, `internal/options/options.go`, `internal/pipeline/pipeline.go`, `internal/pipeline/quality_test.go`, and in `internal/quality` the files `expansion_test.go`, `flow.go`, `indirect_test.go`, `physical.go`, `quality.go`, and `quality_test.go`. These are the files of stage S2, which `main` has in a different form than the source.
-- **Effects of the difference:**
-  - The source branch has the `retrogolib` pin `ea8b2c3`. `main` has `955419e`, which changes the output (section 3). The corpus reports of `docs/bank-quality-resume.md` use the old pin.
-  - The source `Makefile` has `retrogolint` `v1.0.13`. `main` has `v1.0.14`. With `v1.0.14`, the source branch had 64 violations of the rules `codequality-func-literal-multiline` and `codequality-struct-literal-multiline`. The audit corrected 53 of them in 27 files that only the branch changes. The other 11 are in eight files that `255d6c2` corrects on `main`: `internal/cli/cli_test.go`, `internal/consts/consts.go`, `internal/disasm/banks_test.go`, `internal/disasm/disasm.go`, `internal/pipeline/pipeline_test.go`, `internal/romconfig/expression_test.go`, `internal/symbols/manager_test.go`, and `internal/vars/vars.go`. The merge brings these corrections.
-- **Proposed change:** merge `main` into the source branch when the user requests it. For each S2 file, keep the text of `main` and add the branch hunks that later stages need (`-emulate`, `-quality-frames`, coverage). Then run the corpus again for a new baseline, because the pin changes the output.
-- **Done when:** `git merge-base main HEAD` is the head of `main`, `make lint` passes with `retrogolint` `v1.0.14`, `make test` passes, and `go mod tidy -diff` prints nothing.
-
-### 10.2 Assign the commits after `099b6a9` to parts
-
-- **Priority:** high for the plan. It does not block stages S3 to S18.
-- **Evidence:** `git log --no-merges 099b6a9..82f23d8` has 29 commits: two commits of `main` (`8e3efb7`, `f793210`), six commits that change only documents, and 21 commits that change code. `git diff --shortstat 099b6a9 82f23d8 -- internal` gives 82 files, 6186 insertions, and 248 deletions (39 new files, 43 changed files). No part of section 6 and no row of section 7 names these commits.
-- **Commits without a part:**
-
-| Commit | Title |
-|--------|-------|
-| 2824580 | disasm: preserve instruction owners in fallback paths |
-| e00d882 | m6502: preserve ram record inputs across loops |
-| 4a74d2f | m6502: preserve rom cursors across stream dispatch loops |
-| f94c108 | disasm: preserve indirect targets at pointer table boundaries |
-| 8917abb | disasm: retain bank inputs and indirect callback paths |
-| 4bbf279 | m6502: follow interrupt callback control flow |
-| 0b34698 | qualityprobe: add sample, measure, and compare tool for quality corpus runs |
-| 39db19c | m6502: infer callback words from register arguments of helpers |
-| 1fcc2fd | m6502: follow interleaved dispatch when only the even alignment is valid |
-| 827ca54 | m6502: follow word tables that a caller loads for a jump helper |
-| 9e14daf | m6502: record interrupt jumps when the opcode store is separate |
-| d8b2db3 | m6502: decode inline switch helpers that do not return |
-| af3c762 | m6502: keep code after calls of helpers that jump to their return address |
-| a62b042 | jumpengine: continue external table scans after a zero first word |
-| a368bc3 | m6502: check the path after a branch first in the bank code probe |
-| b72f139 | disasm: follow callback targets that other bank views store |
-| 9b3499c | m6502: keep loop counters in loop bodies and inline readers through helpers |
-| f0129e4 | m6502: keep exact inputs of far-call and jump helpers |
-| 62088f3 | m6502: continue after wait loops of functions that save the stack pointer |
-| f1dbc89 | m6502: keep exact inputs of helpers that call a bank helper |
-| 4e4b84f | m6502: follow script tables when an indirect jump uses the data |
-
-- **Proposed change:** select a new fixed source, read each patch, and add parts 43 and higher with their stages. The six commits of 2026-10-28 build on the checkpoint `59827e1` (Part 42, stage S19). `docs/bank-quality-resume.md`, section 5, has the measured results of these stages. `0b34698` adds only `internal/cmd/qualityprobe`. It is a tool for measurements, so it can go with the measurement branch or with stage S12.
-- **Test names:** the focused checks of this plan use the test names of `099b6a9`. One name changed after that commit: `TestInterruptPointerRejectsUncertainPrefixes` (Part 35) is `TestInterruptPointerRejectsUnsupportedPrefixes` at `82f23d8`. When the fixed source moves, run the name check again for each `-run` pattern.
-- **Done when:** each of the 21 commits has a part, a stage, and a row in section 7, and a script confirms that each test name in a `-run` pattern exists in the new fixed source.
-
-### 10.3 Commit the measurement branch
-
-- **Priority:** medium.
-- **Evidence:** see the first paragraph of section 9. The measurement code is only in the worktree of `measure-coverage`. Section 3 requires this branch for each stage measurement from S3 on.
-- **Proposed change:** when the user requests it, commit the worktree state as the one commit that section 3 describes, then merge `main` at `255d6c2` into the branch.
-- **Done when:** `git log main..measure-coverage` shows the measurement commit, and the gates of section 3 pass on the branch.
-
-### 10.4 Known differences between the source and the measurement branch in `internal/emulation`
-
-- **Priority:** low. Stage S12 takes these files from the measurement branch (section 3).
-- **Evidence at `82f23d8`:**
-  - `emulation.Run` returns no error when the context is canceled or when the wall-clock limit ends the run. A run with `Frames: 100000` and a limit of 300 ms returned 53 frames and a nil error. Part 20 in section 9 records that the measurement branch corrects the canceled case and adds a frame limit.
-  - `qualityprobe sample -frames 2000000 -timeout 1s` printed a sample of 194 frames with exit status 0. `corpus.sh` keeps a sample file when it exists. Thus a sample that a slow run cut can stay under the name of the full frame count.
-  - The comments in `emulation.go` (lines 85-90, 153, and 346-349) state that a direct transfer in the same window is not a start. The code records a start for each instruction that does not follow the previous one. `TestRunRecordsStarts` asserts that the target of a direct `jmp` is a start. Thus the code is the intended behavior and the comments are wrong. This answers the question that Part 20 leaves for stage S12.
-- **Proposed change:** in stage S12, keep the corrections of the measurement branch, return an error (or a `Truncated` result that the caller reports) when the wall-clock limit ends a run, and correct the three comments.
-- **Done when:** a test shows an error or a truncation report for a run that the time limit ends, and `qualityprobe sample` returns a non-zero exit status for a cut sample.
