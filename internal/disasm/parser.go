@@ -153,7 +153,7 @@ func (dis *Disasm) checkInstructionOverlap(address uint16, offsetInfo *offset.Di
 		// Check for regular code overlap or CodeAsData that's a branch destination
 		// (CodeAsData that's NOT a branch destination can be consumed by this instruction)
 		isOverlap := offsetInfoFollowing.IsType(program.CodeOffset) ||
-			(offsetInfoFollowing.IsType(program.CodeAsData) && dis.isBranchDestination(followingAddress))
+			(offsetInfoFollowing.IsType(program.CodeAsData) && dis.IsBranchDestination(followingAddress))
 
 		if !isOverlap {
 			continue
@@ -171,7 +171,7 @@ func (dis *Disasm) checkInstructionOverlap(address uint16, offsetInfo *offset.Di
 }
 
 func (dis *Disasm) splitParsedInstructionAtBranchDestination(address uint16) {
-	if !dis.isBranchDestination(address) {
+	if !dis.IsBranchDestination(address) {
 		return
 	}
 
@@ -223,11 +223,6 @@ func (dis *Disasm) findInstructionOwner(address uint16) (uint16, *offset.DisasmO
 	}
 
 	return 0, nil, false
-}
-
-// isBranchDestination checks if an address is a branch destination.
-func (dis *Disasm) isBranchDestination(address uint16) bool {
-	return dis.branchDestinations.Contains(address)
 }
 
 // addressToDisassemble returns the next address to disassemble, if there are no more addresses to parse,

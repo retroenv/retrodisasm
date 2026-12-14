@@ -131,7 +131,7 @@ func (f FileWriter) processWrite(write any) error {
 		}
 
 	case segmentWrite:
-		if err := f.writeSegment(t.name); err != nil {
+		if err := f.writeSegmentTo(f.mainWriter, t.name); err != nil {
 			return err
 		}
 
@@ -223,11 +223,6 @@ func (f FileWriter) writeIncludeDirective(t prgBankWrite) error {
 	return nil
 }
 
-// writeSegment writes a segment header to the main output.
-func (f FileWriter) writeSegment(name string) error {
-	return f.writeSegmentTo(f.mainWriter, name)
-}
-
 // writeSegmentTo writes a segment header to the specified writer.
 func (f FileWriter) writeSegmentTo(w io.Writer, name string) error {
 	if name != "HEADER" {
@@ -245,7 +240,7 @@ func (f FileWriter) writeSegmentTo(w io.Writer, name string) error {
 
 // writeCHR writes the CHR content to the output.
 func (f FileWriter) writeCHR() error {
-	if err := f.writeSegment("TILES"); err != nil {
+	if err := f.writeSegmentTo(f.mainWriter, "TILES"); err != nil {
 		return err
 	}
 	if f.options.CHRFilename != "" {
