@@ -1,7 +1,7 @@
 package m6502
 
 import (
-	"github.com/retroenv/retrogolib/log"
+	"github.com/retroenv/retrogolib/app/log"
 )
 
 // ProcessComplementaryBranches processes all detected complementary branch pairs

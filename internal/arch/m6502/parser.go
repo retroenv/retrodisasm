@@ -143,7 +143,10 @@ func (ar *Arch6502) replaceParamByAlias(address uint16, opcode instruction.Opcod
 		}
 	}
 
-	ar.vars.AddReference(addressReference, address, opcode, forceVariableUsage)
+	// A NOP reads its memory operand but does not use the value as data.
+	if opcode.Instruction().Name() != cpu6502.NopName {
+		ar.vars.AddReference(addressReference, address, opcode, forceVariableUsage)
+	}
 
 	// Mark PRG ROM addresses referenced by indexed loads as data tables.
 	// This prevents the execution flow tracer from misinterpreting table

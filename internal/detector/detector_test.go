@@ -4,9 +4,9 @@ import (
 	"testing"
 
 	"github.com/retroenv/retrodisasm/internal/options"
+	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/arch"
 	"github.com/retroenv/retrogolib/assert"
-	"github.com/retroenv/retrogolib/log"
 )
 
 func TestDetect(t *testing.T) {

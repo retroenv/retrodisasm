@@ -6,10 +6,10 @@ import (
 
 	"github.com/retroenv/retrodisasm/internal/offset"
 	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 	"github.com/retroenv/retrogolib/arch/system/nes/parameter"
 	"github.com/retroenv/retrogolib/assert"
-	"github.com/retroenv/retrogolib/log"
 )
 
 func TestApplyOperand(t *testing.T) {

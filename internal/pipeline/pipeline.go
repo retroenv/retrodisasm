@@ -25,10 +25,10 @@ import (
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrodisasm/internal/quality"
 	"github.com/retroenv/retrodisasm/internal/verification"
+	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/arch"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/arch/system/nes/parameter"
-	"github.com/retroenv/retrogolib/log"
 )
 
 // Pipeline orchestrates the complete disassembly workflow.

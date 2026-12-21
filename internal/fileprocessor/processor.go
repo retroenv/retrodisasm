@@ -19,7 +19,7 @@ import (
 
 	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/pipeline"
-	"github.com/retroenv/retrogolib/log"
+	"github.com/retroenv/retrogolib/app/log"
 )
 
 // ProcessFile handles the complete file processing workflow.

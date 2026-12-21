@@ -11,7 +11,7 @@ import (
 	"github.com/retroenv/retrodisasm/internal/fileprocessor"
 	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrogolib/app"
-	"github.com/retroenv/retrogolib/log"
+	"github.com/retroenv/retrogolib/app/log"
 )
 
 var (

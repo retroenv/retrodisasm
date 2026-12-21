@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/retroenv/retrogolib/config"
+	"github.com/retroenv/retrogolib/app/config"
 	"github.com/retroenv/retrogolib/set"
 )
 

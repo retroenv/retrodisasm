@@ -4,8 +4,8 @@ import (
 	"testing"
 
 	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/assert"
-	"github.com/retroenv/retrogolib/log"
 )
 
 func TestProcessJumpEngineEntryRespectsConfigHints(t *testing.T) {

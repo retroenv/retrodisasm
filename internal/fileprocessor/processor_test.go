@@ -11,9 +11,9 @@ import (
 	"github.com/retroenv/retrodisasm/internal/loader"
 	"github.com/retroenv/retrodisasm/internal/options"
 	"github.com/retroenv/retrodisasm/internal/pipeline"
+	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/arch"
 	"github.com/retroenv/retrogolib/assert"
-	"github.com/retroenv/retrogolib/log"
 )
 
 // TestBinaryOptionSetsCodeOnly verifies that when Binary option is true,

@@ -2,7 +2,7 @@
 package config
 
 import (
-	"github.com/retroenv/retrogolib/log"
+	"github.com/retroenv/retrogolib/app/log"
 )
 
 // CreateLogger creates a logger with appropriate settings

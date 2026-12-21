@@ -306,7 +306,7 @@ retrodisasm -o - game.nes | less
 ## Installation Requirements
 
 Prebuilt releases are available for Linux, macOS, and Windows. Building from
-source requires Go 1.25 or newer.
+source requires Go 1.26 or newer.
 
 ### Optional Dependencies
 

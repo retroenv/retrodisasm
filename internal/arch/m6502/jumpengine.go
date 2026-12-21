@@ -5,8 +5,8 @@ import (
 	"fmt"
 
 	"github.com/retroenv/retrodisasm/internal/offset"
+	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
-	"github.com/retroenv/retrogolib/log"
 )
 
 const (

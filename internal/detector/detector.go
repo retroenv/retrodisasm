@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/retroenv/retrodisasm/internal/options"
+	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/arch"
-	"github.com/retroenv/retrogolib/log"
 )
 
 // Detector handles system architecture detection from file extensions and options.

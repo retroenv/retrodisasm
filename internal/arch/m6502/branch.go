@@ -3,8 +3,8 @@ package m6502
 import (
 	"github.com/retroenv/retrodisasm/internal/offset"
 	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
-	"github.com/retroenv/retrogolib/log"
 )
 
 // complementaryBranches defines pairs of branch instructions that test opposite conditions of the same flag.

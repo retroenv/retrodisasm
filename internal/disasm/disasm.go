@@ -20,10 +20,10 @@ import (
 	"github.com/retroenv/retrodisasm/internal/romconfig"
 	"github.com/retroenv/retrodisasm/internal/vars"
 	"github.com/retroenv/retrodisasm/internal/writer"
+	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/arch"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/arch/system/nes/codedatalog"
-	"github.com/retroenv/retrogolib/log"
 	"github.com/retroenv/retrogolib/set"
 )
 
