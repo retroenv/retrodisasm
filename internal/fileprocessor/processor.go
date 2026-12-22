@@ -88,6 +88,9 @@ func createWriter(opts options.Program) (io.Writer, error) {
 	if opts.Output == "" || opts.Output == options.OutputStdout {
 		return os.Stdout, nil
 	}
+	if isSameFile(opts.Input, opts.Output) {
+		return nil, fmt.Errorf("output file %s would overwrite the input file", opts.Output)
+	}
 
 	file, err := os.Create(opts.Output)
 	if err != nil {
@@ -96,8 +99,23 @@ func createWriter(opts options.Program) (io.Writer, error) {
 	return file, nil
 }
 
-// closeWriter safely closes the writer if it implements io.Closer.
+// isSameFile returns whether both names refer to the same existing file, also through links.
+func isSameFile(name, other string) bool {
+	info, err := os.Stat(name)
+	if err != nil {
+		return false
+	}
+	otherInfo, err := os.Stat(other)
+
+	return err == nil && os.SameFile(info, otherInfo)
+}
+
+// closeWriter closes an output file. Standard output stays open, because the
+// next file of a batch and the logger also write to it.
 func closeWriter(writer io.Writer) {
+	if writer == os.Stdout {
+		return
+	}
 	if closer, ok := writer.(io.Closer); ok {
 		_ = closer.Close()
 	}

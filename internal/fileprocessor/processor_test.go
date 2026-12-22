@@ -93,6 +93,67 @@ func TestProcessFileExportsCHR(t *testing.T) {
 	assert.Contains(t, string(assembly), "_chr_0000:\n.incbin \"game.chr\"")
 }
 
+func TestProcessFileKeepsInput(t *testing.T) {
+	dir := t.TempDir()
+	input := filepath.Join(dir, "game.nes")
+	link := filepath.Join(dir, "link.asm")
+	rom := createMinimalNESROM(createTestCode())
+	assert.NoError(t, os.WriteFile(input, rom, 0o600))
+	assert.NoError(t, os.Link(input, link))
+
+	for _, output := range []string{input, filepath.Join(dir, ".", "..", filepath.Base(dir), "game.nes"), link} {
+		opts := options.Program{
+			Parameters: options.Parameters{
+				Input:  input,
+				Output: output,
+			},
+			Flags: options.Flags{
+				Assembler: "ca65",
+				Quiet:     true,
+			},
+		}
+
+		err := ProcessFile(t.Context(), log.NewTestLogger(t), opts, options.NewDisassembler("ca65", "nes"))
+		assert.ErrorContains(t, err, "would overwrite the input file")
+
+		got, err := os.ReadFile(input)
+		assert.NoError(t, err)
+		assert.Equal(t, rom, got)
+	}
+}
+
+func TestProcessFileKeepsStdoutOpen(t *testing.T) {
+	dir := t.TempDir()
+	output, err := os.Create(filepath.Join(dir, "stdout"))
+	assert.NoError(t, err)
+	stdout := os.Stdout
+	os.Stdout = output
+	defer func() { os.Stdout = stdout }()
+
+	// A batch run writes the output of each file to the same standard output.
+	for _, name := range []string{"first.nes", "second.nes"} {
+		input := filepath.Join(dir, name)
+		assert.NoError(t, os.WriteFile(input, createMinimalNESROM(createTestCode()), 0o600))
+		opts := options.Program{
+			Parameters: options.Parameters{
+				Input:  input,
+				Output: options.OutputStdout,
+			},
+			Flags: options.Flags{
+				Assembler: "ca65",
+				Quiet:     true,
+			},
+		}
+		err := ProcessFile(t.Context(), log.NewTestLogger(t), opts, options.NewDisassembler("ca65", "nes"))
+		assert.NoError(t, err)
+	}
+
+	assert.NoError(t, output.Close())
+	assembly, err := os.ReadFile(output.Name())
+	assert.NoError(t, err)
+	assert.Equal(t, 2, strings.Count(string(assembly), "Reset:"))
+}
+
 func createTestCode() []byte {
 	// Simple 6502 program: LDA #$00, STA $0200, RTS
 	return []byte{
