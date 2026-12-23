@@ -7,7 +7,7 @@ import (
 	"github.com/retroenv/retrodisasm/internal/offset"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
-	"github.com/retroenv/retrogolib/arch/system/nes/parameter"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502/parameter"
 )
 
 func (ar *Arch6502) ProcessVariableUsage(offsetInfo *offset.DisasmOffset, reference string) error {

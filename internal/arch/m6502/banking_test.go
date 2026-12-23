@@ -7,7 +7,9 @@ import (
 
 	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/analysis/knownbits"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502/analysis"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
 	"github.com/retroenv/retrogolib/arch/system/nes/codedatalog"
 	"github.com/retroenv/retrogolib/assert"
@@ -164,7 +166,7 @@ func TestMappingLimitPreservesStaticContinuations(t *testing.T) {
 
 	ex := &mappingExplorer{
 		mem:          mem,
-		seen:         make(map[flowLocation]registers),
+		seen:         make(map[flowLocation]analysis.Registers),
 		traces:       make(map[mapper.Mapping]*mappingTrace),
 		mappingLimit: 1,
 	}
@@ -178,11 +180,9 @@ func TestMappingLimitPreservesStaticContinuations(t *testing.T) {
 	next := loc
 	next.pc += 3
 
-	value := knownByte{
-		value: 1,
-		known: true,
-	}
-	ex.followWrite(loc, next, registers{}, 0x8000, value)
+	value, valid := knownbits.NewConstant[uint8](8, 1)
+	assert.True(t, valid)
+	ex.followWrite(loc, next, analysis.Registers{}, 0x8000, value)
 
 	result := ex.results()
 	assert.True(t, result.Limited)

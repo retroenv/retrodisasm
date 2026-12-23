@@ -16,8 +16,9 @@ import (
 	"github.com/retroenv/retrodisasm/internal/vars"
 	"github.com/retroenv/retrogolib/app/log"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502/analysis"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502/parameter"
 	"github.com/retroenv/retrogolib/arch/system/nes/cartridge"
-	"github.com/retroenv/retrogolib/arch/system/nes/parameter"
 	"github.com/retroenv/retrogolib/set"
 )
 
@@ -223,7 +224,7 @@ func (ar *Arch6502) ExploreMappings(ctx context.Context, mem *mapper.Mapper,
 		mem:              mem,
 		hints:            hints,
 		stopAtUnofficial: ar.options.StopAtUnofficial,
-		seen:             make(map[flowLocation]registers),
+		seen:             make(map[flowLocation]analysis.Registers),
 		traces:           make(map[mapper.Mapping]*mappingTrace),
 	}
 

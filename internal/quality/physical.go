@@ -41,26 +41,31 @@ func (a *physicalAnalysis) addBank(bank *program.PRGBank, mapperID uint16) {
 		}
 		address := bank.BaseAddress + uint16(i)
 		starts.Add(address)
+		decoded, ok := cpu6502.Decode(address, info.Data)
+		if !ok {
+			decoded.Address = address
+			decoded.Op = cpu6502.Opcodes[info.Data[0]]
+		}
+
 		instructions = append(instructions, instruction{
-			address:    address,
+			Decoded:    decoded,
 			codeAsData: info.IsType(program.CodeAsData),
-			data:       info.Data,
-			opcode:     cpu6502.Opcodes[info.Data[0]],
+			complete:   ok && decoded.Op.Size() == len(info.Data),
 		})
 	}
 
 	for _, ins := range instructions {
 		reasons := instructionReasons(ins, mapperID)
-		if target, ok := transferTarget(ins); ok && int(target) >= int(bank.BaseAddress) &&
+		if target, ok := ins.DirectTarget(); ins.complete && ok && int(target) >= int(bank.BaseAddress) &&
 			int(target) < int(bank.BaseAddress)+len(bank.Offsets) && !starts.Contains(target) {
 
 			reasons = append(reasons, BadTarget)
 		}
 
 		a.addInstruction(Example{
-			Address:   ins.address,
+			Address:   ins.Address,
 			Bank:      bank.ID,
-			ROMOffset: bank.ROMOffset + int(ins.address-bank.BaseAddress),
+			ROMOffset: bank.ROMOffset + int(ins.Address-bank.BaseAddress),
 
 			Reasons: reasons,
 		})

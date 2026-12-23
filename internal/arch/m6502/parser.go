@@ -8,8 +8,8 @@ import (
 	"github.com/retroenv/retrodisasm/internal/offset"
 	"github.com/retroenv/retrodisasm/internal/program"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502/parameter"
 	"github.com/retroenv/retrogolib/arch/system/nes"
-	"github.com/retroenv/retrogolib/arch/system/nes/parameter"
 )
 
 var errInstructionOverlapsIRQHandlers = errors.New("instruction overlaps IRQ handler start")

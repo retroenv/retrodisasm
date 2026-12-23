@@ -8,7 +8,10 @@ import (
 
 	"github.com/retroenv/retrodisasm/internal/mapper"
 	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/analysis/knownbits"
+	cpuanalysis "github.com/retroenv/retrogolib/arch/cpu/analysis"
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502/analysis"
 	"github.com/retroenv/retrogolib/arch/system/nes/codedatalog"
 	"github.com/retroenv/retrogolib/set"
 )
@@ -39,7 +42,7 @@ type flowLocation struct {
 
 type flowWork struct {
 	location  flowLocation
-	registers registers
+	registers analysis.Registers
 }
 
 // mappingTrace collects the results for all states that share one CPU mapping.
@@ -55,12 +58,14 @@ type mappingExplorer struct {
 	hints            mapper.ExplorationHints
 	stopAtUnofficial bool
 
-	seen         map[flowLocation]registers
+	seen         map[flowLocation]analysis.Registers
 	traces       map[mapper.Mapping]*mappingTrace
 	order        []mapper.Mapping
 	pending      []flowWork
 	limited      bool
 	mappingLimit int
+
+	effects cpuanalysis.Result[analysis.Resource, uint8, analysis.Address] // Reused for each instruction.
 }
 
 func (ex *mappingExplorer) explore(ctx context.Context) error {
@@ -86,22 +91,30 @@ func (ex *mappingExplorer) step(work flowWork) {
 	}
 
 	hint := ex.codeHint(loc.pc)
-	if ex.stopAtUnofficial && stopAtUnofficialInstruction(ins.op.Instruction, loc.branch, hint) {
+	if ex.stopAtUnofficial && stopAtUnofficialInstruction(ins.Op.Instruction, loc.branch, hint) {
 		return
 	}
 
 	next := loc
-	next.pc += uint16(ins.size)
+	next.pc = ins.Following()
 	next.branch = false
 
-	if address, value, known := ins.store(work.registers); known {
-		if _, handled := ex.mem.Write(loc.state, address, value.value); handled {
-			ex.followWrite(loc, next, work.registers, address, value)
+	analysis.Transfer(&ex.effects, ins, work.registers, func(address uint16) (byte, bool) {
+		return ex.mem.ReadSnapshot(loc.state, address)
+	})
+	regs := work.registers.After(&ex.effects)
+
+	for _, event := range ex.effects.Memory {
+		if event.Kind != cpuanalysis.MemoryWrite || !event.Address.Known {
+			continue
+		}
+		if _, handled := ex.mem.Write(loc.state, event.Address.Value, event.Value.KnownOne); handled {
+			ex.followWrite(loc, next, regs, event.Address.Value, event.Value)
 			return
 		}
 	}
 
-	switch ins.op.Instruction.Name {
+	switch ins.Op.Instruction.Name {
 	case cpu6502.StaName, cpu6502.StxName, cpu6502.StyName:
 		trace := ex.trace(loc.state)
 		trace.staticStores.Add(loc.pc)
@@ -111,23 +124,22 @@ func (ex *mappingExplorer) step(work flowWork) {
 		}
 	}
 
-	regs := ins.apply(ex.mem, loc.state, work.registers)
 	ex.followInstruction(loc, next, regs, ins)
 }
 
-func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs registers, ins flowInstruction) {
-	switch ins.op.Instruction.Name {
+func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs analysis.Registers, ins cpu6502.Decoded) {
+	switch ins.Op.Instruction.Name {
 	case cpu6502.JsrName:
 		if loc.depth == mappingCallDepth {
 			// The ordinary tracer still decodes the recursive function body.
 			// Its caller's continuation has no proven register values.
-			ex.enqueue(next, registers{})
+			ex.enqueue(next, analysis.Registers{})
 			return
 		}
 
 		next.returns[next.depth] = next.pc
 		next.depth++
-		next.pc = ins.operand
+		next.pc = ins.Word()
 		next.branch = true
 		ex.enqueue(next, regs)
 
@@ -141,8 +153,8 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 		}
 
 	case cpu6502.JmpName:
-		if ins.op.Addressing == cpu6502.AbsoluteAddressing {
-			next.pc = ins.operand
+		if target, ok := ins.DirectTarget(); ok {
+			next.pc = target
 			next.branch = true
 			ex.enqueue(next, regs)
 		}
@@ -151,9 +163,9 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 		return
 
 	default:
-		if ins.op.Addressing == cpu6502.RelativeAddressing {
+		if ins.Op.Addressing == cpu6502.RelativeAddressing {
 			branch := next
-			branch.pc += uint16(int16(int8(ins.operand)))
+			branch.pc = ins.Relative()
 			branch.branch = true
 			ex.enqueue(branch, regs)
 		}
@@ -162,7 +174,9 @@ func (ex *mappingExplorer) followInstruction(loc, next flowLocation, regs regist
 	}
 }
 
-func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, address uint16, value knownByte) {
+func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs analysis.Registers, address uint16,
+	value knownbits.Value[uint8]) {
+
 	trace := ex.trace(loc.state)
 	trace.stops.Add(loc.pc)
 
@@ -172,16 +186,13 @@ func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, a
 		trace.entries.Add(next.pc)
 	}
 
-	start := 0
-	end := 256
-	if value.known {
-		start = int(value.value)
-		end = int(value.value) + 1
-	}
-
 	seen := set.New[mapper.Snapshot]()
 
-	for candidate := start; candidate < end; candidate++ {
+	for candidate := range 256 {
+		if permitted, _ := knownbits.Contains(8, value, byte(candidate)); !permitted {
+			continue
+		}
+
 		for state := range ex.mem.WriteCandidates(loc.state, address, byte(candidate)) {
 			if seen.Contains(state) {
 				continue
@@ -200,13 +211,13 @@ func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs registers, a
 	}
 }
 
-func (ex *mappingExplorer) enqueue(loc flowLocation, regs registers) {
+func (ex *mappingExplorer) enqueue(loc flowLocation, regs analysis.Registers) {
 	if !ex.isExecutable(loc.pc) {
 		return
 	}
 
 	if previous, ok := ex.seen[loc]; ok {
-		regs = joinRegisters(previous, regs)
+		regs = previous.Join(regs)
 		if regs == previous {
 			return
 		}
@@ -280,7 +291,7 @@ func (ex *mappingExplorer) seedInterruptVectors(state mapper.Snapshot) {
 		ex.enqueue(flowLocation{
 			state: state,
 			pc:    entry,
-		}, registers{})
+		}, analysis.Registers{})
 	}
 }
 
@@ -310,18 +321,18 @@ func (ex *mappingExplorer) seedHints(state mapper.Snapshot, key mapper.Mapping) 
 			ex.enqueue(flowLocation{
 				state: state,
 				pc:    address,
-			}, registers{})
+			}, analysis.Registers{})
 		}
 
-		_, terminal := cpu6502.NotExecutingFollowingOpcodeInstructions[ins.op.Instruction.Name]
-		continuation = !terminal && ins.op.Instruction.Name != cpu6502.KilName
+		_, terminal := cpu6502.NotExecutingFollowingOpcodeInstructions[ins.Op.Instruction.Name]
+		continuation = !terminal && ins.Op.Instruction.Name != cpu6502.KilName
 
-		if ex.stopAtUnofficial && stopAtUnofficialInstruction(ins.op.Instruction, false, hint) {
+		if ex.stopAtUnofficial && stopAtUnofficialInstruction(ins.Op.Instruction, false, hint) {
 			continuation = false
 		}
 
 		// Match sequential code decoding so operands do not become new roots.
-		address += uint16(ins.size - 1)
+		address += uint16(ins.Op.Size() - 1)
 	}
 }
 

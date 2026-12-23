@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/retroenv/retrodisasm/internal/program"
+	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 	"github.com/retroenv/retrogolib/set"
 )
 
@@ -466,11 +467,12 @@ func expressionLines(code string, limit int) ([]string, error) {
 }
 
 func isBranchOutsideSegment(offset program.Offset, bank *program.PRGBank) bool {
-	if len(offset.Data) != 2 || offset.Data[0]&0x1F != 0x10 {
+	ins, ok := cpu6502.Decode(offset.Address, offset.Data)
+	if !ok || len(offset.Data) != 2 || ins.Op.Addressing != cpu6502.RelativeAddressing {
 		return false
 	}
 
-	destination := uint16(int(offset.Address) + len(offset.Data) + int(int8(offset.Data[1])))
+	destination := ins.Relative()
 	bankEnd := uint32(bank.BaseAddress) + uint32(len(bank.Offsets))
 
 	return destination < bank.BaseAddress || uint32(destination) >= bankEnd

@@ -20,13 +20,13 @@ func (o Opcode) Instruction() instruction.Instruction {
 }
 
 func (o Opcode) ReadsMemory() bool {
-	return o.op.ReadsMemory(cpu6502.MemoryReadInstructions)
+	return o.op.Access() == cpu6502.ReadAccess
 }
 
 func (o Opcode) WritesMemory() bool {
-	return o.op.WritesMemory(cpu6502.MemoryWriteInstructions)
+	return o.op.Access() == cpu6502.WriteAccess
 }
 
 func (o Opcode) ReadWritesMemory() bool {
-	return o.op.ReadWritesMemory(cpu6502.MemoryReadWriteInstructions)
+	return o.op.Access() == cpu6502.ReadWriteAccess
 }

@@ -176,12 +176,12 @@ func Analyze(app *program.Program) Report {
 	return report
 }
 
-// instruction is a decoded instruction of a bank.
+// Keep incomplete data for diagnostics. Only complete instructions have targets.
 type instruction struct {
-	address    uint16
-	codeAsData bool // the output writes the instruction as data bytes
-	data       []byte
-	opcode     cpu6502.Opcode
+	cpu6502.Decoded
+
+	codeAsData bool
+	complete   bool
 }
 
 type codeCandidate struct {
@@ -199,9 +199,9 @@ func firstExamples[T any](values []T) []T {
 // data. It does not check the transfer target.
 func instructionReasons(ins instruction, mapperID uint16) []Reason {
 	var reasons []Reason
-	name := ins.opcode.Instruction.Name
+	name := ins.Op.Instruction.Name
 	switch {
-	case ins.opcode.Instruction.Unofficial || name == cpu6502.KilName:
+	case ins.Op.Instruction.Unofficial || name == cpu6502.KilName:
 		// The opcode data of KIL does not have the unofficial flag.
 		reasons = append(reasons, Unofficial)
 	case name == cpu6502.BrkName:
@@ -212,12 +212,12 @@ func instructionReasons(ins instruction, mapperID uint16) []Reason {
 		reasons = append(reasons, CodeAsData)
 	}
 
-	if ins.opcode.Addressing == cpu6502.IndirectAddressing {
+	if ins.Op.Addressing == cpu6502.IndirectAddressing {
 		return append(reasons, indirectAccessReasons(ins, mapperID)...)
 	}
 
-	address, ok := dataAddress(ins)
-	if !ok {
+	address, ok := ins.AbsoluteDataAddress()
+	if !ins.complete || !ok {
 		return reasons
 	}
 	if reason, ok := instructionAccessReason(ins, address, mapperID); ok {
@@ -231,14 +231,14 @@ func instructionReasons(ins instruction, mapperID uint16) []Reason {
 // NES CPU reads the high byte from the same page when the low byte is at $FF.
 // Pointer storage can be in RAM, ROM, or hardware registers.
 func indirectAccessReasons(ins instruction, mapperID uint16) []Reason {
-	if len(ins.data) < 3 {
+	if !ins.complete {
 		return nil
 	}
-	pointer := operandWord(ins.data)
-	high := pointer&0xff00 | (pointer+1)&0xff
+	pointer := ins.Word()
+	high := cpu6502.NextInPage(pointer)
 	var reasons []Reason
 	for _, address := range [2]uint16{pointer, high} {
-		reason, found := accessReason(cpu6502.LdaName, address, mapperID)
+		reason, found := accessReason(cpu6502.ReadAccess, address, mapperID)
 		if found && !slices.Contains(reasons, reason) {
 			reasons = append(reasons, reason)
 		}
@@ -250,14 +250,14 @@ func indirectAccessReasons(ins instruction, mapperID uint16) []Reason {
 // instructionAccessReason checks all possible effective addresses. An index
 // value is unknown, so a warning must apply to each value of that index.
 func instructionAccessReason(ins instruction, address, mapperID uint16) (Reason, bool) {
-	name := ins.opcode.Instruction.Name
-	reason, found := accessReason(name, address, mapperID)
+	access := ins.Op.Access()
+	reason, found := accessReason(access, address, mapperID)
 	if !found {
 		return "", false
 	}
-	if ins.opcode.Addressing == cpu6502.AbsoluteXAddressing || ins.opcode.Addressing == cpu6502.AbsoluteYAddressing {
+	if ins.Op.Addressing.Indexed() {
 		for index := uint16(1); index < 256; index++ {
-			indexedReason, ok := accessReason(name, address+index, mapperID)
+			indexedReason, ok := accessReason(access, address+index, mapperID)
 			if !ok || indexedReason != reason {
 				return "", false
 			}
@@ -269,7 +269,7 @@ func instructionAccessReason(ins instruction, address, mapperID uint16) (Reason,
 
 // accessReason returns the reason that a data access of the instruction looks
 // like data.
-func accessReason(name string, address, mapperID uint16) (Reason, bool) {
+func accessReason(access cpu6502.AccessMode, address, mapperID uint16) (Reason, bool) {
 	if address >= register.PPU_CTRL && address < ppuRegisterEnd {
 		address = register.PPU_CTRL | address&ppuRegisterMask
 	}
@@ -277,11 +277,11 @@ func accessReason(name string, address, mapperID uint16) (Reason, bool) {
 	switch {
 	case unusedAddress(address, mapperID):
 		return UnusedAddress, true
-	case reads(name) && writeOnlyRegister(address):
+	case access&cpu6502.ReadAccess != 0 && writeOnlyRegister(address):
 		return WriteOnlyRead, true
-	case writes(name) && address == register.PPU_STATUS:
+	case access&cpu6502.WriteAccess != 0 && address == register.PPU_STATUS:
 		return ReadOnlyWrite, true
-	case writes(name) && address >= nes.CodeBaseAddress && mapperID == 0:
+	case access&cpu6502.WriteAccess != 0 && address >= nes.CodeBaseAddress && mapperID == 0:
 		return ROMWrite, true
 	}
 
@@ -371,18 +371,15 @@ func bankData(bank *program.PRGBank) ([]byte, []bool) {
 func codeCandidates(data []byte, start, mapperID uint16) []codeCandidate {
 	candidates := make([]codeCandidate, len(data))
 	for i := len(data) - 1; i >= 0; i-- {
-		opcode := cpu6502.Opcodes[data[i]]
-		if opcode.Instruction == nil {
+		decoded, ok := cpu6502.Decode(start+uint16(i), data[i:])
+		if !ok {
 			continue
 		}
+		opcode := decoded.Op
 		size := opcode.Size()
-		if i+size > len(data) {
-			continue
-		}
 		ins := instruction{
-			address: start + uint16(i),
-			data:    data[i : i+size],
-			opcode:  opcode,
+			Decoded:  decoded,
+			complete: true,
 		}
 		if len(instructionReasons(ins, mapperID)) > 0 {
 			continue
@@ -392,7 +389,7 @@ func codeCandidates(data []byte, start, mapperID uint16) []codeCandidate {
 			instructions: 1,
 			size:         size,
 		}
-		if address, ok := dataAddress(ins); ok && address >= register.PPU_CTRL && address < cpuTestStart {
+		if address, ok := ins.AbsoluteDataAddress(); ok && address >= register.PPU_CTRL && address < cpuTestStart {
 			candidate.hardware = true
 		}
 
@@ -410,41 +407,6 @@ func codeCandidates(data []byte, start, mapperID uint16) []codeCandidate {
 	}
 
 	return candidates
-}
-
-// dataAddress returns the absolute data address of the instruction. Zero page
-// and indirect addresses are not part of the result.
-func dataAddress(ins instruction) (uint16, bool) {
-	switch ins.opcode.Addressing {
-	case cpu6502.AbsoluteAddressing, cpu6502.AbsoluteXAddressing, cpu6502.AbsoluteYAddressing:
-	default:
-		return 0, false
-	}
-
-	name := ins.opcode.Instruction.Name
-	if name == cpu6502.JmpName || name == cpu6502.JsrName || len(ins.data) < 3 {
-		return 0, false
-	}
-	return operandWord(ins.data), true
-}
-
-// operandWord returns the little-endian 16-bit operand of a 3-byte
-// instruction.
-func operandWord(data []byte) uint16 {
-	return uint16(data[1]) | uint16(data[2])<<8
-}
-
-// transferTarget returns the destination of a branch, jmp, or jsr.
-func transferTarget(ins instruction) (uint16, bool) {
-	switch {
-	case ins.opcode.Addressing == cpu6502.RelativeAddressing && len(ins.data) == 2:
-		return ins.address + 2 + uint16(int8(ins.data[1])), true
-	case ins.opcode.Addressing == cpu6502.AbsoluteAddressing && len(ins.data) == 3 &&
-		(ins.opcode.Instruction.Name == cpu6502.JmpName || ins.opcode.Instruction.Name == cpu6502.JsrName):
-		return operandWord(ins.data), true
-	}
-
-	return 0, false
 }
 
 func unusedAddress(address, mapperID uint16) bool {
@@ -467,14 +429,6 @@ func writeOnlyRegister(address uint16) bool {
 	}
 
 	return address >= register.APU_PL1_VOL && address < register.OAM_DMA
-}
-
-func reads(name string) bool {
-	return cpu6502.MemoryReadInstructions.Contains(name) || cpu6502.MemoryReadWriteInstructions.Contains(name)
-}
-
-func writes(name string) bool {
-	return cpu6502.MemoryWriteInstructions.Contains(name) || cpu6502.MemoryReadWriteInstructions.Contains(name)
 }
 
 func endsFlow(opcode cpu6502.Opcode) bool {

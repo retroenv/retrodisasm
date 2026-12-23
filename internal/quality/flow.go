@@ -14,14 +14,12 @@ func inconsistentFlowPrefix(data []byte, start uint16) int {
 
 	invalidEnd := 0
 	for i := 0; i < len(data); {
-		opcode := cpu6502.Opcodes[data[i]]
-		size := opcode.Size()
-		ins := instruction{
-			address: start + uint16(i),
-			data:    data[i : i+size],
-			opcode:  opcode,
+		ins, ok := cpu6502.Decode(start+uint16(i), data[i:])
+		if !ok {
+			return len(data)
 		}
-		if target, known := transferTarget(ins); known {
+		size := ins.Op.Size()
+		if target, known := ins.DirectTarget(); known {
 			offset := int(target - start)
 			if offset < len(starts) && !starts[offset] {
 				invalidEnd = i + size

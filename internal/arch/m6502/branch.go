@@ -7,19 +7,6 @@ import (
 	"github.com/retroenv/retrogolib/arch/cpu/cpu6502"
 )
 
-// complementaryBranches defines pairs of branch instructions that test opposite conditions of the same flag.
-// If both instructions in a pair appear consecutively, they create an unconditional branch pattern.
-var complementaryBranches = map[string]string{
-	cpu6502.BeqName: cpu6502.BneName, // Zero flag: equal vs not equal
-	cpu6502.BneName: cpu6502.BeqName,
-	cpu6502.BccName: cpu6502.BcsName, // Carry flag: clear vs set
-	cpu6502.BcsName: cpu6502.BccName,
-	cpu6502.BplName: cpu6502.BmiName, // Negative flag: plus vs minus
-	cpu6502.BmiName: cpu6502.BplName,
-	cpu6502.BvcName: cpu6502.BvsName, // Overflow flag: clear vs set
-	cpu6502.BvsName: cpu6502.BvcName,
-}
-
 // ComplementaryBranchPair represents a detected complementary branch sequence.
 type ComplementaryBranchPair struct {
 	FirstAddress  uint16
@@ -35,7 +22,7 @@ func (ar *Arch6502) DetectComplementaryBranchSequence(address uint16, offsetInfo
 	instruction := offsetInfo.Opcode.Instruction()
 
 	// Check if this is a conditional branch instruction
-	complementary, isConditionalBranch := complementaryBranches[instruction.Name()]
+	complementary, isConditionalBranch := cpu6502.ComplementaryBranch(instruction.Name())
 	if !isConditionalBranch {
 		return false
 	}
@@ -72,7 +59,7 @@ func (ar *Arch6502) preserveUnmappedBranch(address uint16, info *offset.DisasmOf
 	if info.Opcode.Addressing() != int(cpu6502.RelativeAddressing) || len(info.Data) != 2 {
 		return false
 	}
-	target := uint16(int(address) + 2 + int(int8(info.Data[1])))
+	target := cpu6502.RelativeTarget(address+2, info.Data[1])
 	if target >= ar.codeBaseAddress && target < ar.LastCodeAddress() && ar.mapper.OffsetInfo(target) != nil {
 		return false
 	}
