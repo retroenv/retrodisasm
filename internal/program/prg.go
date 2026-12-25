@@ -1,6 +1,8 @@
 package program
 
 import (
+	"slices"
+
 	"github.com/retroenv/retrodisasm/internal/options"
 )
 
@@ -47,13 +49,15 @@ func (bank PRGBank) LastNonZeroByte(options options.Disassembler) int {
 
 	for i := endIndex - 1; i >= 0; i-- {
 		offset := bank.Offsets[i]
-		// Skip zero bytes that are not code instructions and have no label
+		// Skip records of zero bytes that are not code instructions and have no label
 		// BRK instruction (0x00) should be included if it's marked as CodeOffset
-		isZeroByte := len(offset.Data) == 0 || offset.Data[0] == 0
+		isZero := !slices.ContainsFunc(offset.Data, func(b byte) bool {
+			return b != 0
+		})
 		isCodeOrHasLabel := offset.IsType(CodeOffset|CodeAsData|ExpressionData) || offset.Label != "" ||
 			offset.Comment != "" || offset.CommentBefore != "" || offset.BlankLines != nil
 
-		if isZeroByte && !isCodeOrHasLabel {
+		if isZero && !isCodeOrHasLabel {
 			continue
 		}
 		return min(i+max(1, len(offset.Data)), endIndex)

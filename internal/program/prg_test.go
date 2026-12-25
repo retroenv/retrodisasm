@@ -67,3 +67,12 @@ func TestLastNonZeroByteReservesOnlyActualVectors(t *testing.T) {
 	assert.Equal(t, 10, bank.LastNonZeroByte(options.Disassembler{}))
 	assert.Equal(t, 16, bank.LastNonZeroByte(options.Disassembler{Binary: true}))
 }
+
+func TestLastNonZeroByteKeepsPointerWithZeroLowByte(t *testing.T) {
+	bank := NewPRGBank(16)
+	bank.Offsets[4] = Offset{
+		Data: []byte{0x00, 0x82}, // .word $8200
+		Type: FunctionReference,
+	}
+	assert.Equal(t, 6, bank.LastNonZeroByte(options.Disassembler{}))
+}
