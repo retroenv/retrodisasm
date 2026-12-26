@@ -54,11 +54,27 @@ func nesLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn
 			mode: switchWhole,
 		}, nil
 
+	case 31:
+		return nsfPlayerLayout(size)
+
 	case 1, 4:
 		return mmcLayout(cart)
 	default:
 		return nil, fmt.Errorf("unsupported NES mapper %d: no PRG mapping model", cart.Mapper)
 	}
+}
+
+// nsfPlayerLayout maps the 32 KiB PRG of a mapper 31 player at $8000.
+// Mapper 31 switches 4 KiB banks. The model does not follow the bank
+// registers, so it accepts only a ROM that fills the CPU space once.
+func nsfPlayerLayout(size int) (model, error) { //nolint:ireturn
+	if size != 0x8000 {
+		return nil, fmt.Errorf("unsupported mapper 31 PRG size %d: only 32 KiB is supported", size)
+	}
+	return simpleModel{
+		size: size,
+		mode: fixed,
+	}, nil
 }
 
 func mmcLayout(cart *cartridge.Cartridge) (model, error) { //nolint:ireturn

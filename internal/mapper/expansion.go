@@ -7,6 +7,8 @@ const (
 
 	gtromControlMask = 0xd000
 	gtromControlBase = 0x5000
+
+	mapper31RegisterStart = 0x5ff8
 )
 
 // HasExpansionRegister reports a known control port in the CPU expansion area.
@@ -15,6 +17,8 @@ func HasExpansionRegister(mapperID, address uint16) bool {
 		return false
 	}
 	switch mapperID {
+	case 31:
+		return address >= mapper31RegisterStart
 	case 79:
 		return address&nina003ControlMask == nina003ControlBase
 	case 111:
