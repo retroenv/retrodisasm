@@ -30,6 +30,12 @@ func (dis *Disasm) ApplyAnnotations(filename string) error {
 	if err := cfg.ValidateROM(dis.cart.PRG, dis.cart.CHR); err != nil {
 		return fmt.Errorf("validating ROM: %w", err)
 	}
+
+	return dis.applyMappingAnnotations(cfg)
+}
+
+func (dis *Disasm) applyMappingAnnotations(annotations *romconfig.Config) error {
+	cfg := annotations.ForMapping(dis.mapper.PRGBank)
 	if err := dis.resolveConfigVectors(cfg); err != nil {
 		return err
 	}
@@ -40,6 +46,7 @@ func (dis *Disasm) ApplyAnnotations(filename string) error {
 		return err
 	}
 
+	dis.annotations = annotations
 	dis.config = cfg
 	for address, name := range cfg.Constants {
 		dis.constants.Set(address, consts.Constant{
@@ -57,7 +64,6 @@ func (dis *Disasm) ApplyAnnotations(filename string) error {
 	dis.assignConfigRanges(cfg.Code, program.CodeOffset)
 	dis.assignConfigRanges(cfg.Data, program.DataOffset)
 	dis.renameConfiguredHandlers()
-	dis.annotationsFilename = filename
 
 	return nil
 }
@@ -284,13 +290,13 @@ func (dis *Disasm) assignConfiguredSymbols(app *program.Program) error {
 	for _, group := range dis.config.SymbolGroups {
 		app.SymbolGroups = append(app.SymbolGroups, program.SymbolGroup{
 			Heading: group.Heading,
-			Names:   group.Names,
+			Names:   slices.Clone(group.Names),
 		})
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(dis.config.Symbols)) {
 		value := dis.config.Symbols[name]
-		if appendAliasAtAddress(app, value, name) {
+		if !dis.isBankUnknown(value) && appendAliasAtAddress(app, value, name) {
 			continue
 		}
 		if address, ok := app.Variables[name]; ok {
@@ -309,6 +315,45 @@ func (dis *Disasm) assignConfiguredSymbols(app *program.Program) error {
 	}
 
 	return nil
+}
+
+// defineExpressionNames adds definitions for names that only expressions use.
+func (dis *Disasm) defineExpressionNames(app *program.Program) {
+	if len(app.PRG) == 0 {
+		return
+	}
+
+	used := dis.expressionNames()
+	define := func(names map[uint16]string, global, bank map[string]uint16) {
+		for address, name := range names {
+			if _, ok := global[name]; ok || !used.Contains(name) {
+				continue
+			}
+			global[name] = address
+			bank[name] = address
+		}
+	}
+
+	define(dis.config.Constants, app.Constants, app.PRG[0].Constants)
+	define(dis.config.Variables, app.Variables, app.PRG[0].Variables)
+}
+
+// expressionNames collects names from operand and data expressions.
+func (dis *Disasm) expressionNames() set.Set[string] {
+	names := set.New[string]()
+	for _, expression := range dis.config.Operands {
+		addSymbolNames(names, expression)
+	}
+
+	for _, entries := range []map[uint16]romconfig.Data{dis.config.Bytes, dis.config.Words} {
+		for _, data := range entries {
+			for _, expression := range data.Expressions {
+				addSymbolNames(names, expression)
+			}
+		}
+	}
+
+	return names
 }
 
 func (dis *Disasm) applyConfiguredOperands() error {
@@ -342,6 +387,9 @@ func (dis *Disasm) configSymbols() map[string]uint16 {
 		}
 	}
 
+	// Code can refer to a label of a bank that this mapping does not map.
+	maps.Copy(symbols, dis.annotations.BankLabels())
+
 	return symbols
 }
 
@@ -349,25 +397,7 @@ func (dis *Disasm) pruneUnusedConfigSymbols(app *program.Program) {
 	if len(dis.config.Operands) == 0 {
 		return
 	}
-	used := set.NewFromSlice([]string{app.Handlers.NMI, app.Handlers.Reset, app.Handlers.IRQ})
-	for name := range dis.config.Symbols {
-		used.Add(name)
-	}
-
-	for _, group := range dis.config.SymbolGroups {
-		for _, name := range group.Names {
-			used.Add(name)
-		}
-	}
-
-	for _, bank := range app.PRG {
-		for _, info := range bank.Offsets {
-			for _, name := range strings.FieldsFunc(info.Code, isSymbolSeparator) {
-				used.Add(name)
-			}
-		}
-	}
-
+	used := dis.usedConfigNames(app)
 	for _, aliases := range []map[string]uint16{app.Constants, app.Variables} {
 		deleteUnusedAliases(aliases, used)
 	}
@@ -382,6 +412,32 @@ func (dis *Disasm) pruneUnusedConfigSymbols(app *program.Program) {
 			}
 		}
 	}
+}
+
+// usedConfigNames returns the names that pruning must keep.
+func (dis *Disasm) usedConfigNames(app *program.Program) set.Set[string] {
+	used := set.NewFromSlice([]string{app.Handlers.NMI, app.Handlers.Reset, app.Handlers.IRQ})
+	for name := range dis.config.Symbols {
+		used.Add(name)
+	}
+
+	for _, group := range dis.config.SymbolGroups {
+		for _, name := range group.Names {
+			used.Add(name)
+		}
+	}
+
+	for name := range dis.annotations.BankLabels() {
+		used.Add(name)
+	}
+
+	for _, bank := range app.PRG {
+		for _, info := range bank.Offsets {
+			addSymbolNames(used, info.Code)
+		}
+	}
+
+	return used
 }
 
 func (dis *Disasm) applyConfiguredData() error {
@@ -416,25 +472,14 @@ func (dis *Disasm) removeUnusedDataLabels() {
 }
 
 func (dis *Disasm) referencedConfigNames() set.Set[string] {
-	used := set.New[string]()
+	used := dis.expressionNames()
 	for address := uint32(dis.codeBaseAddress); address < uint32(dis.arch.LastCodeAddress()); address++ {
 		info := dis.mapper.OffsetInfo(uint16(address))
 		if info == nil {
 			continue
 		}
-		for _, name := range strings.FieldsFunc(info.Code+" "+info.BranchingTo, isSymbolSeparator) {
-			used.Add(name)
-		}
-	}
-
-	for _, entries := range []map[uint16]romconfig.Data{dis.config.Bytes, dis.config.Words} {
-		for _, data := range entries {
-			for _, expression := range data.Expressions {
-				for _, name := range strings.FieldsFunc(expression, isSymbolSeparator) {
-					used.Add(name)
-				}
-			}
-		}
+		addSymbolNames(used, info.Code)
+		addSymbolNames(used, info.BranchingTo)
 	}
 
 	return used
@@ -578,6 +623,17 @@ func encodeExpressions(width int, expressions []string, symbols map[string]uint1
 	}
 
 	return data, nil
+}
+
+func addSymbolNames(names set.Set[string], expression string) {
+	// Keep the dollar sign with the digits to distinguish $FF from a name such as FF.
+	for _, token := range strings.FieldsFunc(expression, func(ch rune) bool {
+		return ch != '$' && isSymbolSeparator(ch)
+	}) {
+		if token[0] != '$' {
+			names.Add(token)
+		}
+	}
 }
 
 func isSymbolSeparator(ch rune) bool {

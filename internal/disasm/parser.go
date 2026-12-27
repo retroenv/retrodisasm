@@ -13,10 +13,8 @@ import (
 func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstruction instruction.Instruction,
 	isABranchDestination bool) {
 
-	if currentInstruction != nil && !isABranchDestination && dis.mappingStops.Contains(from) {
-		return
-	}
-	if !dis.isValidCodeAddress(address) {
+	continues := currentInstruction != nil && !isABranchDestination
+	if continues && dis.mappingStops.Contains(from) || !dis.isTraceable(address, from) {
 		return
 	}
 
@@ -62,6 +60,11 @@ func (dis *Disasm) AddAddressToParse(address, context, from uint16, currentInstr
 // DeleteFunctionReturnToParse deletes a function return address from the list of addresses to parse.
 func (dis *Disasm) DeleteFunctionReturnToParse(address uint16) {
 	dis.functionReturnsToParseAdded.Remove(address)
+}
+
+// isTraceable reports whether the reference can start code in this mapping.
+func (dis *Disasm) isTraceable(address, from uint16) bool {
+	return dis.isValidCodeAddress(address) && !dis.conflictsWithBankCode(address, from)
 }
 
 // isValidCodeAddress checks if an address is within valid code bounds.

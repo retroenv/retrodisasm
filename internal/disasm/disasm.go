@@ -70,6 +70,16 @@ type architecture interface {
 	ReadOpParam(addressing int, address uint16) (any, []byte, error)
 }
 
+// bankCode describes the code of annotations that name a bank. The program
+// can select another bank when code outside the bank refers to the window.
+type bankCode struct {
+	// instructions contains the instruction starts in the code ranges.
+	instructions set.Set[uint16]
+	// switchable contains the 8 KiB CPU windows that do not map the same bytes
+	// in each state.
+	switchable [8]bool
+}
+
 // Disasm implements a disassembler.
 type Disasm struct {
 	arch    architecture
@@ -80,8 +90,9 @@ type Disasm struct {
 
 	cart *cartridge.Cartridge
 
-	config              *romconfig.Config
-	annotationsFilename string
+	annotations *romconfig.Config // Annotations shared by all traces.
+	bankCode    bankCode
+	config      *romconfig.Config // Annotations of the selected mapping.
 
 	fileWriterConstructor FileWriterConstructor
 	handlers              program.Handlers

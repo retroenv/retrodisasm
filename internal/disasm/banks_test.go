@@ -68,7 +68,7 @@ func TestMappingTraceStopsAtUnofficial(t *testing.T) {
 func TestMappingHintsDiscoverMMC3Mode(t *testing.T) {
 	// Code outside the vector paths must discover the same bank switch as a
 	// vector entry. Operands must not become independent exploration roots.
-	for _, source := range []string{"vector", "annotation", "annotation after return", "cdl"} {
+	for _, source := range []string{"vector", "annotation", "annotation after return", "bank annotation", "cdl"} {
 		t.Run(source, func(t *testing.T) {
 			cart := &cartridge.Cartridge{
 				Mapper: 4,
@@ -98,6 +98,10 @@ func TestMappingHintsDiscoverMMC3Mode(t *testing.T) {
 			dis := testProgram(t, opts, cart, nil)
 			if source == "annotation" || source == "annotation after return" {
 				config := fmt.Sprintf("[code]\n$E100=$%04X", entry+7)
+				assert.NoError(t, dis.ApplyAnnotations(writeConfig(t, config)))
+			}
+			if source == "bank annotation" {
+				config := "[data]\n$E100=$E107\n[code]\n7:$E100=$E107"
 				assert.NoError(t, dis.ApplyAnnotations(writeConfig(t, config)))
 			}
 			app, err := dis.analyzeMappings(t.Context())

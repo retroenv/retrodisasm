@@ -19,11 +19,12 @@ locations and 64 additional mappings. When a limit is reached, a warning is
 logged and tracing continues in the mappings found so far.
 
 Output contains each physical bank once, also with `-split-banks`. Labels in
-banked ROMs get a `_bankN_atXXXX` suffix. If mappings disagree about a
-byte range, the output keeps the original bytes and adds a comment.
+banked ROMs get a `_bankN_atXXXX` suffix, but a label annotation that names a
+bank keeps its exact name. If mappings disagree about a byte range, the output
+keeps the original bytes and adds a comment.
 
-CDL data and configured code ranges also provide entry points. Annotation
-addresses apply to every mapping; bank-specific annotations are not supported.
+CDL data and configured code ranges also provide entry points. An annotation
+address applies to every mapping unless it [names a bank](annotations.md#banks).
 
 This is static analysis, not CPU emulation. RAM values, indirect stores,
 read-modify-write mapper operations, and computed jumps are not modeled.

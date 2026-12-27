@@ -111,6 +111,9 @@ $8060 = @8
 $8070 = Start, Start+2
 ```
 
+An expression can use a name from `[constants]` or `[variables]` when no
+instruction accesses the address. The output then defines the name.
+
 Expressions accept defined names, `$`/`0x` hexadecimal, `%` binary, decimal,
 addition/subtraction, and a leading `<` or `>` selector for the low/high byte of
 the result. Omit addressing punctuation such as `#`, parentheses and `,X` from
@@ -132,8 +135,8 @@ Names use ASCII letters, digits and underscores, with a letter or underscore
 first. Use unique names, including across sections. The address-keyed sections
 allow one entry per address; `[symbols]` can supply additional names for a shared
 address. Shared interrupt vectors must use the same name.
-Duplicate entries, unknown sections, malformed addresses, overlapping ranges and
-out-of-ROM annotations are errors. Data ranges must not cut through an instruction
+Duplicate entries, unknown sections, malformed addresses and out-of-ROM
+annotations are errors. Data ranges must not cut through an instruction
 being decoded; adjust the boundary to the actual instruction start.
 
 Blank lines and lines beginning with `;` or `#` are ignored. These characters
@@ -147,8 +150,50 @@ range when needed. NES interrupt-vector bytes themselves are reserved; use
 `[vectors]` to name their handlers. `[vectors]` is unavailable for raw binaries or
 CHIP-8. Other sections use the selected system's mapped program address space.
 
-Currently, INI addresses refer to the disassembler's default CPU bank mapping.
 For mirrored ROMs, use addresses in the emitted PRG range rather than its mirror.
-There is no bank-qualified address syntax, so a single file cannot distinguish
-different switchable banks at the same CPU address. Use annotations for the
-mapped banks only.
+
+## Banks
+
+A program can map different PRG banks at the same CPU address. Put the decimal
+number of the physical bank and a colon before the address to annotate only
+that bank:
+
+```ini
+[labels]
+0:$8000 = MenuStart
+1:$8000 = CheatStart
+
+[operands]
+7:$C3DC = MenuStart
+
+[code]
+1:$8000 = $8FFF
+```
+
+The numbers are the bank numbers of the output and start at 0. The size of a
+bank depends on the [mapper](mappers.md). `labels`, `comments`,
+`comments_before`, `blank_lines`, `code`, `data`, `operands`, `bytes`, and
+`words` accept a bank. The end address of a range is in the bank of the start
+address and has no bank number. `constants`, `variables`, `symbols`, and
+`vectors` do not accept a bank.
+
+An address without a bank applies to each bank that the program maps there.
+An entry with a bank replaces the default entry at that address. For code
+and data ranges, only the bytes in the specified range change. For example,
+if `[data]` contains `$8000 = $80FF` and `[code]` contains `1:$8020 = $802F`,
+only bank 1 has code at `$8020` through `$802F`.
+
+Two ranges without a bank must not overlap. Two ranges that specify the same
+bank must not overlap. For each range that specifies a bank, one mapping
+must contain the full range in that bank. An address that does not map to
+the specified bank in any trace causes an error.
+
+A label that names a bank keeps its exact name in the output, so an operand in
+another bank can use it. The analysis does not always know which bank a call
+or a data access uses. Add an operand hint to such an instruction. Without the
+hint, the output can contain its bytes and a comment. References from other
+banks do not split the instructions of a code range that names a bank, and they
+do not start code in a window that the code ranges of the bank do not use.
+
+If a file contains an entry with a bank, a name from `[symbols]` for an address
+in a switchable bank is a constant and not an alias of a label.

@@ -179,6 +179,15 @@ func disassembleBanked(t *testing.T, cart *cartridge.Cartridge, format string,
 	split bool) (*program.Program, options.Program, string) {
 
 	t.Helper()
+	app, opts, source, err := runBankedDisassembly(t, cart, format, split, "")
+	assert.NoError(t, err)
+	return app, opts, source
+}
+
+func runBankedDisassembly(t *testing.T, cart *cartridge.Cartridge, format string, split bool,
+	annotations string) (*program.Program, options.Program, string, error) {
+
+	t.Helper()
 	dir := t.TempDir()
 	opts := options.Program{
 		Parameters: options.Parameters{
@@ -190,16 +199,23 @@ func disassembleBanked(t *testing.T, cart *cartridge.Cartridge, format string,
 			Quiet:     true,
 		},
 	}
+	if annotations != "" {
+		opts.Annotations = filepath.Join(dir, "game.ini")
+		assert.NoError(t, os.WriteFile(opts.Annotations, []byte(annotations), 0o600))
+	}
+
 	disOpts := options.NewDisassembler(format, "nes")
 	disOpts.SplitBanks = split
 	var output bytes.Buffer
 	app, err := New(log.NewTestLogger(t)).ExecuteWithCartridge(t.Context(), cart, opts, disOpts, &output, arch.NES)
-	assert.NoError(t, err)
+	if err != nil {
+		return app, opts, output.String(), err
+	}
 	assert.NoError(t, os.WriteFile(opts.Output, output.Bytes(), 0o600))
 	var rom bytes.Buffer
 	assert.NoError(t, cart.Save(&rom))
 	assert.NoError(t, os.WriteFile(opts.Input, rom.Bytes(), 0o600))
-	return app, opts, output.String()
+	return app, opts, output.String(), nil
 }
 
 func axromCartridge() *cartridge.Cartridge {

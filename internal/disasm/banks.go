@@ -53,6 +53,7 @@ func (dis *Disasm) analyze(ctx context.Context) (*program.Program, error) {
 		if err := dis.assignConfiguredSymbols(app); err != nil {
 			return nil, err
 		}
+		dis.defineExpressionNames(app)
 		dis.pruneUnusedConfigSymbols(app)
 		if err := validateConfiguredSymbols(app); err != nil {
 			return nil, err
@@ -65,6 +66,9 @@ func (dis *Disasm) analyze(ctx context.Context) (*program.Program, error) {
 // analyzeMappings traces every explored mapping and merges the results into one program.
 func (dis *Disasm) analyzeMappings(ctx context.Context) (*program.Program, error) {
 	if dis.mapper.StateCount() == 1 {
+		if err := dis.prepareConfigBanks([]mapper.Trace{{State: dis.mapper.Snapshot()}}); err != nil {
+			return nil, err
+		}
 		return dis.analyze(ctx)
 	}
 	explorer, ok := dis.arch.(mappingExplorer)
@@ -75,7 +79,7 @@ func (dis *Disasm) analyzeMappings(ctx context.Context) (*program.Program, error
 	hints := mapper.ExplorationHints{
 		CodeDataLog: dis.cdlFlags,
 	}
-	if dis.config != nil {
+	if dis.annotations != nil && dis.annotations.HasRanges() {
 		hints.CodeHint = dis.mappingCodeHint
 	}
 
@@ -87,8 +91,17 @@ func (dis *Disasm) analyzeMappings(ctx context.Context) (*program.Program, error
 		dis.logger.Warn("Mapper exploration limit reached; retaining static bank traces")
 	}
 
+	if err := dis.prepareConfigBanks(exploration.Traces); err != nil {
+		return nil, err
+	}
+
+	return dis.mergeTraces(ctx, exploration.Traces)
+}
+
+// mergeTraces analyzes each trace and merges the results into one program.
+func (dis *Disasm) mergeTraces(ctx context.Context, traces []mapper.Trace) (*program.Program, error) {
 	var app *program.Program
-	for index, trace := range exploration.Traces {
+	for index, trace := range traces {
 		next, err := dis.analyzeTrace(ctx, trace, index == 0)
 		if err != nil {
 			return nil, fmt.Errorf("analyzing mapping %d: %w", index, err)
@@ -106,6 +119,7 @@ func (dis *Disasm) analyzeMappings(ctx context.Context) (*program.Program, error
 		maps.Copy(app.Variables, next.Variables)
 	}
 
+	dis.pruneMergedSymbols(app)
 	if err := validateConfiguredSymbols(app); err != nil {
 		return nil, err
 	}
@@ -127,13 +141,15 @@ func (dis *Disasm) analyzeTrace(ctx context.Context, trace mapper.Trace, first b
 		}
 
 		next.mapper.ApplyCodeDataLog(dis.cdlFlags)
-		if dis.annotationsFilename != "" {
-			if err := next.ApplyAnnotations(dis.annotationsFilename); err != nil {
+		if dis.annotations != nil {
+			next.bankCode.switchable = dis.bankCode.switchable
+			if err := next.applyMappingAnnotations(dis.annotations); err != nil {
 				return nil, err
 			}
 		}
 	}
 
+	next.initializeBankCode()
 	next.mappingStops = set.NewFromSlice(trace.Stops)
 	for _, address := range trace.Entries {
 		next.AddAddressToParse(address, address, 0, nil, false)
@@ -143,7 +159,7 @@ func (dis *Disasm) analyzeTrace(ctx context.Context, trace mapper.Trace, first b
 	if err != nil {
 		return nil, err
 	}
-	if err := qualifyBankSymbols(app); err != nil {
+	if err := dis.qualifyBankSymbols(app); err != nil {
 		return nil, err
 	}
 
@@ -152,30 +168,8 @@ func (dis *Disasm) analyzeTrace(ctx context.Context, trace mapper.Trace, first b
 	return app, nil
 }
 
-func (dis *Disasm) mappingCodeHint(address uint16) program.OffsetType {
-	for _, rng := range dis.config.Data {
-		if address >= rng.Start && address <= rng.End {
-			return program.DataOffset
-		}
-	}
-
-	for _, rng := range dis.config.Code {
-		if address >= rng.Start && address <= rng.End {
-			return program.CodeOffset
-		}
-	}
-
-	return program.UnknownOffset
-}
-
-// mappingExplorer is implemented by architectures that find the bank mappings to trace.
-type mappingExplorer interface {
-	ExploreMappings(context.Context, *mapper.Mapper, mapper.ExplorationHints) (mapper.Exploration, error)
-}
-
-// qualifyBankSymbols adds the physical bank and CPU address to every label, so
-// the same label name in different banks stays unique.
-func qualifyBankSymbols(app *program.Program) error {
+// qualifyBankSymbols gives each label a unique name and updates its references.
+func (dis *Disasm) qualifyBankSymbols(app *program.Program) error {
 	names := make(map[string]string)
 
 	for _, bank := range app.PRG {
@@ -184,9 +178,7 @@ func qualifyBankSymbols(app *program.Program) error {
 				if name == "" {
 					continue
 				}
-				// Vector-bank changes can assign one handler name to different
-				// offsets in the same physical bank and at the same CPU origin.
-				qualified := fmt.Sprintf("%s_bank%d_at%04x", name, bank.ID, info.Address)
+				qualified := dis.bankSymbolName(bank.ID, info.Address, name)
 				if previous, ok := names[name]; ok && previous != qualified {
 					return fmt.Errorf("ambiguous ROM symbol %q within one mapping", name)
 				}
@@ -218,6 +210,22 @@ func qualifyBankSymbols(app *program.Program) error {
 	}
 
 	return nil
+}
+
+// bankSymbolName keeps an explicit label only at its specified bank and address.
+func (dis *Disasm) bankSymbolName(bank int, address uint16, name string) string {
+	if dis.annotations != nil {
+		if entries := dis.annotations.Banks[bank]; entries != nil && entries.Labels[address] == name {
+			return name
+		}
+	}
+
+	return fmt.Sprintf("%s_bank%d_at%04x", name, bank, address)
+}
+
+// mappingExplorer is implemented by architectures that find the bank mappings to trace.
+type mappingExplorer interface {
+	ExploreMappings(context.Context, *mapper.Mapper, mapper.ExplorationHints) (mapper.Exploration, error)
 }
 
 // rewriteSymbols replaces every symbol in the expression that has an entry in names.

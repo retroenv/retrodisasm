@@ -70,3 +70,43 @@ func TestNESMappingRejectsUnsupportedLayouts(t *testing.T) {
 		assert.Error(t, err)
 	}
 }
+
+func TestMappingBank(t *testing.T) {
+	mem, err := New(&mockArchitecture{bankWindowSize: 0x2000}, &cartridge.Cartridge{
+		Mapper: 2,
+		PRG:    make([]byte, 4*0x4000),
+	})
+	assert.NoError(t, err)
+	assert.NoError(t, mem.SelectState(2))
+	for _, test := range []struct {
+		address uint16
+		want    int
+	}{
+		{0x0000, -1},
+		{0x7fff, -1},
+		{0x8000, 2},
+		{0xbfff, 2},
+		{0xc000, 3},
+		{0xffff, 3},
+	} {
+		assert.Equal(t, test.want, mem.PRGBank(test.address), "address %04X", test.address)
+	}
+	state, _ := mem.Write(mem.Snapshot(), 0x8000, 1)
+	assert.Equal(t, 1, mem.MappingBank(mem.Mapping(state), 0xa000))
+	assert.Equal(t, 2, mem.PRGBank(0xa000), "the selected state must not change")
+}
+
+func TestMappingBankWithoutBanks(t *testing.T) {
+	mem, err := New(&mockArchitecture{}, &cartridge.Cartridge{PRG: make([]byte, 0x100)})
+	assert.NoError(t, err)
+	assert.Equal(t, -1, mem.PRGBank(0x200))
+}
+
+func TestPhysicalOffset(t *testing.T) {
+	key := Mapping{-1, -1, -1, -1, 0x4000, 0x6000, -1, -1}
+
+	assert.Equal(t, 0x4000, key.PhysicalOffset(0x8000))
+	assert.Equal(t, 0x6010, key.PhysicalOffset(0xa010))
+	assert.Equal(t, -1, key.PhysicalOffset(0xc000))
+	assert.Equal(t, -1, key.PhysicalOffset(0x0000))
+}

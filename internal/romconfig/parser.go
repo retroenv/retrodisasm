@@ -11,6 +11,9 @@ import (
 	"github.com/retroenv/retrogolib/set"
 )
 
+// anyBank is the bank of an address that names no bank.
+const anyBank = -1
+
 const (
 	sectionBlankLines     = "blank_lines"
 	sectionBytes          = "bytes"
@@ -67,9 +70,23 @@ func Parse(reader io.Reader) (*Config, error) {
 	return parseConfig(input)
 }
 
+// location is a CPU address with an optional physical PRG bank.
+type location struct {
+	bank    int
+	address uint16
+}
+
 type parser struct {
 	cfg   *Config
-	names map[string]uint16
+	names map[string]location
+}
+
+// String returns the location in the syntax of the INI file.
+func (l location) String() string {
+	if l.bank == anyBank {
+		return fmt.Sprintf("$%04X", l.address)
+	}
+	return fmt.Sprintf("%d:$%04X", l.bank, l.address)
 }
 
 func (pr *parser) validateGroups() error {
@@ -143,41 +160,43 @@ func (pr *parser) parsePresentation(section, key, value string) error {
 
 		return nil
 	}
-	address, err := parseAddress(key)
+	loc, err := parseLocation(key)
 	if err != nil {
 		return err
 	}
-	if _, exists := pr.cfg.BlankLines[address]; exists {
-		return fmt.Errorf("duplicate blank-line address $%04X", address)
+	entries := pr.annotations(loc.bank).BlankLines
+	if _, exists := entries[loc.address]; exists {
+		return fmt.Errorf("duplicate blank-line address %s", loc)
 	}
 	count, err := strconv.Atoi(value)
 	if err != nil || count < 0 || count > 8 {
 		return errors.New("blank-line count must be between 0 and 8")
 	}
-	pr.cfg.BlankLines[address] = count
+	entries[loc.address] = count
 
 	return nil
 }
 
 func (pr *parser) parseDataExpressions(section, key, value string) error {
-	address, err := parseAddress(key)
+	loc, err := parseLocation(key)
 	if err != nil {
 		return err
 	}
-	entries := pr.cfg.Bytes
+	annotations := pr.annotations(loc.bank)
+	entries := annotations.Bytes
 	if section == sectionWords {
-		entries = pr.cfg.Words
+		entries = annotations.Words
 	}
 
-	if _, ok := entries[address]; ok {
-		return fmt.Errorf("duplicate data expression at $%04X", address)
+	if _, ok := entries[loc.address]; ok {
+		return fmt.Errorf("duplicate data expression at %s", loc)
 	}
 	if strings.HasPrefix(value, "@") {
 		count, err := parseAddress(value[1:])
 		if err != nil || count == 0 {
 			return fmt.Errorf("invalid data element count %q", value)
 		}
-		entries[address] = Data{Count: count}
+		entries[loc.address] = Data{Count: count}
 
 		return nil
 	}
@@ -185,27 +204,23 @@ func (pr *parser) parseDataExpressions(section, key, value string) error {
 	for i, expression := range expressions {
 		expressions[i] = strings.TrimSpace(expression)
 		if expressions[i] == "" {
-			return fmt.Errorf("empty data expression at $%04X", address)
+			return fmt.Errorf("empty data expression at %s", loc)
 		}
 	}
 
-	entries[address] = Data{Expressions: expressions}
+	entries[loc.address] = Data{Expressions: expressions}
 
 	return nil
 }
 
 func (pr *parser) parseSymbol(name, value string) error {
-	if !validName(name) {
-		return fmt.Errorf("invalid symbol name %q", name)
-	}
 	address, err := parseAddress(value)
 	if err != nil {
 		return err
 	}
-	if previous, ok := pr.names[strings.ToLower(name)]; ok && previous != address {
-		return fmt.Errorf("symbol %q already names $%04X", name, previous)
+	if err := pr.registerName(name, anyBankLocation(address)); err != nil {
+		return err
 	}
-	pr.names[strings.ToLower(name)] = address
 	pr.cfg.Symbols[name] = address
 
 	return nil
@@ -258,7 +273,7 @@ func (pr *parser) parseVector(key, value string) error {
 }
 
 func (pr *parser) parseRange(section, key, value string) error {
-	start, err := parseAddress(key)
+	start, err := parseLocation(key)
 	if err != nil {
 		return err
 	}
@@ -266,84 +281,102 @@ func (pr *parser) parseRange(section, key, value string) error {
 	if err != nil {
 		return err
 	}
-	if end < start {
+	if end < start.address {
 		return errors.New("range end precedes start")
 	}
 	rng := Range{
-		Start: start,
+		Start: start.address,
 		End:   end,
 	}
-	for _, ranges := range [][]Range{pr.cfg.Code, pr.cfg.Data} {
-		for _, existing := range ranges {
-			if start <= existing.End && end >= existing.Start {
-				return errors.New("overlapping code/data ranges")
-			}
-		}
+	annotations := pr.annotations(start.bank)
+	if annotations.overlaps(rng) {
+		return errors.New("overlapping code/data ranges")
 	}
 
 	if section == sectionCode {
-		pr.cfg.Code = append(pr.cfg.Code, rng)
+		annotations.Code = append(annotations.Code, rng)
 	} else {
-		pr.cfg.Data = append(pr.cfg.Data, rng)
+		annotations.Data = append(annotations.Data, rng)
 	}
 
 	return nil
 }
 
 func (pr *parser) parseAnnotation(section, key, value string) error {
+	var loc location
+	var err error
 	if section == sectionConstants || section == sectionVariables {
 		key, value = value, key
+		// Hardware registers and RAM do not belong to a PRG bank.
+		loc.bank = anyBank
+		loc.address, err = parseAddress(key)
+	} else {
+		loc, err = parseLocation(key)
 	}
 
-	address, err := parseAddress(key)
 	if err != nil {
 		return err
 	}
 	if !isCommentSection(section) && section != sectionOperands {
-		if err := pr.registerName(value, address); err != nil {
+		if err := pr.registerName(value, loc); err != nil {
 			return err
 		}
 	}
 
-	entries := pr.annotationEntries(section)
+	entries := pr.annotationEntries(section, loc.bank)
 	if entries == nil {
 		return fmt.Errorf("unknown section %q", section)
 	}
-	if _, exists := entries[address]; exists {
-		return fmt.Errorf("duplicate address $%04X in [%s]", address, section)
+	if _, exists := entries[loc.address]; exists {
+		return fmt.Errorf("duplicate address %s in [%s]", loc, section)
 	}
-	entries[address] = value
+	entries[loc.address] = value
 
 	return nil
 }
 
-func (pr *parser) annotationEntries(section string) map[uint16]string {
+// annotations returns the annotations of a bank, or the annotations of all
+// banks if the entry names no bank.
+func (pr *parser) annotations(bank int) *Annotations {
+	if bank == anyBank {
+		return &pr.cfg.Annotations
+	}
+	annotations := pr.cfg.Banks[bank]
+	if annotations == nil {
+		annotations = newAnnotations()
+		pr.cfg.Banks[bank] = annotations
+	}
+
+	return annotations
+}
+
+func (pr *parser) annotationEntries(section string, bank int) map[uint16]string {
 	switch section {
 	case sectionConstants:
 		return pr.cfg.Constants
 	case sectionVariables:
 		return pr.cfg.Variables
 	case sectionLabels:
-		return pr.cfg.Labels
+		return pr.annotations(bank).Labels
 	case sectionComments:
-		return pr.cfg.Comments
+		return pr.annotations(bank).Comments
 	case sectionCommentsBefore:
-		return pr.cfg.CommentsBefore
+		return pr.annotations(bank).CommentsBefore
 	case sectionOperands:
-		return pr.cfg.Operands
+		return pr.annotations(bank).Operands
 	default:
 		return nil
 	}
 }
 
-func (pr *parser) registerName(name string, address uint16) error {
+func (pr *parser) registerName(name string, loc location) error {
 	if !validName(name) {
 		return fmt.Errorf("invalid symbol name %q", name)
 	}
-	if previous, ok := pr.names[strings.ToLower(name)]; ok && previous != address {
-		return fmt.Errorf("symbol %q already names $%04X", name, previous)
+	if previous, ok := pr.names[strings.ToLower(name)]; ok && previous != loc {
+		return fmt.Errorf("symbol %q already names %s", name, previous)
 	}
-	pr.names[strings.ToLower(name)] = address
+	pr.names[strings.ToLower(name)] = loc
 
 	return nil
 }
@@ -357,19 +390,15 @@ func parseConfig(input *config.Config) (*Config, error) {
 
 	pr := parser{
 		cfg: &Config{
-			Vectors:        make(map[Vector]VectorValue),
-			Constants:      make(map[uint16]string),
-			Variables:      make(map[uint16]string),
-			Labels:         make(map[uint16]string),
-			Comments:       make(map[uint16]string),
-			Symbols:        make(map[string]uint16),
-			CommentsBefore: make(map[uint16]string),
-			BlankLines:     make(map[uint16]int),
-			Operands:       make(map[uint16]string),
-			Bytes:          make(map[uint16]Data),
-			Words:          make(map[uint16]Data),
+			Annotations: *newAnnotations(),
+
+			Banks:     make(map[int]*Annotations),
+			Vectors:   make(map[Vector]VectorValue),
+			Constants: make(map[uint16]string),
+			Variables: make(map[uint16]string),
+			Symbols:   make(map[string]uint16),
 		},
-		names: make(map[string]uint16),
+		names: make(map[string]location),
 	}
 
 	for entry := range input.Entries() {
@@ -386,4 +415,33 @@ func parseConfig(input *config.Config) (*Config, error) {
 
 func isCommentSection(section string) bool {
 	return section == sectionComments || section == sectionCommentsBefore
+}
+
+func anyBankLocation(address uint16) location {
+	return location{
+		bank:    anyBank,
+		address: address,
+	}
+}
+
+// parseLocation reads an address with an optional decimal bank before a colon.
+func parseLocation(value string) (location, error) {
+	bankText, addressText, qualified := strings.Cut(value, ":")
+	if !qualified {
+		address, err := parseAddress(value)
+		return anyBankLocation(address), err
+	}
+	bank, err := strconv.ParseUint(strings.TrimSpace(bankText), 10, 16)
+	if err != nil {
+		return location{}, fmt.Errorf("invalid bank %q: %w", bankText, err)
+	}
+	address, err := parseAddress(addressText)
+	if err != nil {
+		return location{}, err
+	}
+
+	return location{
+		bank:    int(bank),
+		address: address,
+	}, nil
 }

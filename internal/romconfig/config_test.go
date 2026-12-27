@@ -140,3 +140,185 @@ type failedReader struct{}
 func (failedReader) Read(_ []byte) (int, error) {
 	return 0, io.ErrUnexpectedEOF
 }
+
+const bankAnnotations = `
+[labels]
+$8000 = Fixed
+4:$6000 = MenuStart
+5:$6000 = CheatStart
+[comments]
+4:$6000 = Menu
+[comments_before]
+4:$6000 = Heading
+[blank_lines]
+4:$6000 = 2
+[operands]
+12:$8001 = MenuStart
+[code]
+4:$6000 = $60FF
+[data]
+$8100 = $81FF
+4:$6100 = $6FFF
+[bytes]
+4:$6100 = 1, 2
+[words]
+4:$6110 = MenuStart
+`
+
+func TestParseBankAnnotations(t *testing.T) {
+	cfg, err := Parse(strings.NewReader(bankAnnotations))
+	assert.NoError(t, err)
+	assert.Equal(t, map[uint16]string{0x8000: "Fixed"}, cfg.Labels)
+
+	menu := cfg.Banks[4]
+	assert.Equal(t, "MenuStart", menu.Labels[0x6000])
+	assert.Equal(t, "Menu", menu.Comments[0x6000])
+	assert.Equal(t, "Heading", menu.CommentsBefore[0x6000])
+	assert.Equal(t, 2, menu.BlankLines[0x6000])
+	assert.Equal(t, []Range{{Start: 0x6000, End: 0x60ff}}, menu.Code)
+	assert.Equal(t, []Range{{Start: 0x6100, End: 0x6fff}}, menu.Data)
+	assert.Equal(t, []string{"1", "2"}, menu.Bytes[0x6100].Expressions)
+	assert.Equal(t, []string{"MenuStart"}, menu.Words[0x6110].Expressions)
+	assert.Equal(t, []Range{
+		{Start: 0x6000, End: 0x60ff},
+		{Start: 0x6100, End: 0x6fff},
+		{Start: 0x6000, End: 0x6000},
+		{Start: 0x6100, End: 0x6100},
+		{Start: 0x6110, End: 0x6110},
+	}, menu.Spans())
+
+	assert.Equal(t, "MenuStart", cfg.Banks[12].Operands[0x8001])
+	assert.Equal(t, map[string]uint16{
+		"MenuStart":  0x6000,
+		"CheatStart": 0x6000,
+	}, cfg.BankLabels())
+}
+
+func TestParseBankAnnotationsInvalid(t *testing.T) {
+	for _, input := range []string{
+		"[labels]\nx:$6000=A",
+		"[labels]\n-1:$6000=A",
+		"[labels]\n4:bad=A",
+		"[labels]\n4:$6000=A\n5:$6000=A",
+		"[labels]\n4:$6000=A\n4:0x6000=B",
+		"[blank_lines]\n4:$6000=1\n4:0x6000=2",
+		"[bytes]\n4:$6000=1\n4:0x6000=2",
+		"[code]\n4:$6000=$6010\n[data]\n4:$6010=$6020",
+		"[code]\n4:$6010=$6000",
+		"[code]\n4:$6000=4:$6010",
+		"[variables]\nA=4:$6000",
+	} {
+		_, err := Parse(strings.NewReader(input))
+		assert.Error(t, err, input)
+	}
+
+	_, err := Parse(strings.NewReader("[code]\n4:$6000=$6010\n[data]\n5:$6000=$6010"))
+	assert.NoError(t, err)
+}
+
+func TestConfigForMapping(t *testing.T) {
+	cfg, err := Parse(strings.NewReader(bankAnnotations + "[labels]\n$6000 = Window\n"))
+	assert.NoError(t, err)
+
+	menu := cfg.ForMapping(func(address uint16) int {
+		if address < 0x8000 {
+			return 4
+		}
+		return 12
+	})
+	assert.Equal(t, map[uint16]string{
+		0x6000: "MenuStart",
+		0x8000: "Fixed",
+	}, menu.Labels)
+	assert.Equal(t, "MenuStart", menu.Operands[0x8001])
+	assert.Equal(t, []Range{{Start: 0x8100, End: 0x81ff}, {Start: 0x6100, End: 0x6fff}}, menu.Data)
+
+	unmapped := cfg.ForMapping(mappedBank(-1))
+	assert.Equal(t, "Window", unmapped.Labels[0x6000])
+	assert.Empty(t, unmapped.Code)
+	assert.Equal(t, "Window", cfg.Labels[0x6000], "the loaded annotations must not change")
+}
+
+func TestConfigForMappingOverlap(t *testing.T) {
+	// A bank range used to cause an error. It must replace only the bytes that it covers.
+	cfg, err := Parse(strings.NewReader(`[code]
+$6000=$6010
+4:$6020=$602F
+[data]
+$6020=$602F
+4:$6002=$6004
+4:$6010=$601F
+`))
+	assert.NoError(t, err)
+	selected := cfg.ForMapping(mappedBank(4))
+	assert.Equal(t, []Range{
+		{Start: 0x6000, End: 0x6001},
+		{Start: 0x6005, End: 0x600f},
+		{Start: 0x6020, End: 0x602f},
+	}, selected.Code)
+	assert.Equal(t, []Range{
+		{Start: 0x6002, End: 0x6004},
+		{Start: 0x6010, End: 0x601f},
+	}, selected.Data)
+
+	other := cfg.ForMapping(mappedBank(5))
+	assert.Equal(t, []Range{{Start: 0x6000, End: 0x6010}}, other.Code)
+	assert.Equal(t, []Range{{Start: 0x6020, End: 0x602f}}, other.Data)
+}
+
+func TestRangeMapped(t *testing.T) {
+	// A different bank in the middle invalidates the range even if the ends match.
+	rng := Range{
+		Start: 0x9fff,
+		End:   0xffff,
+	}
+	assert.False(t, rng.Mapped(func(address uint16) bool {
+		return address < 0xa000 || address >= 0xc000
+	}))
+	assert.True(t, rng.Mapped(func(uint16) bool {
+		return true
+	}))
+}
+
+func TestConfigHasRanges(t *testing.T) {
+	for _, test := range []struct {
+		input string
+		want  bool
+	}{
+		{"[labels]\n1:$8000=Entry", false},
+		{"[data]\n$8000=$8002", true},
+		{"[code]\n1:$8000=$8002", true},
+	} {
+		cfg, err := Parse(strings.NewReader(test.input))
+		assert.NoError(t, err)
+		assert.Equal(t, test.want, cfg.HasRanges())
+	}
+}
+
+func TestConfigCodeHint(t *testing.T) {
+	cfg, err := Parse(strings.NewReader("[code]\n$6000=$6010\n[data]\n4:$6000=$6010\n5:$6020=$6020"))
+	assert.NoError(t, err)
+	for _, test := range []struct {
+		bank    int
+		address uint16
+		code    bool
+		data    bool
+	}{
+		{4, 0x6000, false, true},
+		{5, 0x6010, true, false},
+		{-1, 0x6000, true, false},
+		{5, 0x6020, false, true},
+		{4, 0x6020, false, false},
+	} {
+		code, data := cfg.CodeHint(test.bank, test.address)
+		assert.Equal(t, test.code, code)
+		assert.Equal(t, test.data, data)
+	}
+}
+
+// mappedBank returns a mapping that selects the bank at each address.
+func mappedBank(bank int) func(uint16) int {
+	return func(uint16) int {
+		return bank
+	}
+}

@@ -38,6 +38,43 @@ $8008 = Table annotation
 	assert.True(t, strings.Contains(output, "Table annotation"), output)
 }
 
+func TestConfigLoadedOnceForAllMappings(t *testing.T) {
+	// Later traces used to read the file again. All traces must use the original names.
+	cart := &cartridge.Cartridge{
+		Mapper: 2,
+		PRG:    make([]byte, 0x10000),
+	}
+	cart.PRG[0xfffd] = 0xc0
+	dis := testProgram(t, options.NewDisassembler(assembler.Ca65, "nes"), cart, nil)
+	filename := writeConfig(t, "[labels]\n1:$8000=Original")
+	assert.NoError(t, dis.ApplyAnnotations(filename))
+	assert.NoError(t, os.WriteFile(filename, []byte("[labels]\n1:$8000=Changed"), 0o600))
+	app, _ := processConfiguredDisasm(t, dis)
+	assert.Equal(t, "Original", app.PRG[1].Offsets[0].Label)
+}
+
+func TestConfigExpressionNames(t *testing.T) {
+	// Numeric operands must not cause a definition for an unused name.
+	dis := configuredDisasm(t, []byte{0xa9, 0xff, 0x60, 0x10, 0x00, 0x20}, `
+[variables]
+FF = $09
+Buffer = $10
+[constants]
+Port = $2000
+[operands]
+$8000 = $FF
+[bytes]
+$8003 = Buffer
+[words]
+$8004 = Port
+`)
+	app, _ := processConfiguredDisasm(t, dis)
+	assert.Equal(t, uint16(0x10), app.Variables["Buffer"])
+	assert.Equal(t, uint16(0x2000), app.Constants["Port"])
+	_, exists := app.Variables["FF"]
+	assert.False(t, exists)
+}
+
 func TestConfigDataStopsTracing(t *testing.T) {
 	dis := configuredDisasm(t, []byte{0xea, 0xa9, 0x01, 0x60}, "[data]\n$8001=$8003")
 	app, _ := processConfiguredDisasm(t, dis)

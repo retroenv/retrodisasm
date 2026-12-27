@@ -190,13 +190,26 @@ func TestMappingLimitPreservesStaticContinuations(t *testing.T) {
 	assert.Empty(t, result.Traces[0].Stops)
 }
 
-func TestPhysicalOffset(t *testing.T) {
-	key := mapper.Mapping{-1, -1, -1, -1, 0x4000, 0x6000, -1, -1}
-
-	assert.Equal(t, 0x4000, physicalOffset(key, 0x8000))
-	assert.Equal(t, 0x6010, physicalOffset(key, 0xa010))
-	assert.Equal(t, -1, physicalOffset(key, 0xc000))
-	assert.Equal(t, -1, physicalOffset(key, 0x0000))
+func BenchmarkSeedHints(b *testing.B) {
+	mem, err := mapper.New(&Arch6502{}, &cartridge.Cartridge{
+		Mapper: 4,
+		PRG:    make([]byte, 0x10000),
+	})
+	assert.NoError(b, err)
+	ex := mappingExplorer{
+		mem: mem,
+		hints: mapper.ExplorationHints{
+			CodeHint: func(mapper.Mapping, uint16) program.OffsetType {
+				return program.DataOffset
+			},
+		},
+	}
+	state := mem.Snapshot()
+	key := mem.Mapping(state)
+	b.ReportAllocs()
+	for b.Loop() {
+		ex.seedHints(state, key)
+	}
 }
 
 func TestStopAtUnofficialInstruction(t *testing.T) {

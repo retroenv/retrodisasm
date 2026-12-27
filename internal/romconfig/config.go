@@ -17,29 +17,24 @@ const (
 	IRQ
 )
 
-// Config contains annotations in CPU address space.
+// Config contains annotations in CPU address space. The embedded annotations
+// apply to each bank that the program maps at their addresses.
 type Config struct {
+	Annotations
+
+	// Banks contains the annotations that apply to one physical PRG bank.
+	Banks map[int]*Annotations
+
 	PRGCRC32 *uint32
 	CHRCRC32 *uint32
 
 	Vectors map[Vector]VectorValue
-	Code    []Range
-	Data    []Range
 
 	Constants map[uint16]string
 	Variables map[uint16]string
-	Labels    map[uint16]string
 	Symbols   map[string]uint16
 
-	Comments       map[uint16]string
-	CommentsBefore map[uint16]string
-
-	BlankLines   map[uint16]int
 	SymbolGroups []SymbolGroup
-
-	Operands map[uint16]string
-	Bytes    map[uint16]Data
-	Words    map[uint16]Data
 }
 
 // SymbolGroup orders related definitions under a heading.

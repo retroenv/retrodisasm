@@ -22,7 +22,6 @@ const (
 	mappingDiscoveryLimit = 64
 
 	prgStartAddress = 0x8000
-	windowSize      = 0x2000
 )
 
 var interruptVectors = []uint16{
@@ -90,7 +89,7 @@ func (ex *mappingExplorer) step(work flowWork) {
 		return
 	}
 
-	hint := ex.codeHint(loc.pc)
+	hint := ex.codeHint(loc.state, loc.pc)
 	if ex.stopAtUnofficial && stopAtUnofficialInstruction(ins.Op.Instruction, loc.branch, hint) {
 		return
 	}
@@ -212,7 +211,7 @@ func (ex *mappingExplorer) followWrite(loc, next flowLocation, regs analysis.Reg
 }
 
 func (ex *mappingExplorer) enqueue(loc flowLocation, regs analysis.Registers) {
-	if !ex.isExecutable(loc.pc) {
+	if !ex.isExecutable(loc.state, loc.pc) {
 		return
 	}
 
@@ -236,12 +235,12 @@ func (ex *mappingExplorer) enqueue(loc flowLocation, regs analysis.Registers) {
 }
 
 // isExecutable reports whether an address can hold code that the exploration follows.
-func (ex *mappingExplorer) isExecutable(address uint16) bool {
+func (ex *mappingExplorer) isExecutable(state mapper.Snapshot, address uint16) bool {
 	if address < prgStartAddress || address >= cpu6502.InterruptVectorStartAddress {
 		return false
 	}
 
-	return ex.codeHint(address) != program.DataOffset
+	return ex.codeHint(state, address) != program.DataOffset
 }
 
 // trace returns the trace of the mapping that the state belongs to. It returns
@@ -270,12 +269,12 @@ func (ex *mappingExplorer) trace(state mapper.Snapshot) *mappingTrace {
 	return trace
 }
 
-func (ex *mappingExplorer) codeHint(address uint16) program.OffsetType {
+func (ex *mappingExplorer) codeHint(state mapper.Snapshot, address uint16) program.OffsetType {
 	if ex.hints.CodeHint == nil {
 		return program.UnknownOffset
 	}
 
-	return ex.hints.CodeHint(address)
+	return ex.hints.CodeHint(ex.mem.Mapping(state), address)
 }
 
 // seedInterruptVectors adds the interrupt handlers of the state as entry points.
@@ -305,8 +304,12 @@ func (ex *mappingExplorer) seedHints(state mapper.Snapshot, key mapper.Mapping) 
 	continuation := false
 
 	for address := uint16(prgStartAddress); address < cpu6502.InterruptVectorStartAddress; address++ {
-		hint := ex.codeHint(address)
-		if !ex.isCodeCandidate(hint, physicalOffset(key, address)) {
+		hint := program.UnknownOffset
+		if ex.hints.CodeHint != nil {
+			hint = ex.hints.CodeHint(key, address)
+		}
+
+		if !ex.isCodeCandidate(hint, key.PhysicalOffset(address)) {
 			continuation = false
 			continue
 		}
@@ -374,14 +377,4 @@ func (ex *mappingExplorer) results() mapper.Exploration {
 		Traces:  result,
 		Limited: ex.limited,
 	}
-}
-
-// physicalOffset returns the ROM offset behind a CPU address, or -1 if the window is unmapped.
-func physicalOffset(key mapper.Mapping, address uint16) int {
-	base := key[address/windowSize]
-	if base < 0 {
-		return -1
-	}
-
-	return base + int(address%windowSize)
 }
