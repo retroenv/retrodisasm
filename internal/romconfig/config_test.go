@@ -40,8 +40,12 @@ $8003 = $8005
 	assert.Equal(t, "Score", cfg.Variables[0xc4])
 	assert.Equal(t, "Start", cfg.Labels[0x8000])
 	assert.Equal(t, "Initialize; retain # and = in comments", cfg.Comments[0x8000])
-	assert.Equal(t, []Range{{Start: 0x8000, End: 0x8002}}, cfg.Code)
-	assert.Equal(t, []Range{{Start: 0x8003, End: 0x8005}}, cfg.Data)
+	assert.Equal(t, []Range{
+		{Start: 0x8000, End: 0x8002},
+	}, cfg.Code)
+	assert.Equal(t, []Range{
+		{Start: 0x8003, End: 0x8005},
+	}, cfg.Data)
 }
 
 func TestPresentation(t *testing.T) {
@@ -52,7 +56,9 @@ func TestPresentation(t *testing.T) {
 	assert.Equal(t, 0, cfg.BlankLines[0x8000])
 	assert.Equal(t, 8, cfg.BlankLines[0x8001])
 	assert.Equal(t, `Heading; # retained\nNext`, cfg.CommentsBefore[0x8000])
-	assert.Equal(t, []SymbolGroup{{Heading: "Registers", Names: []string{"Video", "Audio"}}}, cfg.SymbolGroups)
+	assert.Equal(t, []SymbolGroup{
+		{Heading: "Registers", Names: []string{"Video", "Audio"}},
+	}, cfg.SymbolGroups)
 	for _, input := range []string{
 		"[blank_lines]\n$8000=-1", "[blank_lines]\n$8000=9", "[blank_lines]\n$8000=one",
 		"[blank_lines]\n$8000=1\n0x8000=2", "[comments_before]\n$8000=a\n0x8000=b",
@@ -175,8 +181,12 @@ func TestParseBankAnnotations(t *testing.T) {
 	assert.Equal(t, "Menu", menu.Comments[0x6000])
 	assert.Equal(t, "Heading", menu.CommentsBefore[0x6000])
 	assert.Equal(t, 2, menu.BlankLines[0x6000])
-	assert.Equal(t, []Range{{Start: 0x6000, End: 0x60ff}}, menu.Code)
-	assert.Equal(t, []Range{{Start: 0x6100, End: 0x6fff}}, menu.Data)
+	assert.Equal(t, []Range{
+		{Start: 0x6000, End: 0x60ff},
+	}, menu.Code)
+	assert.Equal(t, []Range{
+		{Start: 0x6100, End: 0x6fff},
+	}, menu.Data)
 	assert.Equal(t, []string{"1", "2"}, menu.Bytes[0x6100].Expressions)
 	assert.Equal(t, []string{"MenuStart"}, menu.Words[0x6110].Expressions)
 	assert.Equal(t, []Range{
@@ -231,7 +241,10 @@ func TestConfigForMapping(t *testing.T) {
 		0x8000: "Fixed",
 	}, menu.Labels)
 	assert.Equal(t, "MenuStart", menu.Operands[0x8001])
-	assert.Equal(t, []Range{{Start: 0x8100, End: 0x81ff}, {Start: 0x6100, End: 0x6fff}}, menu.Data)
+	assert.Equal(t, []Range{
+		{Start: 0x8100, End: 0x81ff},
+		{Start: 0x6100, End: 0x6fff},
+	}, menu.Data)
 
 	unmapped := cfg.ForMapping(mappedBank(-1))
 	assert.Equal(t, "Window", unmapped.Labels[0x6000])
@@ -262,8 +275,12 @@ $6020=$602F
 	}, selected.Data)
 
 	other := cfg.ForMapping(mappedBank(5))
-	assert.Equal(t, []Range{{Start: 0x6000, End: 0x6010}}, other.Code)
-	assert.Equal(t, []Range{{Start: 0x6020, End: 0x602f}}, other.Data)
+	assert.Equal(t, []Range{
+		{Start: 0x6000, End: 0x6010},
+	}, other.Code)
+	assert.Equal(t, []Range{
+		{Start: 0x6020, End: 0x602f},
+	}, other.Data)
 }
 
 func TestRangeMapped(t *testing.T) {
